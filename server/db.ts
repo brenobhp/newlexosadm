@@ -235,18 +235,35 @@ export async function getClienteDetail(codigoT: string) {
 // ========== IMPORTAÇÃO HELPERS ==========
 
 /**
- * Normalizes a Brazilian-format decimal string (e.g. "50.358,13" or "50358,13")
- * to a SQL-compatible decimal string (e.g. "50358.13").
- * Handles: "1.234,56" → "1234.56", "1234,56" → "1234.56", "1234.56" → "1234.56"
+ * Normalizes a Brazilian-format decimal string to a SQL-compatible decimal string.
+ * Brazilian format uses dot as thousand separator and comma as decimal separator.
+ * Examples:
+ *   "1.234,56" → "1234.56" (dot=thousand, comma=decimal)
+ *   "50358,13" → "50358.13" (comma=decimal)
+ *   "3.182" → "3182" (dot=thousand, no decimal - groups of 3 after dot)
+ *   "14.700" → "14700" (dot=thousand)
+ *   "3.5" → "3.5" (actual decimal - not group of 3)
+ *   "1234" → "1234" (integer)
  */
 function normalizeDecimal(value: any): string | null {
   if (value === null || value === undefined || value === "") return null;
   const str = String(value).trim();
   if (str === "") return null;
-  // If contains comma, treat as Brazilian format
+  // If contains comma, treat as Brazilian format (dots are thousand separators)
   if (str.includes(",")) {
-    // Remove dots (thousand separators) and replace comma with dot
     return str.replace(/\./g, "").replace(",", ".");
+  }
+  // No comma but has dot: determine if dot is thousand separator or decimal
+  if (str.includes(".")) {
+    const dotParts = str.split(".");
+    // Brazilian thousand separator: all parts after first dot have exactly 3 digits
+    // e.g. "3.182" → ["3", "182"], "1.234.567" → ["1", "234", "567"]
+    const allGroupsOf3 = dotParts.slice(1).every(part => /^\d{3}$/.test(part));
+    if (allGroupsOf3 && dotParts.length >= 2) {
+      // It's a thousand separator, remove dots
+      return str.replace(/\./g, "");
+    }
+    // Otherwise it's a real decimal point, keep as-is
   }
   // Already in standard format or integer
   return str;

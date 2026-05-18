@@ -134,14 +134,32 @@ function parseReceitaContabil(headers: string[], rows: string[][]): any[] {
     monthColumns.forEach(({ idx, mes, ano }) => {
       const rawValue = row[idx]?.trim();
       if (!rawValue || rawValue === "" || rawValue === "0") return;
-      const valor = rawValue.replace(/[^\d.,\-]/g, "").replace(",", ".");
-      if (!valor || isNaN(parseFloat(valor))) return;
+      // Clean non-numeric chars except dots, commas, minus
+      let cleaned = rawValue.replace(/[^\d.,\-]/g, "");
+      if (!cleaned) return;
+      // Brazilian format: dots are thousand separators, comma is decimal
+      // e.g. "3.182" = 3182, "14.700" = 14700, "1.234,56" = 1234.56
+      if (cleaned.includes(",")) {
+        // Has comma: dots are thousand separators, comma is decimal
+        cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+      } else if (cleaned.includes(".")) {
+        // No comma but has dot: check if it's a thousand separator
+        // Brazilian thousand separator pattern: digits.3digits (e.g. 3.182, 14.700, 1.234.567)
+        const dotParts = cleaned.split(".");
+        const allGroupsOf3 = dotParts.slice(1).every(part => part.length === 3);
+        if (allGroupsOf3) {
+          // It's a thousand separator, remove dots
+          cleaned = cleaned.replace(/\./g, "");
+        }
+        // Otherwise keep as-is (actual decimal like 3.5)
+      }
+      if (!cleaned || isNaN(parseFloat(cleaned))) return;
       result.push({
         codigo_t: codigoT,
         cliente_nome: clienteNome,
         mes,
         ano,
-        valor,
+        valor: cleaned,
       });
     });
   });
