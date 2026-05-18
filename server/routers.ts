@@ -157,22 +157,23 @@ export const appRouter = router({
     update: adminProcedure
       .input(
         z.object({
-          organizacaoId: z.string(),
+          id: z.number(),
+          organizacaoId: z.string().optional(),
           organizacao: z.string().optional(),
           tenantId: z.number().optional(),
           codigoT: z.string().optional(),
         })
       )
       .mutation(async ({ input }) => {
-        const { organizacaoId, ...data } = input;
-        await updateOrganizacao(organizacaoId, data);
+        const { id, ...data } = input;
+        await updateOrganizacao(id, data);
         return { success: true };
       }),
 
     delete: adminProcedure
-      .input(z.object({ organizacaoId: z.string() }))
+      .input(z.object({ id: z.number() }))
       .mutation(async ({ input }) => {
-        await deleteOrganizacao(input.organizacaoId);
+        await deleteOrganizacao(input.id);
         return { success: true };
       }),
   }),

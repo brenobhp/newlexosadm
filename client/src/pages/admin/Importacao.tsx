@@ -66,8 +66,12 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
   organizacoes: {
     "OrganizacaoId": "organizacao_id",
     "Organizacao": "organizacao",
+    "Organizacão": "organizacao",
+    "Organização": "organizacao",
     "TenantId": "tenant_id",
     "CodigoT": "codigo_t",
+    "Código T": "codigo_t",
+    "Codigo T": "codigo_t",
   },
 };
 

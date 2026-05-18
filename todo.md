@@ -69,3 +69,4 @@
 - [x] Filtro "Clientes Lexos" / "Todos Clientes" na tela principal (padrão: Clientes Lexos)
 - [x] Clientes Lexos = clientes com receita contábil OU organização vinculada OU contratos (qualquer status)
 - [x] Fix: Importação de contratos falha porque datas dd/mm/yyyy não são convertidas para formato SQL DATE (yyyy-mm-dd)
+- [x] Fix: Importação de organizações não salva Código T - header "Código T" não reconhecido (mapeado como "CodigoT") e tabela precisa suportar múltiplos códigos T por organização

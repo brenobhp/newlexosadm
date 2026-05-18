@@ -54,8 +54,8 @@ export default function AdminOrganizacoes() {
   });
 
   const [showCreate, setShowCreate] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({
     organizacaoId: "",
     organizacao: "",
@@ -80,7 +80,8 @@ export default function AdminOrganizacoes() {
   const handleUpdate = () => {
     if (!editingId) return;
     updateMutation.mutate({
-      organizacaoId: editingId,
+      id: editingId,
+      organizacaoId: form.organizacaoId || undefined,
       organizacao: form.organizacao || undefined,
       tenantId: form.tenantId ? parseInt(form.tenantId) : undefined,
       codigoT: form.codigoT || undefined,
@@ -88,7 +89,7 @@ export default function AdminOrganizacoes() {
   };
 
   const startEdit = (org: any) => {
-    setEditingId(org.organizacaoId);
+    setEditingId(org.id);
     setForm({
       organizacaoId: org.organizacaoId,
       organizacao: org.organizacao || "",
@@ -140,7 +141,7 @@ export default function AdminOrganizacoes() {
                 </TableRow>
               )}
               {organizacoes?.map((org: any) => (
-                <TableRow key={org.organizacaoId} className="hover:bg-accent/30">
+                <TableRow key={org.id} className="hover:bg-accent/30">
                   <TableCell className="font-mono text-xs text-muted-foreground max-w-[200px] truncate">
                     {org.organizacaoId}
                   </TableCell>
@@ -167,7 +168,7 @@ export default function AdminOrganizacoes() {
                         size="icon"
                         variant="ghost"
                         className="h-7 w-7 text-destructive hover:text-destructive"
-                        onClick={() => setDeleteId(org.organizacaoId)}
+                        onClick={() => setDeleteId(org.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -303,7 +304,7 @@ export default function AdminOrganizacoes() {
             </Button>
             <Button
               variant="destructive"
-              onClick={() => deleteId && deleteMutation.mutate({ organizacaoId: deleteId })}
+              onClick={() => deleteId && deleteMutation.mutate({ id: deleteId })}
             >
               Excluir
             </Button>

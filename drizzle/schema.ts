@@ -126,16 +126,26 @@ export type ReceitaContabil = typeof receitaContabil.$inferSelect;
 export type InsertReceitaContabil = typeof receitaContabil.$inferInsert;
 
 /**
- * Organizações - gerenciadas manualmente ou via planilha. PK: organizacao_id (UUID)
+ * Organizações - gerenciadas manualmente ou via planilha.
+ * Uma organização pode ter múltiplos códigos T (relação 1:N).
+ * Upsert por (organizacao_id + codigo_t).
  */
-export const organizacoes = mysqlTable("organizacoes", {
-  organizacaoId: varchar("organizacao_id", { length: 36 }).primaryKey(),
-  organizacao: text("organizacao"),
-  tenantId: int("tenant_id"),
-  codigoT: varchar("codigo_t", { length: 50 }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
-});
+export const organizacoes = mysqlTable(
+  "organizacoes",
+  {
+    id: serial("id").primaryKey(),
+    organizacaoId: varchar("organizacao_id", { length: 36 }).notNull(),
+    organizacao: text("organizacao"),
+    tenantId: int("tenant_id"),
+    codigoT: varchar("codigo_t", { length: 50 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_org_codigo").on(table.organizacaoId, table.codigoT),
+    index("idx_org_codigo_t").on(table.codigoT),
+  ]
+);
 
 export type Organizacao = typeof organizacoes.$inferSelect;
 export type InsertOrganizacao = typeof organizacoes.$inferInsert;

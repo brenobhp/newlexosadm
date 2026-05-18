@@ -15,6 +15,13 @@
       "when": 1779117319627,
       "tag": "0001_pretty_speedball",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1779138150031,
+      "tag": "0002_slippery_quicksilver",
+      "breakpoints": true
     }
   ]
 }

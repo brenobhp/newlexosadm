@@ -545,10 +545,18 @@ export async function upsertOrganizacoes(rows: any[]) {
         continue;
       }
 
+      const codigoT = row.codigo_t?.trim() || null;
+
+      // Upsert by (organizacao_id + codigo_t) composite key
       const existing = await db
         .select()
         .from(organizacoes)
-        .where(eq(organizacoes.organizacaoId, row.organizacao_id))
+        .where(
+          and(
+            eq(organizacoes.organizacaoId, row.organizacao_id),
+            codigoT ? eq(organizacoes.codigoT, codigoT) : sql`${organizacoes.codigoT} IS NULL`
+          )
+        )
         .limit(1);
 
       if (existing.length > 0) {
@@ -557,16 +565,16 @@ export async function upsertOrganizacoes(rows: any[]) {
           .set({
             organizacao: row.organizacao || existing[0].organizacao,
             tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
-            codigoT: row.codigo_t || existing[0].codigoT,
+            codigoT: codigoT ?? existing[0].codigoT,
           })
-          .where(eq(organizacoes.organizacaoId, row.organizacao_id));
+          .where(eq(organizacoes.id, existing[0].id));
         updated++;
       } else {
         await db.insert(organizacoes).values({
           organizacaoId: row.organizacao_id,
           organizacao: row.organizacao || null,
           tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
-          codigoT: row.codigo_t || null,
+          codigoT: codigoT,
         });
         inserted++;
       }
@@ -641,8 +649,8 @@ export async function createOrganizacao(data: {
 }
 
 export async function updateOrganizacao(
-  organizacaoId: string,
-  data: { organizacao?: string; tenantId?: number; codigoT?: string }
+  id: number,
+  data: { organizacao?: string; tenantId?: number; codigoT?: string; organizacaoId?: string }
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -652,14 +660,15 @@ export async function updateOrganizacao(
       organizacao: data.organizacao,
       tenantId: data.tenantId,
       codigoT: data.codigoT,
+      organizacaoId: data.organizacaoId,
     })
-    .where(eq(organizacoes.organizacaoId, organizacaoId));
+    .where(eq(organizacoes.id, id));
 }
 
-export async function deleteOrganizacao(organizacaoId: string) {
+export async function deleteOrganizacao(id: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  await db.delete(organizacoes).where(eq(organizacoes.organizacaoId, organizacaoId));
+  await db.delete(organizacoes).where(eq(organizacoes.id, id));
 }
 
 // ========== PLANOS HELPERS ==========
