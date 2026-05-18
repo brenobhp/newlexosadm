@@ -1,6 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { formatCurrency, formatMonthYear } from "@/lib/format";
+import { formatCurrency, formatMonthYear, sortReceitaChronologically } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,8 +28,8 @@ import {
   ChevronsRight,
   Search,
   ExternalLink,
-  Building2,
   Filter,
+  AlertTriangle,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 
@@ -40,6 +40,7 @@ export default function Home() {
   const [sortBy, setSortBy] = useState<string>("nome");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [filter, setFilter] = useState<"lexos" | "todos">("lexos");
+  const [inconsistencia, setInconsistencia] = useState<string>("none");
 
   const { data, isLoading } = trpc.clientes.list.useQuery({
     page,
@@ -50,7 +51,21 @@ export default function Home() {
     filter,
   });
 
+  const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery();
+
+  const { data: inconsistenciaClientes } = trpc.clientes.inconsistenciaClientes.useQuery(
+    { type: inconsistencia },
+    { enabled: inconsistencia !== "none" }
+  );
+
   const totalPages = Math.ceil((data?.total || 0) / 50);
+
+  // Filter data by inconsistency if selected
+  const filteredData = useMemo(() => {
+    if (!data?.data) return [];
+    if (inconsistencia === "none" || !inconsistenciaClientes) return data.data;
+    return data.data.filter((c: any) => inconsistenciaClientes.includes(c.codigo_t));
+  }, [data?.data, inconsistencia, inconsistenciaClientes]);
 
   const handleSort = (col: string) => {
     if (sortBy === col) {
@@ -80,13 +95,13 @@ export default function Home() {
         </div>
         {data && (
           <Badge variant="secondary" className="text-xs font-normal">
-            {data.total} {data.total === 1 ? "cliente" : "clientes"}
+            {inconsistencia !== "none" ? `${filteredData.length} de ${data.total}` : data.total} {data.total === 1 ? "cliente" : "clientes"}
           </Badge>
         )}
       </div>
 
-      {/* Search & Filter */}
-      <div className="flex items-center gap-3">
+      {/* Search & Filters */}
+      <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -113,6 +128,31 @@ export default function Home() {
           <SelectContent>
             <SelectItem value="lexos">Clientes Lexos</SelectItem>
             <SelectItem value="todos">Todos Clientes</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Inconsistency Filter */}
+        <Select
+          value={inconsistencia}
+          onValueChange={(val: string) => {
+            setInconsistencia(val);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[320px]">
+            <AlertTriangle className="h-3.5 w-3.5 mr-2 text-amber-500" />
+            <SelectValue placeholder="Filtrar inconsistências" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Sem filtro de inconsistência</SelectItem>
+            <SelectItem value="semReceita">
+              Ativo sem receita contábil ({inconsistencyCounts?.semReceita ?? "..."})
+            </SelectItem>
+            <SelectItem value="semPlanoPrincipal">
+              Sem plano principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
+            </SelectItem>
+            <SelectItem value="hubSemTenant">
+              Hub sem Tenant ID ({inconsistencyCounts?.hubSemTenant ?? "..."})
+            </SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -143,8 +183,6 @@ export default function Home() {
                   >
                     Nome <SortIndicator col="nome" />
                   </TableHead>
-                  <TableHead className="text-xs font-medium">Agrupador</TableHead>
-                  <TableHead className="text-xs font-medium">Tipo Contrato</TableHead>
                   <TableHead className="text-xs font-medium">Produto</TableHead>
                   <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right"
@@ -162,14 +200,14 @@ export default function Home() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data?.data?.length === 0 && (
+                {filteredData.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
                       Nenhum cliente encontrado
                     </TableCell>
                   </TableRow>
                 )}
-                {data?.data?.map((cliente: any) => (
+                {filteredData.map((cliente: any) => (
                   <ClienteRow
                     key={cliente.codigo_t}
                     cliente={cliente}
@@ -188,7 +226,7 @@ export default function Home() {
       </div>
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {totalPages > 1 && inconsistencia === "none" && (
         <div className="flex items-center justify-between">
           <p className="text-xs text-muted-foreground">
             Página {page} de {totalPages}
@@ -262,14 +300,8 @@ function ClienteRow({
         <TableCell className="font-mono text-xs text-muted-foreground">
           {cliente.codigo_t}
         </TableCell>
-        <TableCell className="font-medium text-sm max-w-[200px] truncate">
+        <TableCell className="font-medium text-sm max-w-[250px] truncate">
           {cliente.nome || "—"}
-        </TableCell>
-        <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">
-          {cliente.agrupadores_list || "—"}
-        </TableCell>
-        <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">
-          {cliente.tipos_contrato || "—"}
         </TableCell>
         <TableCell>
           {cliente.produtos ? (
@@ -311,10 +343,27 @@ function ClienteRow({
 function ClienteDetailRow({ codigoT, cliente }: { codigoT: string; cliente: any }) {
   const { data, isLoading } = trpc.clientes.detail.useQuery({ codigoT });
 
+  // Sort receita chronologically
+  const sortedReceita = useMemo(() => {
+    if (!data?.receita) return [];
+    return sortReceitaChronologically(data.receita);
+  }, [data?.receita]);
+
+  // Group contracts by agrupador and sum values
+  const agrupadorTotals = useMemo(() => {
+    if (!data?.contratos || data.contratos.length === 0) return [];
+    const map: Record<string, number> = {};
+    data.contratos.forEach((c: any) => {
+      const agr = c.agrupador || "Sem agrupador";
+      map[agr] = (map[agr] || 0) + parseFloat(c.valorTotalContrato || "0");
+    });
+    return Object.entries(map).sort((a, b) => b[1] - a[1]);
+  }, [data?.contratos]);
+
   if (isLoading) {
     return (
       <TableRow className="hover:bg-transparent">
-        <TableCell colSpan={9} className="p-6">
+        <TableCell colSpan={7} className="p-6">
           <div className="space-y-2">
             <Skeleton className="h-4 w-48" />
             <Skeleton className="h-20 w-full" />
@@ -328,16 +377,16 @@ function ClienteDetailRow({ codigoT, cliente }: { codigoT: string; cliente: any 
 
   return (
     <TableRow className="hover:bg-transparent bg-muted/30">
-      <TableCell colSpan={9} className="p-0">
+      <TableCell colSpan={7} className="p-0">
         <div className="px-8 py-5 space-y-5 border-t border-border/50">
           {/* Receita Contábil */}
-          {data.receita && data.receita.length > 0 && (
+          {sortedReceita.length > 0 && (
             <div>
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">
                 Receita Contábil
               </h4>
               <div className="flex flex-wrap gap-3">
-                {data.receita.map((r: any) => (
+                {sortedReceita.map((r: any) => (
                   <div
                     key={`${r.mes}-${r.ano}`}
                     className="bg-card border rounded-md px-3 py-2 text-center min-w-[80px]"
@@ -347,6 +396,30 @@ function ClienteDetailRow({ codigoT, cliente }: { codigoT: string; cliente: any 
                     </p>
                     <p className="text-sm font-medium tabular-nums mt-0.5">
                       {formatCurrency(r.valor)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Valor por Agrupador */}
+          {agrupadorTotals.length > 0 && (
+            <div>
+              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">
+                Composição MRR por Agrupador
+              </h4>
+              <div className="flex flex-wrap gap-3">
+                {agrupadorTotals.map(([agr, total]) => (
+                  <div
+                    key={agr}
+                    className="bg-card border rounded-md px-3 py-2 text-center min-w-[120px]"
+                  >
+                    <p className="text-[10px] text-muted-foreground uppercase truncate max-w-[140px]">
+                      {agr}
+                    </p>
+                    <p className="text-sm font-medium tabular-nums mt-0.5">
+                      {formatCurrency(total)}
                     </p>
                   </div>
                 ))}
@@ -408,6 +481,7 @@ function ClienteDetailRow({ codigoT, cliente }: { codigoT: string; cliente: any 
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="text-[10px]">Contrato</TableHead>
                       <TableHead className="text-[10px]">Produto</TableHead>
+                      <TableHead className="text-[10px]">Tipo Contrato</TableHead>
                       <TableHead className="text-[10px]">Agrupador</TableHead>
                       <TableHead className="text-[10px]">Status</TableHead>
                       <TableHead className="text-[10px] text-right">Valor</TableHead>
@@ -421,6 +495,9 @@ function ClienteDetailRow({ codigoT, cliente }: { codigoT: string; cliente: any 
                         </TableCell>
                         <TableCell className="text-xs">
                           {c.descricaoProduto || c.codigoProduto}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {c.tipoContrato || "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {c.agrupador || "—"}

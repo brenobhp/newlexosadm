@@ -45,8 +45,27 @@ export const MONTH_MAP: Record<string, string> = {
   DEZ: "dez.",
 };
 
+/**
+ * Month order for chronological sorting
+ */
+export const MONTH_ORDER: Record<string, number> = {
+  JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6,
+  JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12,
+};
+
 export function formatMonthYear(mes: string, ano: number): string {
   const monthLabel = MONTH_MAP[mes.toUpperCase()] || mes.toLowerCase();
   const anoShort = String(ano).slice(-2);
   return `${monthLabel}/${anoShort}`;
+}
+
+/**
+ * Sort receita contabil entries chronologically
+ */
+export function sortReceitaChronologically(receita: any[]): any[] {
+  return [...receita].sort((a, b) => {
+    const yearDiff = (a.ano || 0) - (b.ano || 0);
+    if (yearDiff !== 0) return yearDiff;
+    return (MONTH_ORDER[a.mes?.toUpperCase()] || 0) - (MONTH_ORDER[b.mes?.toUpperCase()] || 0);
+  });
 }

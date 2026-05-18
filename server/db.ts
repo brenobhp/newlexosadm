@@ -225,22 +225,148 @@ export async function getClienteDetail(codigoT: string) {
     .where(eq(organizacoes.codigoT, codigoT))
     .limit(1);
 
-  // Get contratos ativos
-  const contratosAtivos = await db
-    .select()
-    .from(contratos)
-    .where(
-      and(
-        eq(contratos.codigoT, codigoT),
-        inArray(contratos.statusContrato, ["ATIVO", "TROCADO"])
-      )
-    );
+  // Get contratos ativos with tipo_contrato from planos
+  const contratosAtivosRaw = await db.execute(sql`
+    SELECT 
+      ct.id,
+      ct.codigo_t,
+      ct.numero_contrato as numeroContrato,
+      ct.agrupador,
+      ct.codigo_produto as codigoProduto,
+      ct.descricao_produto as descricaoProduto,
+      ct.valor_total_contrato as valorTotalContrato,
+      ct.status_contrato as statusContrato,
+      ct.data_assinatura_item as dataAssinaturaItem,
+      p.tipo_contrato as tipoContrato
+    FROM contratos ct
+    LEFT JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    WHERE ct.codigo_t = ${codigoT}
+    AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+    ORDER BY ct.agrupador, ct.descricao_produto
+  `);
+
+  const contratosAtivos = (contratosAtivosRaw as any)[0] || [];
 
   return {
     receita,
     organizacao: org[0] || null,
     contratos: contratosAtivos,
   };
+}
+
+// ========== INCONSISTENCY HELPERS ==========
+
+export async function getInconsistencyCounts() {
+  const db = await getDb();
+  if (!db) return { semReceita: 0, semPlanoPrincipal: 0, hubSemTenant: 0 };
+
+  // 1. Contrato ativo sem receita contábil
+  const semReceitaResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE EXISTS (
+      SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
+    )
+  `);
+
+  // 2. Contrato ativo sem plano principal (sem contrato tipo "Lexos RP" nem "Lexos HUB Principal")
+  const semPlanoPrincipalResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE EXISTS (
+      SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM contratos ct2
+      JOIN planos p ON p.codigo_produto = ct2.codigo_produto
+      WHERE ct2.codigo_t = c.codigo_t
+      AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
+      AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
+    )
+  `);
+
+  // 3. Contrato Hub sem Tenant ID na organização
+  const hubSemTenantResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE EXISTS (
+      SELECT 1 FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE ct.codigo_t = c.codigo_t
+      AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      AND (p.produto LIKE '%HUB%' OR p.produto LIKE '%Hub%')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM organizacoes o
+      WHERE o.codigo_t = c.codigo_t
+      AND o.tenant_id IS NOT NULL
+    )
+  `);
+
+  return {
+    semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
+    semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
+    hubSemTenant: Number((hubSemTenantResult as any)[0]?.[0]?.total || 0),
+  };
+}
+
+export async function getClientesWithInconsistency(type: string) {
+  const db = await getDb();
+  if (!db) return [];
+
+  let query;
+  if (type === 'semReceita') {
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
+      )
+    `;
+  } else if (type === 'semPlanoPrincipal') {
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM contratos ct2
+        JOIN planos p ON p.codigo_produto = ct2.codigo_produto
+        WHERE ct2.codigo_t = c.codigo_t
+        AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
+      )
+    `;
+  } else if (type === 'hubSemTenant') {
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto
+        WHERE ct.codigo_t = c.codigo_t
+        AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p.produto LIKE '%HUB%' OR p.produto LIKE '%Hub%')
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o
+        WHERE o.codigo_t = c.codigo_t
+        AND o.tenant_id IS NOT NULL
+      )
+    `;
+  } else {
+    return [];
+  }
+
+  const result = await db.execute(query);
+  return ((result as any)[0] || []).map((r: any) => r.codigo_t);
 }
 
 // ========== IMPORTAÇÃO HELPERS ==========

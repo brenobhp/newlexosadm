@@ -70,3 +70,8 @@
 - [x] Clientes Lexos = clientes com receita contábil OU organização vinculada OU contratos (qualquer status)
 - [x] Fix: Importação de contratos falha porque datas dd/mm/yyyy não são convertidas para formato SQL DATE (yyyy-mm-dd)
 - [x] Fix: Importação de organizações não salva Código T - header "Código T" não reconhecido (mapeado como "CodigoT") e tabela precisa suportar múltiplos códigos T por organização
+- [x] Remover colunas "Agrupador" e "Tipo Contrato" da linha principal da tabela de clientes
+- [x] Adicionar coluna "Tipo Contrato" na tabela de contratos ativos (linha expansível)
+- [x] Mostrar valor total por agrupador na linha expansível (soma contratos por agrupador = composição do MRR)
+- [x] Corrigir ordenação da receita contábil para ordem cronológica (JAN, FEV, MAR...)
+- [x] Filtro de inconsistências com contagem: (1) Contrato ativo sem receita contábil, (2) Contrato ativo sem plano principal (Lexos RP ou Lexos Hub Principal), (3) Contrato Hub sem Tenant ID na organização

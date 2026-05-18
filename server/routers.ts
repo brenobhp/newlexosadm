@@ -25,6 +25,8 @@ import {
   getAllPlanos,
   updatePlano,
   deletePlano,
+  getInconsistencyCounts,
+  getClientesWithInconsistency,
 } from "./db";
 
 // Admin-only procedure
@@ -70,6 +72,16 @@ export const appRouter = router({
       .input(z.object({ codigoT: z.string() }))
       .query(async ({ input }) => {
         return getClienteDetail(input.codigoT);
+      }),
+
+    inconsistencias: protectedProcedure.query(async () => {
+      return getInconsistencyCounts();
+    }),
+
+    inconsistenciaClientes: protectedProcedure
+      .input(z.object({ type: z.string() }))
+      .query(async ({ input }) => {
+        return getClientesWithInconsistency(input.type);
       }),
   }),
 
