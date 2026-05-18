@@ -40,6 +40,7 @@ export default function Home() {
   const [sortBy, setSortBy] = useState<string>("nome");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [filter, setFilter] = useState<"lexos" | "todos">("lexos");
+  const [statusFilter, setStatusFilter] = useState<"ativos" | "todos">("ativos");
   const [inconsistencia, setInconsistencia] = useState<string>("none");
 
   const { data, isLoading } = trpc.clientes.list.useQuery({
@@ -49,6 +50,7 @@ export default function Home() {
     sortBy,
     sortDir,
     filter,
+    statusFilter,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery();
@@ -131,6 +133,22 @@ export default function Home() {
           </SelectContent>
         </Select>
 
+        <Select
+          value={statusFilter}
+          onValueChange={(val: "ativos" | "todos") => {
+            setStatusFilter(val);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[150px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ativos">Ativos</SelectItem>
+            <SelectItem value="todos">Todos Status</SelectItem>
+          </SelectContent>
+        </Select>
+
         {/* Inconsistency Filter */}
         <Select
           value={inconsistencia}
@@ -152,6 +170,9 @@ export default function Home() {
             </SelectItem>
             <SelectItem value="hubSemTenant">
               Hub sem Tenant ID ({inconsistencyCounts?.hubSemTenant ?? "..."})
+            </SelectItem>
+            <SelectItem value="hubSemPedidoColeta">
+              Hub sem Pedido Coleta ({inconsistencyCounts?.hubSemPedidoColeta ?? "..."})
             </SelectItem>
           </SelectContent>
         </Select>

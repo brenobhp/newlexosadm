@@ -62,6 +62,7 @@ export const appRouter = router({
           sortBy: z.string().optional(),
           sortDir: z.enum(["asc", "desc"]).optional(),
           filter: z.enum(["lexos", "todos"]).optional(),
+          statusFilter: z.enum(["ativos", "todos"]).optional(),
         })
       )
       .query(async ({ input }) => {

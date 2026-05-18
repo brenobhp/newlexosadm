@@ -75,3 +75,7 @@
 - [x] Mostrar valor total por agrupador na linha expansível (soma contratos por agrupador = composição do MRR)
 - [x] Corrigir ordenação da receita contábil para ordem cronológica (JAN, FEV, MAR...)
 - [x] Filtro de inconsistências com contagem: (1) Contrato ativo sem receita contábil, (2) Contrato ativo sem plano principal (Lexos RP ou Lexos Hub Principal), (3) Contrato Hub sem Tenant ID na organização
+- [x] Fix: Composição MRR por agrupador deve usar o campo agrupador da tabela PLANOS (via join codigo_produto), não o campo agrupador do contrato
+- [x] Fix: Pedido Coleta e Pedido Full devem buscar valor do contrato cujo plano tem agrupador "Pedido Coleta" e "Pedido Full" respectivamente
+- [x] Nova inconsistência: clientes do produto HUB que não têm contrato com agrupador "Pedido Coleta" cadastrado
+- [x] Filtro "Ativos" / "Todos" na listagem de clientes (padrão: Ativos)

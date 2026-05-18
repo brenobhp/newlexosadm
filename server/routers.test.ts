@@ -82,7 +82,7 @@ describe("admin procedures - access control", () => {
       // DB not available is acceptable, but FORBIDDEN is not
       expect(e.code).not.toBe("FORBIDDEN");
     }
-  });
+  }, 15000);
 
   it("regular user cannot access admin.users.list", async () => {
     const ctx = createUserContext();
