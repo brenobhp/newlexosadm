@@ -193,31 +193,49 @@ function ImportTab({
     if (mappedRows.length === 0) return;
     setIsImporting(true);
     try {
-      let res: ImportResult;
-      switch (entity) {
-        case "clientes":
-          res = await importClientes.mutateAsync({ rows: mappedRows });
-          break;
-        case "planos":
-          res = await importPlanos.mutateAsync({ rows: mappedRows });
-          break;
-        case "contratos":
-          res = await importContratos.mutateAsync({ rows: mappedRows });
-          break;
-        case "receitaContabil":
-          res = await importReceita.mutateAsync({ rows: mappedRows });
-          break;
-        case "organizacoes":
-          res = await importOrgs.mutateAsync({ rows: mappedRows });
-          break;
-        default:
-          throw new Error("Entidade desconhecida");
+      const BATCH_SIZE = 500;
+      const totalResult: ImportResult = { inserted: 0, updated: 0, errors: [] };
+
+      const getMutation = () => {
+        switch (entity) {
+          case "clientes": return importClientes;
+          case "planos": return importPlanos;
+          case "contratos": return importContratos;
+          case "receitaContabil": return importReceita;
+          case "organizacoes": return importOrgs;
+          default: throw new Error("Entidade desconhecida");
+        }
+      };
+
+      const mutation = getMutation();
+      const totalBatches = Math.ceil(mappedRows.length / BATCH_SIZE);
+
+      for (let i = 0; i < totalBatches; i++) {
+        const batch = mappedRows.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
+        const batchOffset = i * BATCH_SIZE;
+        try {
+          const res = await mutation.mutateAsync({ rows: batch });
+          totalResult.inserted += res.inserted;
+          totalResult.updated += res.updated;
+          // Adjust error line numbers to reflect original position
+          res.errors.forEach((err) => {
+            totalResult.errors.push({ line: err.line + batchOffset, error: err.error });
+          });
+        } catch (e: any) {
+          // If entire batch fails, record it
+          totalResult.errors.push({ line: batchOffset + 1, error: `Lote ${i + 1} falhou: ${e.message}` });
+        }
+        // Show progress
+        if (totalBatches > 1) {
+          toast.info(`Processando lote ${i + 1} de ${totalBatches}...`);
+        }
       }
-      setResult(res);
-      if (res.errors.length === 0) {
-        toast.success(`Importação concluída: ${res.inserted} inseridos, ${res.updated} atualizados`);
+
+      setResult(totalResult);
+      if (totalResult.errors.length === 0) {
+        toast.success(`Importação concluída: ${totalResult.inserted} inseridos, ${totalResult.updated} atualizados`);
       } else {
-        toast.warning(`Importação com erros: ${res.errors.length} erros encontrados`);
+        toast.warning(`Importação com erros: ${totalResult.errors.length} erros encontrados`);
       }
     } catch (e: any) {
       toast.error(e.message || "Erro ao importar dados");

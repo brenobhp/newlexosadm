@@ -62,3 +62,4 @@
 
 ## Bugs
 - [x] Fix: MRR Real e campos monetários com vírgula brasileira causam erro na importação (normalizar vírgula para ponto)
+- [x] Fix: Importação de receita contábil com muitos registros (3331) falha com erro de payload/timeout - implementar batching
