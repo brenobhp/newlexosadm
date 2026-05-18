@@ -246,6 +246,27 @@ export async function getClienteDetail(codigoT: string) {
 // ========== IMPORTAÇÃO HELPERS ==========
 
 /**
+ * Converts a Brazilian date string (dd/mm/yyyy) to a Date object for Drizzle date columns.
+ * Returns null if the input is empty or invalid.
+ */
+function parseBrDate(value: string | null | undefined): Date | null {
+  if (!value || !value.trim()) return null;
+  const trimmed = value.trim();
+  // Already in SQL format yyyy-mm-dd?
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [year, month, day] = trimmed.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+  // Brazilian format dd/mm/yyyy
+  const match = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (match) {
+    const [, dayStr, monthStr, yearStr] = match;
+    return new Date(Number(yearStr), Number(monthStr) - 1, Number(dayStr));
+  }
+  return null;
+}
+
+/**
  * Normalizes a Brazilian-format decimal string to a SQL-compatible decimal string.
  * Brazilian format uses dot as thousand separator and comma as decimal separator.
  * Examples:
@@ -419,7 +440,7 @@ export async function upsertContratos(rows: any[]) {
         numeroContrato: row.numero_contrato,
         codigoAgrupador: row.codigo_agrupador || null,
         agrupador: row.agrupador || null,
-        dataAssinaturaItem: row.data_assinatura_item || null,
+        dataAssinaturaItem: parseBrDate(row.data_assinatura_item),
         centroCusto: row.centro_custo || null,
         codigoProduto: row.codigo_produto,
         descricaoProduto: row.descricao_produto || null,
@@ -430,7 +451,7 @@ export async function upsertContratos(rows: any[]) {
         valorTotalBruto: normalizeDecimal(row.valor_total_bruto),
         valorTotalContrato: normalizeDecimal(row.valor_total_contrato),
         statusContrato: row.status_contrato || null,
-        dataSituacao: row.data_situacao || null,
+        dataSituacao: parseBrDate(row.data_situacao),
       };
 
       if (existing.length > 0) {
