@@ -59,3 +59,6 @@
 
 ## Testes
 - [x] Testes vitest para routers principais (13 testes passando)
+
+## Bugs
+- [x] Fix: MRR Real e campos monetários com vírgula brasileira causam erro na importação (normalizar vírgula para ponto)

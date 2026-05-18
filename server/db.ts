@@ -234,6 +234,24 @@ export async function getClienteDetail(codigoT: string) {
 
 // ========== IMPORTAÇÃO HELPERS ==========
 
+/**
+ * Normalizes a Brazilian-format decimal string (e.g. "50.358,13" or "50358,13")
+ * to a SQL-compatible decimal string (e.g. "50358.13").
+ * Handles: "1.234,56" → "1234.56", "1234,56" → "1234.56", "1234.56" → "1234.56"
+ */
+function normalizeDecimal(value: any): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  const str = String(value).trim();
+  if (str === "") return null;
+  // If contains comma, treat as Brazilian format
+  if (str.includes(",")) {
+    // Remove dots (thousand separators) and replace comma with dot
+    return str.replace(/\./g, "").replace(",", ".");
+  }
+  // Already in standard format or integer
+  return str;
+}
+
 export async function upsertClientes(rows: any[]) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -255,6 +273,8 @@ export async function upsertClientes(rows: any[]) {
         .where(eq(clientes.codigoT, row.codigo_t))
         .limit(1);
 
+      const mrrNormalized = normalizeDecimal(row.mrr_real);
+
       if (existing.length > 0) {
         await db
           .update(clientes)
@@ -264,7 +284,7 @@ export async function upsertClientes(rows: any[]) {
             unidade: row.unidade || existing[0].unidade,
             cnpj: row.cnpj || existing[0].cnpj,
             ativo: row.ativo || existing[0].ativo,
-            mrrReal: row.mrr_real || existing[0].mrrReal,
+            mrrReal: mrrNormalized || existing[0].mrrReal,
           })
           .where(eq(clientes.codigoT, row.codigo_t));
         updated++;
@@ -276,7 +296,7 @@ export async function upsertClientes(rows: any[]) {
           unidade: row.unidade || null,
           cnpj: row.cnpj || null,
           ativo: row.ativo || null,
-          mrrReal: row.mrr_real || null,
+          mrrReal: mrrNormalized,
         });
         inserted++;
       }
@@ -377,10 +397,10 @@ export async function upsertContratos(rows: any[]) {
         descricaoProduto: row.descricao_produto || null,
         descricaoGrupoProduto: row.descricao_grupo_produto || null,
         numeroProposta: row.numero_proposta || null,
-        quantidadeItem: row.quantidade_item || null,
-        valorUnitario: row.valor_unitario || null,
-        valorTotalBruto: row.valor_total_bruto || null,
-        valorTotalContrato: row.valor_total_contrato || null,
+        quantidadeItem: normalizeDecimal(row.quantidade_item),
+        valorUnitario: normalizeDecimal(row.valor_unitario),
+        valorTotalBruto: normalizeDecimal(row.valor_total_bruto),
+        valorTotalContrato: normalizeDecimal(row.valor_total_contrato),
         statusContrato: row.status_contrato || null,
         dataSituacao: row.data_situacao || null,
       };
@@ -431,12 +451,14 @@ export async function upsertReceitaContabil(rows: any[]) {
         )
         .limit(1);
 
+      const valorNormalized = normalizeDecimal(row.valor);
+
       if (existing.length > 0) {
         await db
           .update(receitaContabil)
           .set({
             clienteNome: row.cliente_nome || existing[0].clienteNome,
-            valor: row.valor,
+            valor: valorNormalized,
           })
           .where(eq(receitaContabil.id, existing[0].id));
         updated++;
@@ -446,7 +468,7 @@ export async function upsertReceitaContabil(rows: any[]) {
           clienteNome: row.cliente_nome || null,
           mes: row.mes,
           ano: Number(row.ano),
-          valor: row.valor,
+          valor: valorNormalized,
         });
         inserted++;
       }
