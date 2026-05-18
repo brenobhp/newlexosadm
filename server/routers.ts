@@ -22,6 +22,9 @@ import {
   deleteOrganizacao,
   getAllUsers,
   updateUserRole,
+  getAllPlanos,
+  updatePlano,
+  deletePlano,
 } from "./db";
 
 // Admin-only procedure
@@ -56,6 +59,7 @@ export const appRouter = router({
           produto: z.string().optional(),
           sortBy: z.string().optional(),
           sortDir: z.enum(["asc", "desc"]).optional(),
+          filter: z.enum(["lexos", "todos"]).optional(),
         })
       )
       .query(async ({ input }) => {
@@ -132,7 +136,7 @@ export const appRouter = router({
 
   // ========== ORGANIZAÇÕES ==========
   organizacoes: router({
-    list: protectedProcedure.query(async () => {
+    list: adminProcedure.query(async () => {
       return getAllOrganizacoes();
     }),
 
@@ -169,6 +173,36 @@ export const appRouter = router({
       .input(z.object({ organizacaoId: z.string() }))
       .mutation(async ({ input }) => {
         await deleteOrganizacao(input.organizacaoId);
+        return { success: true };
+      }),
+  }),
+
+  // ========== PLANOS ==========
+  planos: router({
+    list: adminProcedure.query(async () => {
+      return getAllPlanos();
+    }),
+
+    update: adminProcedure
+      .input(
+        z.object({
+          codigoProduto: z.string(),
+          descricaoProduto: z.string().optional(),
+          tipoContrato: z.string().optional(),
+          agrupador: z.string().optional(),
+          produto: z.string().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const { codigoProduto, ...data } = input;
+        await updatePlano(codigoProduto, data);
+        return { success: true };
+      }),
+
+    delete: adminProcedure
+      .input(z.object({ codigoProduto: z.string() }))
+      .mutation(async ({ input }) => {
+        await deletePlano(input.codigoProduto);
         return { success: true };
       }),
   }),

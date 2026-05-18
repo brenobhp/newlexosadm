@@ -64,3 +64,7 @@
 - [x] Fix: MRR Real e campos monetários com vírgula brasileira causam erro na importação (normalizar vírgula para ponto)
 - [x] Fix: Importação de receita contábil com muitos registros (3331) falha com erro de payload/timeout - implementar batching
 - [x] Fix: normalizeDecimal interpreta ponto de milhar como decimal quando não há vírgula (ex: 3.182 deve ser 3182, não 3.18)
+- [x] Listagem de Planos na área admin com edição via dialog (clicar para abrir e editar)
+- [x] Listagem de Organizações na área admin com edição via dialog (clicar para abrir e editar)
+- [x] Filtro "Clientes Lexos" / "Todos Clientes" na tela principal (padrão: Clientes Lexos)
+- [x] Clientes Lexos = clientes com receita contábil OU organização vinculada OU contratos (qualquer status)

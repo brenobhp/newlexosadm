@@ -103,6 +103,7 @@ export interface ClienteListParams {
   produto?: string;
   sortBy?: string;
   sortDir?: "asc" | "desc";
+  filter?: "lexos" | "todos";
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -118,6 +119,16 @@ export async function getClientesList(params: ClienteListParams) {
   if (params.search) {
     const searchPattern = `%${params.search}%`;
     whereClause = sql`(c.codigo_t LIKE ${searchPattern} OR c.nome LIKE ${searchPattern} OR c.nome_fantasia LIKE ${searchPattern})`;
+  }
+
+  // Lexos filter: only clients with receita_contabil OR organizacoes OR contratos
+  if (params.filter === "lexos" || params.filter === undefined) {
+    const lexosCondition = sql`(
+      EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
+      OR EXISTS (SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t)
+      OR EXISTS (SELECT 1 FROM contratos ct_f WHERE ct_f.codigo_t = c.codigo_t)
+    )`;
+    whereClause = sql`${whereClause} AND ${lexosCondition}`;
   }
 
   // Count total
@@ -628,4 +639,40 @@ export async function deleteOrganizacao(organizacaoId: string) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.delete(organizacoes).where(eq(organizacoes.organizacaoId, organizacaoId));
+}
+
+// ========== PLANOS HELPERS ==========
+
+export async function getAllPlanos() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(planos).orderBy(asc(planos.descricaoProduto));
+}
+
+export async function updatePlano(
+  codigoProduto: string,
+  data: { descricaoProduto?: string; tipoContrato?: string; agrupador?: string; produto?: string }
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const updateSet: Record<string, any> = {};
+  if (data.descricaoProduto !== undefined) updateSet.descricaoProduto = data.descricaoProduto;
+  if (data.tipoContrato !== undefined) updateSet.tipoContrato = data.tipoContrato;
+  if (data.agrupador !== undefined) updateSet.agrupador = data.agrupador;
+  if (data.produto !== undefined) updateSet.produto = data.produto;
+  if (Object.keys(updateSet).length === 0) return;
+  await db.update(planos).set(updateSet).where(eq(planos.codigoProduto, codigoProduto));
+}
+
+export async function deletePlano(codigoProduto: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  // Check if plano is linked to any contract
+  const linked = await db
+    .select()
+    .from(contratos)
+    .where(eq(contratos.codigoProduto, codigoProduto))
+    .limit(1);
+  if (linked.length > 0) throw new Error("Plano vinculado a contratos não pode ser excluído");
+  await db.delete(planos).where(eq(planos.codigoProduto, codigoProduto));
 }

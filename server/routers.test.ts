@@ -191,3 +191,110 @@ describe("agrupadores procedures - access control", () => {
     }
   });
 });
+
+describe("planos procedures - access control", () => {
+  it("admin can access planos.list", async () => {
+    const ctx = createAdminContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.planos.list();
+    } catch (e: any) {
+      // DB errors are OK, auth errors are not
+      expect(e.code).not.toBe("FORBIDDEN");
+      expect(e.code).not.toBe("UNAUTHORIZED");
+    }
+  });
+
+  it("regular user cannot access planos.list", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.planos.list();
+      expect(true).toBe(false);
+    } catch (e: any) {
+      expect(e.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("regular user cannot update planos", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.planos.update({ codigoProduto: "TEST", descricaoProduto: "Test" });
+      expect(true).toBe(false);
+    } catch (e: any) {
+      expect(e.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("regular user cannot delete planos", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.planos.delete({ codigoProduto: "TEST" });
+      expect(true).toBe(false);
+    } catch (e: any) {
+      expect(e.code).toBe("FORBIDDEN");
+    }
+  });
+});
+
+describe("organizacoes procedures - access control", () => {
+  it("admin can access organizacoes.list", async () => {
+    const ctx = createAdminContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.organizacoes.list();
+    } catch (e: any) {
+      expect(e.code).not.toBe("FORBIDDEN");
+      expect(e.code).not.toBe("UNAUTHORIZED");
+    }
+  });
+
+  it("regular user cannot access organizacoes.list", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.organizacoes.list();
+      expect(true).toBe(false);
+    } catch (e: any) {
+      expect(e.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("regular user cannot create organizacoes", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.organizacoes.create({ organizacaoId: "TEST", nome: "Test Org", codigoT: "T001" });
+      expect(true).toBe(false);
+    } catch (e: any) {
+      expect(e.code).toBe("FORBIDDEN");
+    }
+  });
+});
+
+describe("clientes.list filter param", () => {
+  it("accepts filter param lexos", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.clientes.list({ page: 1, pageSize: 10, filter: "lexos" });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      // Input validation should pass
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("accepts filter param todos", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.clientes.list({ page: 1, pageSize: 10, filter: "todos" });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});

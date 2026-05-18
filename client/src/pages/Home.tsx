@@ -14,6 +14,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   ChevronDown,
   ChevronRight,
   ChevronLeft,
@@ -22,6 +29,7 @@ import {
   Search,
   ExternalLink,
   Building2,
+  Filter,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 
@@ -31,6 +39,7 @@ export default function Home() {
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<string>("nome");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [filter, setFilter] = useState<"lexos" | "todos">("lexos");
 
   const { data, isLoading } = trpc.clientes.list.useQuery({
     page,
@@ -38,6 +47,7 @@ export default function Home() {
     search: search || undefined,
     sortBy,
     sortDir,
+    filter,
   });
 
   const totalPages = Math.ceil((data?.total || 0) / 50);
@@ -75,7 +85,7 @@ export default function Home() {
         )}
       </div>
 
-      {/* Search */}
+      {/* Search & Filter */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -89,6 +99,22 @@ export default function Home() {
             className="pl-9 h-9"
           />
         </div>
+        <Select
+          value={filter}
+          onValueChange={(val: "lexos" | "todos") => {
+            setFilter(val);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[170px]">
+            <Filter className="h-3.5 w-3.5 mr-2 text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="lexos">Clientes Lexos</SelectItem>
+            <SelectItem value="todos">Todos Clientes</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Table */}

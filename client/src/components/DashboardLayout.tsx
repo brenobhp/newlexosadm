@@ -31,6 +31,7 @@ import {
   Layers,
   Building2,
   Shield,
+  Package,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -45,6 +46,7 @@ const mainMenuItems = [
 const adminMenuItems = [
   { icon: Upload, label: "Importação", path: "/admin/importacao" },
   { icon: Users, label: "Usuários", path: "/admin/usuarios" },
+  { icon: Package, label: "Planos", path: "/admin/planos" },
   { icon: Layers, label: "Agrupadores", path: "/admin/agrupadores" },
   { icon: Building2, label: "Organizações", path: "/admin/organizacoes" },
 ];

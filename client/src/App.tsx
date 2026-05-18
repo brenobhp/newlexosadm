@@ -10,6 +10,7 @@ import AdminImportacao from "./pages/admin/Importacao";
 import AdminUsuarios from "./pages/admin/Usuarios";
 import AdminAgrupadores from "./pages/admin/Agrupadores";
 import AdminOrganizacoes from "./pages/admin/Organizacoes";
+import AdminPlanos from "./pages/admin/Planos";
 
 function Router() {
   return (
@@ -20,6 +21,7 @@ function Router() {
         <Route path="/admin/usuarios" component={AdminUsuarios} />
         <Route path="/admin/agrupadores" component={AdminAgrupadores} />
         <Route path="/admin/organizacoes" component={AdminOrganizacoes} />
+        <Route path="/admin/planos" component={AdminPlanos} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>
