@@ -1,0 +1,61 @@
+# Base Ativa 360 — TODO
+
+## Banco de Dados
+- [x] Schema: tabela clientes (codigo_t PK, nome, nome_fantasia, unidade, cnpj, ativo, mrr_real)
+- [x] Schema: tabela planos (codigo_produto PK, descricao_produto, tipo_contrato, agrupador, produto)
+- [x] Schema: tabela contratos (id PK, codigo_t FK, numero_contrato, codigo_agrupador, agrupador, data_assinatura_item, centro_custo, codigo_produto FK, descricao_produto, descricao_grupo_produto, numero_proposta, quantidade_item, valor_unitario, valor_total_bruto, valor_total_contrato, status_contrato, data_situacao)
+- [x] Schema: tabela receita_contabil (id PK, codigo_t FK, cliente_nome, mes, ano, valor)
+- [x] Schema: tabela organizacoes (organizacao_id UUID PK, organizacao, tenant_id, codigo_t FK)
+- [x] Schema: tabela agrupadores (id PK, nome UNIQUE, protegido BOOLEAN)
+- [x] Schema: tabela usuarios (via Manus OAuth - users table com role admin/user)
+- [x] Seed: agrupadores protegidos (Pedido Coleta, Pedido Full) e agrupadores padrão
+
+## Backend - Autenticação
+- [x] Integração com Manus OAuth
+- [x] Perfis: administrador e usuario
+- [x] Bootstrap do primeiro admin (owner do projeto)
+- [x] Middleware de proteção por perfil (adminProcedure)
+
+## Backend - API de Clientes
+- [x] Listagem de clientes com colunas calculadas (Status, Produto, Valor Contrato)
+- [x] Detalhes expandidos do cliente (receita contábil, TenantId HUB, Pedido Coleta/Full, Link Empodera)
+- [x] Busca/filtro por nome, nome_fantasia, codigo_t
+- [x] Paginação (50 por página)
+- [x] Ordenação por colunas
+
+## Backend - API de Importação
+- [x] Endpoint importação de Clientes (upsert por codigo_t)
+- [x] Endpoint importação de Planos (upsert por codigo_produto)
+- [x] Endpoint importação de Contratos (upsert por numero_contrato + codigo_produto + codigo_t)
+- [x] Endpoint importação de Receita Contábil (upsert por codigo_t + mes + ano)
+- [x] Endpoint importação de Organizações (upsert por organizacao_id)
+- [x] Feedback detalhado: inseridos, atualizados, erros linha a linha
+
+## Backend - API Admin
+- [x] CRUD de Agrupadores (proteger Pedido Coleta e Pedido Full)
+- [x] CRUD de Organizações
+- [x] Gestão de Usuários (listar, alterar perfil)
+
+## Frontend - Tema e Layout
+- [x] Design elegante e sofisticado com tipografia refinada (Inter font, navy/slate palette)
+- [x] DashboardLayout com sidebar de navegação
+- [x] Tema light com paleta profissional
+- [x] Indicador visual claro na área administrativa (amber banner + badge)
+- [x] Formatação monetária brasileira (R$ 1.234,56)
+- [x] Formatação de datas (dd/mm/aaaa)
+
+## Frontend - Tela de Clientes (Home)
+- [x] Tabela com colunas: Código, Nome, Agrupador, Tipo Contrato, Produto, MRR, Valor Contrato, Status
+- [x] Linha expansível com detalhes do cliente (receita contábil, contratos, dados complementares)
+- [x] Busca por código, nome, nome fantasia
+- [x] Paginação
+- [x] Ordenação por colunas
+
+## Frontend - Área Administrativa
+- [x] Importação de dados (5 abas com textarea, pré-visualização e confirmação)
+- [x] Gestão de Usuários (listar, alterar perfil admin/user)
+- [x] Gestão de Agrupadores (CRUD com proteção dos fixos)
+- [x] Gestão de Organizações (CRUD completo)
+
+## Testes
+- [x] Testes vitest para routers principais (13 testes passando)

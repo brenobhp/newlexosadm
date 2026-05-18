@@ -1,17 +1,23 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import {
+  int,
+  mysqlEnum,
+  mysqlTable,
+  text,
+  timestamp,
+  varchar,
+  decimal,
+  boolean,
+  date,
+  serial,
+  uniqueIndex,
+  index,
+} from "drizzle-orm/mysql-core";
 
 /**
- * Core user table backing auth flow.
- * Extend this file with additional tables as your product grows.
- * Columns use camelCase to match both database fields and generated types.
+ * Core user table backing Manus OAuth auth flow.
  */
 export const users = mysqlTable("users", {
-  /**
-   * Surrogate primary key. Auto-incremented numeric value managed by the database.
-   * Use this for relations between tables.
-   */
   id: int("id").autoincrement().primaryKey(),
-  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
   openId: varchar("openId", { length: 64 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
@@ -25,4 +31,125 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-// TODO: Add your tables here
+/**
+ * Clientes - importados via planilha. PK: codigo_t
+ */
+export const clientes = mysqlTable("clientes", {
+  codigoT: varchar("codigo_t", { length: 50 }).primaryKey(),
+  nome: text("nome"),
+  nomeFantasia: text("nome_fantasia"),
+  unidade: text("unidade"),
+  cnpj: varchar("cnpj", { length: 20 }),
+  ativo: varchar("ativo", { length: 10 }),
+  mrrReal: decimal("mrr_real", { precision: 14, scale: 2 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Cliente = typeof clientes.$inferSelect;
+export type InsertCliente = typeof clientes.$inferInsert;
+
+/**
+ * Planos - importados via planilha. PK: codigo_produto
+ */
+export const planos = mysqlTable("planos", {
+  codigoProduto: varchar("codigo_produto", { length: 100 }).primaryKey(),
+  descricaoProduto: text("descricao_produto"),
+  tipoContrato: text("tipo_contrato"),
+  agrupador: text("agrupador"),
+  produto: text("produto"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Plano = typeof planos.$inferSelect;
+export type InsertPlano = typeof planos.$inferInsert;
+
+/**
+ * Contratos - importados via planilha. Upsert por numero_contrato + codigo_produto + codigo_t
+ */
+export const contratos = mysqlTable(
+  "contratos",
+  {
+    id: serial("id").primaryKey(),
+    codigoT: varchar("codigo_t", { length: 50 }).notNull(),
+    numeroContrato: varchar("numero_contrato", { length: 100 }),
+    codigoAgrupador: text("codigo_agrupador"),
+    agrupador: text("agrupador"),
+    dataAssinaturaItem: date("data_assinatura_item"),
+    centroCusto: text("centro_custo"),
+    codigoProduto: varchar("codigo_produto", { length: 100 }),
+    descricaoProduto: text("descricao_produto"),
+    descricaoGrupoProduto: text("descricao_grupo_produto"),
+    numeroProposta: text("numero_proposta"),
+    quantidadeItem: decimal("quantidade_item", { precision: 14, scale: 4 }),
+    valorUnitario: decimal("valor_unitario", { precision: 14, scale: 2 }),
+    valorTotalBruto: decimal("valor_total_bruto", { precision: 14, scale: 2 }),
+    valorTotalContrato: decimal("valor_total_contrato", { precision: 14, scale: 2 }),
+    statusContrato: varchar("status_contrato", { length: 50 }),
+    dataSituacao: date("data_situacao"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_contrato").on(table.numeroContrato, table.codigoProduto, table.codigoT),
+    index("idx_contrato_cliente").on(table.codigoT),
+    index("idx_contrato_status").on(table.statusContrato),
+  ]
+);
+
+export type Contrato = typeof contratos.$inferSelect;
+export type InsertContrato = typeof contratos.$inferInsert;
+
+/**
+ * Receita Contábil - importada via planilha. Upsert por codigo_t + mes + ano
+ */
+export const receitaContabil = mysqlTable(
+  "receita_contabil",
+  {
+    id: serial("id").primaryKey(),
+    codigoT: varchar("codigo_t", { length: 50 }).notNull(),
+    clienteNome: text("cliente_nome"),
+    mes: varchar("mes", { length: 3 }).notNull(),
+    ano: int("ano").notNull(),
+    valor: decimal("valor", { precision: 14, scale: 2 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_receita").on(table.codigoT, table.mes, table.ano),
+    index("idx_receita_cliente").on(table.codigoT),
+  ]
+);
+
+export type ReceitaContabil = typeof receitaContabil.$inferSelect;
+export type InsertReceitaContabil = typeof receitaContabil.$inferInsert;
+
+/**
+ * Organizações - gerenciadas manualmente ou via planilha. PK: organizacao_id (UUID)
+ */
+export const organizacoes = mysqlTable("organizacoes", {
+  organizacaoId: varchar("organizacao_id", { length: 36 }).primaryKey(),
+  organizacao: text("organizacao"),
+  tenantId: int("tenant_id"),
+  codigoT: varchar("codigo_t", { length: 50 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Organizacao = typeof organizacoes.$inferSelect;
+export type InsertOrganizacao = typeof organizacoes.$inferInsert;
+
+/**
+ * Agrupadores - gerenciados pelo administrador. Pedido Coleta e Pedido Full são protegidos.
+ */
+export const agrupadores = mysqlTable("agrupadores", {
+  id: serial("id").primaryKey(),
+  nome: varchar("nome", { length: 200 }).notNull().unique(),
+  protegido: boolean("protegido").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Agrupador = typeof agrupadores.$inferSelect;
+export type InsertAgrupador = typeof agrupadores.$inferInsert;

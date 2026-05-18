@@ -1,11 +1,19 @@
-import { eq } from "drizzle-orm";
+import { eq, and, or, like, sql, inArray, desc, asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
-import { ENV } from './_core/env';
+import {
+  InsertUser,
+  users,
+  clientes,
+  planos,
+  contratos,
+  receitaContabil,
+  organizacoes,
+  agrupadores,
+} from "../drizzle/schema";
+import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
-// Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
@@ -18,26 +26,22 @@ export async function getDb() {
   return _db;
 }
 
+// ========== USER HELPERS ==========
+
 export async function upsertUser(user: InsertUser): Promise<void> {
   if (!user.openId) {
     throw new Error("User openId is required for upsert");
   }
-
   const db = await getDb();
   if (!db) {
     console.warn("[Database] Cannot upsert user: database not available");
     return;
   }
-
   try {
-    const values: InsertUser = {
-      openId: user.openId,
-    };
+    const values: InsertUser = { openId: user.openId };
     const updateSet: Record<string, unknown> = {};
-
     const textFields = ["name", "email", "loginMethod"] as const;
     type TextField = (typeof textFields)[number];
-
     const assignNullable = (field: TextField) => {
       const value = user[field];
       if (value === undefined) return;
@@ -45,9 +49,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       values[field] = normalized;
       updateSet[field] = normalized;
     };
-
     textFields.forEach(assignNullable);
-
     if (user.lastSignedIn !== undefined) {
       values.lastSignedIn = user.lastSignedIn;
       updateSet.lastSignedIn = user.lastSignedIn;
@@ -56,21 +58,16 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       values.role = user.role;
       updateSet.role = user.role;
     } else if (user.openId === ENV.ownerOpenId) {
-      values.role = 'admin';
-      updateSet.role = 'admin';
+      values.role = "admin";
+      updateSet.role = "admin";
     }
-
     if (!values.lastSignedIn) {
       values.lastSignedIn = new Date();
     }
-
     if (Object.keys(updateSet).length === 0) {
       updateSet.lastSignedIn = new Date();
     }
-
-    await db.insert(users).values(values).onDuplicateKeyUpdate({
-      set: updateSet,
-    });
+    await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -79,14 +76,517 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 
 export async function getUserByOpenId(openId: string) {
   const db = await getDb();
-  if (!db) {
-    console.warn("[Database] Cannot get user: database not available");
-    return undefined;
-  }
-
+  if (!db) return undefined;
   const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
-
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+export async function getAllUsers() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(users).orderBy(desc(users.createdAt));
+}
+
+export async function updateUserRole(userId: number, role: "admin" | "user") {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(users).set({ role }).where(eq(users.id, userId));
+}
+
+// ========== CLIENTES HELPERS ==========
+
+export interface ClienteListParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: string;
+  produto?: string;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
+}
+
+export async function getClientesList(params: ClienteListParams) {
+  const db = await getDb();
+  if (!db) return { data: [], total: 0 };
+
+  const page = params.page || 1;
+  const pageSize = params.pageSize || 50;
+  const offset = (page - 1) * pageSize;
+
+  // Build WHERE clause
+  let whereClause = sql`1=1`;
+  if (params.search) {
+    const searchPattern = `%${params.search}%`;
+    whereClause = sql`(c.codigo_t LIKE ${searchPattern} OR c.nome LIKE ${searchPattern} OR c.nome_fantasia LIKE ${searchPattern})`;
+  }
+
+  // Count total
+  const countResult = await db.execute(sql`
+    SELECT COUNT(*) as total FROM clientes c WHERE ${whereClause}
+  `);
+  const total = Number((countResult as any)[0]?.[0]?.total || 0);
+
+  // Main query
+  const result = await db.execute(sql`
+    SELECT 
+      c.codigo_t,
+      c.nome,
+      c.nome_fantasia,
+      c.mrr_real,
+      c.unidade,
+      c.cnpj,
+      c.ativo,
+      CASE 
+        WHEN EXISTS (
+          SELECT 1 FROM contratos ct 
+          WHERE ct.codigo_t = c.codigo_t 
+          AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+        ) THEN 'Ativo'
+        ELSE 'Inativo'
+      END as status_calculado,
+      (
+        SELECT GROUP_CONCAT(DISTINCT p.produto SEPARATOR ' / ')
+        FROM contratos ct2
+        JOIN planos p ON p.codigo_produto = ct2.codigo_produto
+        WHERE ct2.codigo_t = c.codigo_t
+        AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
+      ) as produtos,
+      (
+        SELECT GROUP_CONCAT(DISTINCT p.agrupador SEPARATOR ' / ')
+        FROM contratos ct2
+        JOIN planos p ON p.codigo_produto = ct2.codigo_produto
+        WHERE ct2.codigo_t = c.codigo_t
+        AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
+      ) as agrupadores_list,
+      (
+        SELECT GROUP_CONCAT(DISTINCT p.tipo_contrato SEPARATOR ' / ')
+        FROM contratos ct2
+        JOIN planos p ON p.codigo_produto = ct2.codigo_produto
+        WHERE ct2.codigo_t = c.codigo_t
+        AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
+      ) as tipos_contrato,
+      (
+        SELECT COALESCE(SUM(ct3.valor_total_contrato), 0)
+        FROM contratos ct3
+        WHERE ct3.codigo_t = c.codigo_t
+        AND ct3.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (ct3.agrupador IS NULL OR ct3.agrupador NOT IN ('Pedido Coleta', 'Pedido Full'))
+      ) as valor_contrato,
+      (
+        SELECT COALESCE(SUM(ct4.valor_total_contrato), 0)
+        FROM contratos ct4
+        WHERE ct4.codigo_t = c.codigo_t
+        AND ct4.status_contrato IN ('ATIVO', 'TROCADO')
+        AND ct4.agrupador = 'Pedido Coleta'
+      ) as pedido_coleta,
+      (
+        SELECT COALESCE(SUM(ct5.valor_total_contrato), 0)
+        FROM contratos ct5
+        WHERE ct5.codigo_t = c.codigo_t
+        AND ct5.status_contrato IN ('ATIVO', 'TROCADO')
+        AND ct5.agrupador = 'Pedido Full'
+      ) as pedido_full
+    FROM clientes c
+    WHERE ${whereClause}
+    ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
+    LIMIT ${pageSize} OFFSET ${offset}
+  `);
+
+  const data = (result as any)[0] || [];
+  return { data, total };
+}
+
+export async function getClienteDetail(codigoT: string) {
+  const db = await getDb();
+  if (!db) return null;
+
+  // Get receita contabil
+  const receita = await db
+    .select()
+    .from(receitaContabil)
+    .where(eq(receitaContabil.codigoT, codigoT))
+    .orderBy(asc(receitaContabil.ano), asc(receitaContabil.mes));
+
+  // Get organizacao (tenant_id)
+  const org = await db
+    .select()
+    .from(organizacoes)
+    .where(eq(organizacoes.codigoT, codigoT))
+    .limit(1);
+
+  // Get contratos ativos
+  const contratosAtivos = await db
+    .select()
+    .from(contratos)
+    .where(
+      and(
+        eq(contratos.codigoT, codigoT),
+        inArray(contratos.statusContrato, ["ATIVO", "TROCADO"])
+      )
+    );
+
+  return {
+    receita,
+    organizacao: org[0] || null,
+    contratos: contratosAtivos,
+  };
+}
+
+// ========== IMPORTAÇÃO HELPERS ==========
+
+export async function upsertClientes(rows: any[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      if (!row.codigo_t) {
+        errors.push({ line: i + 2, error: "Código T é obrigatório" });
+        continue;
+      }
+      const existing = await db
+        .select()
+        .from(clientes)
+        .where(eq(clientes.codigoT, row.codigo_t))
+        .limit(1);
+
+      if (existing.length > 0) {
+        await db
+          .update(clientes)
+          .set({
+            nome: row.nome || existing[0].nome,
+            nomeFantasia: row.nome_fantasia || existing[0].nomeFantasia,
+            unidade: row.unidade || existing[0].unidade,
+            cnpj: row.cnpj || existing[0].cnpj,
+            ativo: row.ativo || existing[0].ativo,
+            mrrReal: row.mrr_real || existing[0].mrrReal,
+          })
+          .where(eq(clientes.codigoT, row.codigo_t));
+        updated++;
+      } else {
+        await db.insert(clientes).values({
+          codigoT: row.codigo_t,
+          nome: row.nome || null,
+          nomeFantasia: row.nome_fantasia || null,
+          unidade: row.unidade || null,
+          cnpj: row.cnpj || null,
+          ativo: row.ativo || null,
+          mrrReal: row.mrr_real || null,
+        });
+        inserted++;
+      }
+    } catch (e: any) {
+      errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+export async function upsertPlanos(rows: any[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      if (!row.codigo_produto) {
+        errors.push({ line: i + 2, error: "Código do Produto é obrigatório" });
+        continue;
+      }
+      const existing = await db
+        .select()
+        .from(planos)
+        .where(eq(planos.codigoProduto, row.codigo_produto))
+        .limit(1);
+
+      if (existing.length > 0) {
+        await db
+          .update(planos)
+          .set({
+            descricaoProduto: row.descricao_produto || existing[0].descricaoProduto,
+            tipoContrato: row.tipo_contrato || existing[0].tipoContrato,
+            agrupador: row.agrupador || existing[0].agrupador,
+            produto: row.produto || existing[0].produto,
+          })
+          .where(eq(planos.codigoProduto, row.codigo_produto));
+        updated++;
+      } else {
+        await db.insert(planos).values({
+          codigoProduto: row.codigo_produto,
+          descricaoProduto: row.descricao_produto || null,
+          tipoContrato: row.tipo_contrato || null,
+          agrupador: row.agrupador || null,
+          produto: row.produto || null,
+        });
+        inserted++;
+      }
+    } catch (e: any) {
+      errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+export async function upsertContratos(rows: any[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      if (!row.codigo_t || !row.numero_contrato || !row.codigo_produto) {
+        errors.push({ line: i + 2, error: "Código T, Número do Contrato e Código do Produto são obrigatórios" });
+        continue;
+      }
+
+      const existing = await db
+        .select()
+        .from(contratos)
+        .where(
+          and(
+            eq(contratos.numeroContrato, row.numero_contrato),
+            eq(contratos.codigoProduto, row.codigo_produto),
+            eq(contratos.codigoT, row.codigo_t)
+          )
+        )
+        .limit(1);
+
+      const values = {
+        codigoT: row.codigo_t,
+        numeroContrato: row.numero_contrato,
+        codigoAgrupador: row.codigo_agrupador || null,
+        agrupador: row.agrupador || null,
+        dataAssinaturaItem: row.data_assinatura_item || null,
+        centroCusto: row.centro_custo || null,
+        codigoProduto: row.codigo_produto,
+        descricaoProduto: row.descricao_produto || null,
+        descricaoGrupoProduto: row.descricao_grupo_produto || null,
+        numeroProposta: row.numero_proposta || null,
+        quantidadeItem: row.quantidade_item || null,
+        valorUnitario: row.valor_unitario || null,
+        valorTotalBruto: row.valor_total_bruto || null,
+        valorTotalContrato: row.valor_total_contrato || null,
+        statusContrato: row.status_contrato || null,
+        dataSituacao: row.data_situacao || null,
+      };
+
+      if (existing.length > 0) {
+        await db
+          .update(contratos)
+          .set(values)
+          .where(eq(contratos.id, existing[0].id));
+        updated++;
+      } else {
+        await db.insert(contratos).values(values);
+        inserted++;
+      }
+    } catch (e: any) {
+      errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+export async function upsertReceitaContabil(rows: any[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      if (!row.codigo_t || !row.mes || !row.ano) {
+        errors.push({ line: i + 2, error: "Código T, mês e ano são obrigatórios" });
+        continue;
+      }
+
+      const existing = await db
+        .select()
+        .from(receitaContabil)
+        .where(
+          and(
+            eq(receitaContabil.codigoT, row.codigo_t),
+            eq(receitaContabil.mes, row.mes),
+            eq(receitaContabil.ano, Number(row.ano))
+          )
+        )
+        .limit(1);
+
+      if (existing.length > 0) {
+        await db
+          .update(receitaContabil)
+          .set({
+            clienteNome: row.cliente_nome || existing[0].clienteNome,
+            valor: row.valor,
+          })
+          .where(eq(receitaContabil.id, existing[0].id));
+        updated++;
+      } else {
+        await db.insert(receitaContabil).values({
+          codigoT: row.codigo_t,
+          clienteNome: row.cliente_nome || null,
+          mes: row.mes,
+          ano: Number(row.ano),
+          valor: row.valor,
+        });
+        inserted++;
+      }
+    } catch (e: any) {
+      errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+export async function upsertOrganizacoes(rows: any[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      if (!row.organizacao_id) {
+        errors.push({ line: i + 2, error: "OrganizacaoId é obrigatório" });
+        continue;
+      }
+
+      const existing = await db
+        .select()
+        .from(organizacoes)
+        .where(eq(organizacoes.organizacaoId, row.organizacao_id))
+        .limit(1);
+
+      if (existing.length > 0) {
+        await db
+          .update(organizacoes)
+          .set({
+            organizacao: row.organizacao || existing[0].organizacao,
+            tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
+            codigoT: row.codigo_t || existing[0].codigoT,
+          })
+          .where(eq(organizacoes.organizacaoId, row.organizacao_id));
+        updated++;
+      } else {
+        await db.insert(organizacoes).values({
+          organizacaoId: row.organizacao_id,
+          organizacao: row.organizacao || null,
+          tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
+          codigoT: row.codigo_t || null,
+        });
+        inserted++;
+      }
+    } catch (e: any) {
+      errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+// ========== AGRUPADORES HELPERS ==========
+
+export async function getAllAgrupadores() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(agrupadores).orderBy(asc(agrupadores.nome));
+}
+
+export async function createAgrupador(nome: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.insert(agrupadores).values({ nome, protegido: false });
+}
+
+export async function updateAgrupador(id: number, nome: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await db.select().from(agrupadores).where(eq(agrupadores.id, id)).limit(1);
+  if (existing.length === 0) throw new Error("Agrupador não encontrado");
+  if (existing[0].protegido) throw new Error("Agrupador protegido não pode ser editado");
+  await db.update(agrupadores).set({ nome }).where(eq(agrupadores.id, id));
+}
+
+export async function deleteAgrupador(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await db.select().from(agrupadores).where(eq(agrupadores.id, id)).limit(1);
+  if (existing.length === 0) throw new Error("Agrupador não encontrado");
+  if (existing[0].protegido) throw new Error("Agrupador protegido não pode ser excluído");
+  const linked = await db
+    .select()
+    .from(planos)
+    .where(eq(planos.agrupador, existing[0].nome))
+    .limit(1);
+  if (linked.length > 0) throw new Error("Agrupador vinculado a planos ativos não pode ser excluído");
+  await db.delete(agrupadores).where(eq(agrupadores.id, id));
+}
+
+// ========== ORGANIZAÇÕES HELPERS ==========
+
+export async function getAllOrganizacoes() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(organizacoes).orderBy(asc(organizacoes.organizacao));
+}
+
+export async function createOrganizacao(data: {
+  organizacaoId: string;
+  organizacao: string;
+  tenantId?: number;
+  codigoT?: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.insert(organizacoes).values({
+    organizacaoId: data.organizacaoId,
+    organizacao: data.organizacao,
+    tenantId: data.tenantId || null,
+    codigoT: data.codigoT || null,
+  });
+}
+
+export async function updateOrganizacao(
+  organizacaoId: string,
+  data: { organizacao?: string; tenantId?: number; codigoT?: string }
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(organizacoes)
+    .set({
+      organizacao: data.organizacao,
+      tenantId: data.tenantId,
+      codigoT: data.codigoT,
+    })
+    .where(eq(organizacoes.organizacaoId, organizacaoId));
+}
+
+export async function deleteOrganizacao(organizacaoId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(organizacoes).where(eq(organizacoes.organizacaoId, organizacaoId));
+}

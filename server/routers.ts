@@ -1,28 +1,193 @@
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, router } from "./_core/trpc";
+import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import {
+  getClientesList,
+  getClienteDetail,
+  upsertClientes,
+  upsertPlanos,
+  upsertContratos,
+  upsertReceitaContabil,
+  upsertOrganizacoes,
+  getAllAgrupadores,
+  createAgrupador,
+  updateAgrupador,
+  deleteAgrupador,
+  getAllOrganizacoes,
+  createOrganizacao,
+  updateOrganizacao,
+  deleteOrganizacao,
+  getAllUsers,
+  updateUserRole,
+} from "./db";
+
+// Admin-only procedure
+const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (ctx.user.role !== "admin") {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito a administradores" });
+  }
+  return next({ ctx });
+});
 
 export const appRouter = router({
-    // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
+
   auth: router({
-    me: publicProcedure.query(opts => opts.ctx.user),
+    me: publicProcedure.query((opts) => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return {
-        success: true,
-      } as const;
+      return { success: true } as const;
     }),
   }),
 
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  // ========== CLIENTES ==========
+  clientes: router({
+    list: protectedProcedure
+      .input(
+        z.object({
+          page: z.number().optional().default(1),
+          pageSize: z.number().optional().default(50),
+          search: z.string().optional(),
+          status: z.string().optional(),
+          produto: z.string().optional(),
+          sortBy: z.string().optional(),
+          sortDir: z.enum(["asc", "desc"]).optional(),
+        })
+      )
+      .query(async ({ input }) => {
+        return getClientesList(input);
+      }),
+
+    detail: protectedProcedure
+      .input(z.object({ codigoT: z.string() }))
+      .query(async ({ input }) => {
+        return getClienteDetail(input.codigoT);
+      }),
+  }),
+
+  // ========== IMPORTAÇÃO ==========
+  importacao: router({
+    clientes: adminProcedure
+      .input(z.object({ rows: z.array(z.any()) }))
+      .mutation(async ({ input }) => {
+        return upsertClientes(input.rows);
+      }),
+
+    planos: adminProcedure
+      .input(z.object({ rows: z.array(z.any()) }))
+      .mutation(async ({ input }) => {
+        return upsertPlanos(input.rows);
+      }),
+
+    contratos: adminProcedure
+      .input(z.object({ rows: z.array(z.any()) }))
+      .mutation(async ({ input }) => {
+        return upsertContratos(input.rows);
+      }),
+
+    receitaContabil: adminProcedure
+      .input(z.object({ rows: z.array(z.any()) }))
+      .mutation(async ({ input }) => {
+        return upsertReceitaContabil(input.rows);
+      }),
+
+    organizacoes: adminProcedure
+      .input(z.object({ rows: z.array(z.any()) }))
+      .mutation(async ({ input }) => {
+        return upsertOrganizacoes(input.rows);
+      }),
+  }),
+
+  // ========== AGRUPADORES ==========
+  agrupadores: router({
+    list: protectedProcedure.query(async () => {
+      return getAllAgrupadores();
+    }),
+
+    create: adminProcedure
+      .input(z.object({ nome: z.string().min(1) }))
+      .mutation(async ({ input }) => {
+        await createAgrupador(input.nome);
+        return { success: true };
+      }),
+
+    update: adminProcedure
+      .input(z.object({ id: z.number(), nome: z.string().min(1) }))
+      .mutation(async ({ input }) => {
+        await updateAgrupador(input.id, input.nome);
+        return { success: true };
+      }),
+
+    delete: adminProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ input }) => {
+        await deleteAgrupador(input.id);
+        return { success: true };
+      }),
+  }),
+
+  // ========== ORGANIZAÇÕES ==========
+  organizacoes: router({
+    list: protectedProcedure.query(async () => {
+      return getAllOrganizacoes();
+    }),
+
+    create: adminProcedure
+      .input(
+        z.object({
+          organizacaoId: z.string().min(1),
+          organizacao: z.string().min(1),
+          tenantId: z.number().optional(),
+          codigoT: z.string().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        await createOrganizacao(input);
+        return { success: true };
+      }),
+
+    update: adminProcedure
+      .input(
+        z.object({
+          organizacaoId: z.string(),
+          organizacao: z.string().optional(),
+          tenantId: z.number().optional(),
+          codigoT: z.string().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const { organizacaoId, ...data } = input;
+        await updateOrganizacao(organizacaoId, data);
+        return { success: true };
+      }),
+
+    delete: adminProcedure
+      .input(z.object({ organizacaoId: z.string() }))
+      .mutation(async ({ input }) => {
+        await deleteOrganizacao(input.organizacaoId);
+        return { success: true };
+      }),
+  }),
+
+  // ========== ADMIN - USERS ==========
+  admin: router({
+    users: router({
+      list: adminProcedure.query(async () => {
+        return getAllUsers();
+      }),
+
+      updateRole: adminProcedure
+        .input(z.object({ userId: z.number(), role: z.enum(["admin", "user"]) }))
+        .mutation(async ({ input }) => {
+          await updateUserRole(input.userId, input.role);
+          return { success: true };
+        }),
+    }),
+  }),
 });
 
 export type AppRouter = typeof appRouter;
