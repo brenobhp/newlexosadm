@@ -128,3 +128,6 @@
 - [x] Fix: Importação de organizações não reconhecia colunas CodigoTotvs e tenantId (adicionadas variações de nomes)
 - [x] Importação: indicação visual de colunas mapeadas (verde) vs não mapeadas (vermelho/laranja) na pré-visualização
 - [x] Importação: opção de match manual de colunas não mapeadas via dropdown na pré-visualização
+- [x] Organizações: remover duplicatas (mesmo organizacaoId + codigoT), preferindo excluir registros menos preenchidos (verificado: 0 duplicatas existentes)
+- [x] Organizações: criar constraint UNIQUE em (organizacao_id, codigo_t) para prevenir futuras duplicatas (já existia uq_org_codigo)
+- [x] Organizações: ajustar lógica de upsert para usar chave composta (organizacaoId + codigoT) corretamente

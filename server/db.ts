@@ -1358,36 +1358,93 @@ export async function upsertOrganizacoes(rows: any[]) {
 
       const codigoT = row.codigo_t?.trim() || null;
 
-      // Upsert by (organizacao_id + codigo_t) composite key
-      const existing = await db
-        .select()
-        .from(organizacoes)
-        .where(
-          and(
-            eq(organizacoes.organizacaoId, row.organizacao_id),
-            codigoT ? eq(organizacoes.codigoT, codigoT) : sql`${organizacoes.codigoT} IS NULL`
+      if (codigoT) {
+        // Has codigo_t: use composite key (organizacao_id + codigo_t)
+        const existing = await db
+          .select()
+          .from(organizacoes)
+          .where(
+            and(
+              eq(organizacoes.organizacaoId, row.organizacao_id),
+              eq(organizacoes.codigoT, codigoT)
+            )
           )
-        )
-        .limit(1);
+          .limit(1);
 
-      if (existing.length > 0) {
-        await db
-          .update(organizacoes)
-          .set({
-            organizacao: row.organizacao || existing[0].organizacao,
-            tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
-            codigoT: codigoT ?? existing[0].codigoT,
-          })
-          .where(eq(organizacoes.id, existing[0].id));
-        updated++;
+        if (existing.length > 0) {
+          await db
+            .update(organizacoes)
+            .set({
+              organizacao: row.organizacao || existing[0].organizacao,
+              tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
+            })
+            .where(eq(organizacoes.id, existing[0].id));
+          updated++;
+        } else {
+          // Check if there's an existing record with same organizacaoId but NULL codigo_t
+          // If so, update it with the new codigo_t
+          const existingNullCodigo = await db
+            .select()
+            .from(organizacoes)
+            .where(
+              and(
+                eq(organizacoes.organizacaoId, row.organizacao_id),
+                sql`${organizacoes.codigoT} IS NULL`
+              )
+            )
+            .limit(1);
+
+          if (existingNullCodigo.length > 0) {
+            await db
+              .update(organizacoes)
+              .set({
+                organizacao: row.organizacao || existingNullCodigo[0].organizacao,
+                tenantId: row.tenant_id != null ? Number(row.tenant_id) : existingNullCodigo[0].tenantId,
+                codigoT: codigoT,
+              })
+              .where(eq(organizacoes.id, existingNullCodigo[0].id));
+            updated++;
+          } else {
+            await db.insert(organizacoes).values({
+              organizacaoId: row.organizacao_id,
+              organizacao: row.organizacao || null,
+              tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
+              codigoT: codigoT,
+            });
+            inserted++;
+          }
+        }
       } else {
-        await db.insert(organizacoes).values({
-          organizacaoId: row.organizacao_id,
-          organizacao: row.organizacao || null,
-          tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
-          codigoT: codigoT,
-        });
-        inserted++;
+        // No codigo_t: try to find by organizacao_id with NULL codigo_t, otherwise insert
+        const existing = await db
+          .select()
+          .from(organizacoes)
+          .where(
+            and(
+              eq(organizacoes.organizacaoId, row.organizacao_id),
+              sql`${organizacoes.codigoT} IS NULL`
+            )
+          )
+          .limit(1);
+
+        if (existing.length > 0) {
+          await db
+            .update(organizacoes)
+            .set({
+              organizacao: row.organizacao || existing[0].organizacao,
+              tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
+            })
+            .where(eq(organizacoes.id, existing[0].id));
+          updated++;
+        } else {
+          await db.insert(organizacoes).values({
+            organizacaoId: row.organizacao_id,
+            organizacao: row.organizacao || null,
+            tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
+            codigoT: null,
+          });
+          inserted++;
+        }
       }
     } catch (e: any) {
       errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
