@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,11 +13,20 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Upload,
   Eye,
   CheckCircle2,
   AlertCircle,
   Loader2,
+  Check,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -87,6 +96,51 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
   },
 };
 
+// Target fields per entity (what the backend expects)
+const TARGET_FIELDS: Record<string, { key: string; label: string }[]> = {
+  clientes: [
+    { key: "codigo_t", label: "Código T" },
+    { key: "nome", label: "Nome" },
+    { key: "nome_fantasia", label: "Nome Fantasia" },
+    { key: "unidade", label: "Unidade" },
+    { key: "cnpj", label: "CNPJ" },
+    { key: "ativo", label: "Ativo" },
+    { key: "mrr_real", label: "MRR Real" },
+  ],
+  planos: [
+    { key: "codigo_produto", label: "Código do Produto" },
+    { key: "descricao_produto", label: "Descrição do Produto" },
+    { key: "tipo_contrato", label: "Tipo Contrato" },
+    { key: "agrupador", label: "Agrupador" },
+    { key: "produto", label: "Produto" },
+    { key: "plano", label: "Plano" },
+  ],
+  contratos: [
+    { key: "codigo_t", label: "Código do Cliente" },
+    { key: "numero_contrato", label: "Nº Contrato" },
+    { key: "codigo_agrupador", label: "Cód. Agrupador" },
+    { key: "agrupador", label: "Agrupador" },
+    { key: "data_assinatura_item", label: "Data Assinatura" },
+    { key: "centro_custo", label: "Centro de Custo" },
+    { key: "codigo_produto", label: "Código do Produto" },
+    { key: "descricao_produto", label: "Descrição do Produto" },
+    { key: "descricao_grupo_produto", label: "Grupo de Produto" },
+    { key: "numero_proposta", label: "Nº Proposta" },
+    { key: "quantidade_item", label: "Quantidade" },
+    { key: "valor_unitario", label: "Valor Unitário" },
+    { key: "valor_total_bruto", label: "Valor Total Bruto" },
+    { key: "valor_total_contrato", label: "Valor Total Contrato" },
+    { key: "status_contrato", label: "Status do Contrato" },
+    { key: "data_situacao", label: "Data Situação" },
+  ],
+  organizacoes: [
+    { key: "organizacao_id", label: "Organização ID" },
+    { key: "organizacao", label: "Organização" },
+    { key: "tenant_id", label: "Tenant ID" },
+    { key: "codigo_t", label: "Código T" },
+  ],
+};
+
 // Months detection for receita contabil
 const MONTH_PATTERNS: Record<string, string> = {
   "jan": "JAN", "fev": "FEV", "mar": "MAR", "abr": "ABR",
@@ -102,11 +156,12 @@ function parseTabSeparated(text: string): { headers: string[]; rows: string[][] 
   return { headers, rows };
 }
 
-function mapRows(headers: string[], rows: string[][], columnMap: Record<string, string>): any[] {
+function mapRowsWithOverrides(headers: string[], rows: string[][], columnMap: Record<string, string>, overrides: Record<number, string>): any[] {
   return rows.map((row) => {
     const obj: any = {};
     headers.forEach((header, idx) => {
-      const mappedKey = columnMap[header];
+      // Check overrides first, then fallback to columnMap
+      const mappedKey = overrides[idx] || columnMap[header];
       if (mappedKey && row[idx] !== undefined) {
         obj[mappedKey] = row[idx] || null;
       }
@@ -129,31 +184,26 @@ function parseReceitaContabil(headers: string[], rows: string[][]): any[] {
 
     for (const [pattern, mesCode] of Object.entries(MONTH_PATTERNS)) {
       if (headerLower.startsWith(pattern)) {
-        // Try to extract year from header like "jan./26" or "JAN"
-        const yearMatch = header.match(/[./](\d{2,4})/);
-        let ano = new Date().getFullYear();
+        // Extract year from header (e.g., "Jan/25" → 2025)
+        const yearMatch = header.match(/(\d{2,4})/);
         if (yearMatch) {
-          const yearStr = yearMatch[1];
-          ano = yearStr.length === 2 ? 2000 + parseInt(yearStr) : parseInt(yearStr);
+          let year = parseInt(yearMatch[1]);
+          if (year < 100) year += 2000;
+          monthColumns.push({ idx, mes: mesCode, ano: year });
         }
-        monthColumns.push({ idx, mes: mesCode, ano });
         break;
       }
     }
   });
 
   rows.forEach((row) => {
-    const codigoT = codigoTIdx >= 0 ? row[codigoTIdx]?.trim() : null;
-    const clienteNome = clienteIdx >= 0 ? row[clienteIdx]?.trim() : null;
+    const codigoT = row[codigoTIdx]?.trim();
+    const clienteNome = row[clienteIdx]?.trim() || null;
     if (!codigoT) return;
 
     monthColumns.forEach(({ idx, mes, ano }) => {
-      const rawValue = row[idx]?.trim();
-      if (!rawValue || rawValue === "" || rawValue === "0") return;
-      // Clean non-numeric chars except dots, commas, minus
-      let cleaned = rawValue.replace(/[^\d.,\-]/g, "");
-      if (!cleaned) return;
-      // Brazilian format: dots are thousand separators, comma is decimal
+      let cleaned = row[idx]?.trim() || "";
+      // Handle Brazilian number format
       // e.g. "3.182" = 3182, "14.700" = 14700, "1.234,56" = 1234.56
       if (cleaned.includes(",")) {
         // Has comma: dots are thousand separators, comma is decimal
@@ -197,12 +247,49 @@ function ImportTab({
   const [mappedRows, setMappedRows] = useState<any[]>([]);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [isImporting, setIsImporting] = useState(false);
+  // Manual column overrides: header index → target field key
+  const [columnOverrides, setColumnOverrides] = useState<Record<number, string>>({});
 
   const importClientes = trpc.importacao.clientes.useMutation();
   const importPlanos = trpc.importacao.planos.useMutation();
   const importContratos = trpc.importacao.contratos.useMutation();
   const importReceita = trpc.importacao.receitaContabil.useMutation();
   const importOrgs = trpc.importacao.organizacoes.useMutation();
+
+  const columnMap = COLUMN_MAPS[entity] || {};
+  const targetFields = TARGET_FIELDS[entity] || [];
+
+  // Compute mapping status for each header
+  const headerMappings = useMemo(() => {
+    if (!preview) return [];
+    return preview.headers.map((header, idx) => {
+      const override = columnOverrides[idx];
+      const autoMatch = columnMap[header];
+      const mappedTo = override || autoMatch || null;
+      const targetLabel = mappedTo ? targetFields.find(f => f.key === mappedTo)?.label || mappedTo : null;
+      return {
+        header,
+        idx,
+        mappedTo,
+        targetLabel,
+        isAutoMapped: !!autoMatch && !override,
+        isManualMapped: !!override,
+        isUnmapped: !mappedTo,
+      };
+    });
+  }, [preview, columnOverrides, columnMap, targetFields]);
+
+  // Fields already mapped (to prevent duplicates)
+  const usedFields = useMemo(() => {
+    const used = new Set<string>();
+    headerMappings.forEach(m => {
+      if (m.mappedTo) used.add(m.mappedTo);
+    });
+    return used;
+  }, [headerMappings]);
+
+  const unmappedCount = headerMappings.filter(m => m.isUnmapped).length;
+  const mappedCount = headerMappings.filter(m => !m.isUnmapped).length;
 
   const handlePreview = () => {
     const { headers, rows } = parseTabSeparated(rawText);
@@ -211,16 +298,32 @@ function ImportTab({
       return;
     }
     setPreview({ headers, rows });
+    setColumnOverrides({});
 
     if (entity === "receitaContabil") {
       const mapped = parseReceitaContabil(headers, rows);
       setMappedRows(mapped);
     } else {
-      const columnMap = COLUMN_MAPS[entity];
-      const mapped = mapRows(headers, rows, columnMap);
+      const mapped = mapRowsWithOverrides(headers, rows, columnMap, {});
       setMappedRows(mapped);
     }
     setResult(null);
+  };
+
+  const handleOverrideChange = (headerIdx: number, targetKey: string) => {
+    const newOverrides = { ...columnOverrides };
+    if (targetKey === "__none__") {
+      delete newOverrides[headerIdx];
+    } else {
+      newOverrides[headerIdx] = targetKey;
+    }
+    setColumnOverrides(newOverrides);
+
+    // Re-map rows with new overrides
+    if (preview && entity !== "receitaContabil") {
+      const mapped = mapRowsWithOverrides(preview.headers, preview.rows, columnMap, newOverrides);
+      setMappedRows(mapped);
+    }
   };
 
   const handleImport = async () => {
@@ -283,6 +386,7 @@ function ImportTab({
     setPreview(null);
     setMappedRows([]);
     setResult(null);
+    setColumnOverrides({});
   };
 
   return (
@@ -321,38 +425,146 @@ function ImportTab({
                   {mappedRows.length} registros de receita
                 </Badge>
               )}
+              {entity !== "receitaContabil" && (
+                <>
+                  <Badge className="text-xs bg-emerald-100 text-emerald-700 border-emerald-300">
+                    <Check className="h-3 w-3 mr-1" />
+                    {mappedCount} mapeadas
+                  </Badge>
+                  {unmappedCount > 0 && (
+                    <Badge className="text-xs bg-orange-100 text-orange-700 border-orange-300">
+                      <X className="h-3 w-3 mr-1" />
+                      {unmappedCount} sem mapeamento
+                    </Badge>
+                  )}
+                </>
+              )}
             </div>
             <Button variant="ghost" size="sm" onClick={handleReset}>
               Voltar
             </Button>
           </div>
 
-          <div className="border rounded-md overflow-hidden max-h-[400px] overflow-y-auto">
+          {/* Column Mapping Panel */}
+          {entity !== "receitaContabil" && (
+            <div className="border rounded-lg p-4 space-y-3 bg-muted/30">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Mapeamento de Colunas</span>
+                {unmappedCount === 0 ? (
+                  <Badge className="text-[10px] bg-emerald-100 text-emerald-700">
+                    <Check className="h-3 w-3 mr-0.5" /> Todas mapeadas
+                  </Badge>
+                ) : (
+                  <Badge className="text-[10px] bg-orange-100 text-orange-700">
+                    Ajuste as colunas não reconhecidas abaixo
+                  </Badge>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {headerMappings.map((mapping) => (
+                  <div
+                    key={mapping.idx}
+                    className={`flex items-center gap-2 p-2 rounded-md border text-xs ${
+                      mapping.isUnmapped
+                        ? "border-orange-300 bg-orange-50"
+                        : mapping.isManualMapped
+                        ? "border-blue-300 bg-blue-50"
+                        : "border-emerald-300 bg-emerald-50"
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="font-mono truncate text-[11px]" title={mapping.header}>
+                        {mapping.header}
+                      </div>
+                    </div>
+                    <div className="shrink-0">
+                      {mapping.isUnmapped ? (
+                        <X className="h-3.5 w-3.5 text-orange-500" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      )}
+                    </div>
+                    <Select
+                      value={mapping.mappedTo || "__none__"}
+                      onValueChange={(val) => handleOverrideChange(mapping.idx, val)}
+                    >
+                      <SelectTrigger className="w-[140px] h-7 text-[11px]">
+                        <SelectValue placeholder="Selecionar..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">
+                          <span className="text-muted-foreground">— Ignorar —</span>
+                        </SelectItem>
+                        {targetFields.map((field) => (
+                          <SelectItem
+                            key={field.key}
+                            value={field.key}
+                            disabled={usedFields.has(field.key) && mapping.mappedTo !== field.key}
+                          >
+                            {field.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="border rounded-md overflow-hidden max-h-[300px] overflow-y-auto">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="text-[10px] w-12">#</TableHead>
-                  {preview.headers.slice(0, 8).map((h) => (
-                    <TableHead key={h} className="text-[10px]">
-                      {h}
-                    </TableHead>
-                  ))}
+                  {preview.headers.slice(0, 8).map((h, idx) => {
+                    const mapping = headerMappings[idx];
+                    return (
+                      <TableHead
+                        key={`${h}-${idx}`}
+                        className={`text-[10px] ${
+                          entity !== "receitaContabil"
+                            ? mapping?.isUnmapped
+                              ? "bg-orange-50 text-orange-700"
+                              : "bg-emerald-50 text-emerald-700"
+                            : ""
+                        }`}
+                      >
+                        <div>{h}</div>
+                        {entity !== "receitaContabil" && mapping?.targetLabel && (
+                          <div className="text-[9px] font-normal opacity-70">
+                            → {mapping.targetLabel}
+                          </div>
+                        )}
+                      </TableHead>
+                    );
+                  })}
                   {preview.headers.length > 8 && (
                     <TableHead className="text-[10px]">...</TableHead>
                   )}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {preview.rows.slice(0, 20).map((row, i) => (
+                {preview.rows.slice(0, 10).map((row, i) => (
                   <TableRow key={i} className="hover:bg-transparent">
                     <TableCell className="text-[10px] text-muted-foreground">
                       {i + 1}
                     </TableCell>
-                    {row.slice(0, 8).map((cell, j) => (
-                      <TableCell key={j} className="text-xs max-w-[150px] truncate">
-                        {cell || "—"}
-                      </TableCell>
-                    ))}
+                    {row.slice(0, 8).map((cell, j) => {
+                      const mapping = headerMappings[j];
+                      return (
+                        <TableCell
+                          key={j}
+                          className={`text-xs max-w-[150px] truncate ${
+                            entity !== "receitaContabil" && mapping?.isUnmapped
+                              ? "text-muted-foreground/50"
+                              : ""
+                          }`}
+                        >
+                          {cell || "—"}
+                        </TableCell>
+                      );
+                    })}
                     {row.length > 8 && (
                       <TableCell className="text-xs text-muted-foreground">...</TableCell>
                     )}
@@ -362,9 +574,9 @@ function ImportTab({
             </Table>
           </div>
 
-          {preview.rows.length > 20 && (
+          {preview.rows.length > 10 && (
             <p className="text-xs text-muted-foreground">
-              Exibindo 20 de {preview.rows.length} linhas
+              Exibindo 10 de {preview.rows.length} linhas
             </p>
           )}
 

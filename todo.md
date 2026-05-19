@@ -126,3 +126,5 @@
 - [x] Modal drill-down: nome do cliente como link que abre nova janela na lista de clientes com o cliente filtrado e expandido
 - [x] Lista de clientes: adicionar coluna Plano na tabela principal
 - [x] Fix: Importação de organizações não reconhecia colunas CodigoTotvs e tenantId (adicionadas variações de nomes)
+- [x] Importação: indicação visual de colunas mapeadas (verde) vs não mapeadas (vermelho/laranja) na pré-visualização
+- [x] Importação: opção de match manual de colunas não mapeadas via dropdown na pré-visualização
