@@ -274,6 +274,9 @@ export default function Home() {
             <SelectItem value="hubSemPedidoColeta">
               Hub sem Pedido Coleta ({inconsistencyCounts?.hubSemPedidoColeta ?? "..."})
             </SelectItem>
+            <SelectItem value="receitaSemContrato">
+              Receita sem contrato ativo ({inconsistencyCounts?.receitaSemContrato ?? "..."})
+            </SelectItem>
           </SelectContent>
         </Select>
       </div>

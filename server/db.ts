@@ -142,7 +142,9 @@ export async function getClientesList(params: ClienteListParams) {
   }
 
   // Status filter: only active clients (have at least one active contract linked to a registered plan)
-  if (params.statusFilter === "ativos" || params.statusFilter === undefined) {
+  // Skip the "ativos" filter when looking for receitaSemContrato inconsistency
+  // (those clients by definition don't have active contracts with registered plans)
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato') {
     const ativosCondition = sql`EXISTS (
       SELECT 1 FROM contratos ct_a
       JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
@@ -213,6 +215,14 @@ export async function getClientesList(params: ClienteListParams) {
         WHERE ct2_ic.codigo_t = c.codigo_t
         AND ct2_ic.status_contrato IN ('ATIVO', 'TROCADO')
         AND p2_ic.agrupador = 'Pedido Coleta'
+      )`;
+    } else if (params.inconsistencia === 'receitaSemContrato') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM receita_contabil rc_rsc WHERE rc_rsc.codigo_t = c.codigo_t
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct_rsc
+        JOIN planos p_rsc ON p_rsc.codigo_produto = ct_rsc.codigo_produto
+        WHERE ct_rsc.codigo_t = c.codigo_t AND ct_rsc.status_contrato IN ('ATIVO', 'TROCADO')
       )`;
     }
   }
@@ -599,11 +609,40 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
+  // 5. Tem receita contábil mas não tem contrato ativo vinculado a plano cadastrado
+  // Uses baseWhere without the "ativos" constraint since these clients by definition don't have active contracts with registered plans
+  let baseWhereNoAtivos = sql`1=1`;
+  if (!params?.filter || params.filter === "lexos") {
+    baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND (
+      EXISTS (SELECT 1 FROM receita_contabil rc_b2 WHERE rc_b2.codigo_t = c.codigo_t)
+      OR EXISTS (SELECT 1 FROM organizacoes o_b2 WHERE o_b2.codigo_t = c.codigo_t)
+      OR EXISTS (
+        SELECT 1 FROM contratos ct_b2
+        JOIN planos p_b2 ON p_b2.codigo_produto = ct_b2.codigo_produto
+        WHERE ct_b2.codigo_t = c.codigo_t
+      )
+    )`;
+  }
+  const receitaSemContratoResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE ${baseWhereNoAtivos}
+    AND EXISTS (
+      SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM contratos ct
+      JOIN planos p_rsc ON p_rsc.codigo_produto = ct.codigo_produto
+      WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+    )
+  `);
+
   return {
     semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
     semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
     hubSemTenant: Number((hubSemTenantResult as any)[0]?.[0]?.total || 0),
     hubSemPedidoColeta: Number((hubSemPedidoColetaResult as any)[0]?.[0]?.total || 0),
+    receitaSemContrato: Number((receitaSemContratoResult as any)[0]?.[0]?.total || 0),
   };
 }
 
@@ -741,6 +780,20 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         WHERE ct2.codigo_t = c.codigo_t
         AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
         AND p2.agrupador = 'Pedido Coleta'
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'receitaSemContrato') {
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p_rsc ON p_rsc.codigo_produto = ct.codigo_produto
+        WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
       )
       ${extraClauses}
     `;

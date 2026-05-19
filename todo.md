@@ -94,3 +94,4 @@
 - [x] Filtro "Clientes Lexos": critério de contrato ativo só vale se o contrato estiver vinculado a um plano cadastrado na tabela planos
 - [x] Exibir total de MRR para os registros filtrados na tela
 - [x] Corrigir exibição duplicada do Tenant ID (mostrar apenas uma vez)
+- [x] Nova inconsistência: clientes com receita contábil mas sem contrato ativo vinculado a plano cadastrado
