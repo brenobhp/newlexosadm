@@ -478,3 +478,34 @@ describe("analytics endpoints", () => {
     await expect(unauthCaller.analytics.mrrByAgrupador()).rejects.toThrow();
   });
 });
+
+describe("planos.unregistered endpoint", () => {
+  const adminCaller = appRouter.createCaller(createAdminContext());
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("admin can access planos.unregistered", async () => {
+    const result = await adminCaller.planos.unregistered();
+    expect(Array.isArray(result)).toBe(true);
+    // Each item should have codigoProduto and descricaoProduto
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("codigoProduto");
+      expect(result[0]).toHaveProperty("descricaoProduto");
+    }
+  });
+
+  it("non-admin user cannot access planos.unregistered", async () => {
+    await expect(userCaller.planos.unregistered()).rejects.toThrow();
+  });
+
+  it("unauthenticated user cannot access planos.unregistered", async () => {
+    await expect(unauthCaller.planos.unregistered()).rejects.toThrow();
+  });
+
+  it("returns unique products (no duplicate codigo_produto)", async () => {
+    const result = await adminCaller.planos.unregistered();
+    const codes = result.map((r) => r.codigoProduto);
+    const uniqueCodes = [...new Set(codes)];
+    expect(codes.length).toBe(uniqueCodes.length);
+  });
+});

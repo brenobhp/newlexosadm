@@ -98,3 +98,4 @@
 - [x] Criar página Analytics no menu lateral
 - [x] Gráfico de MRR por Produto
 - [x] Gráfico de MRR por Agrupador do plano
+- [x] Exibir lista de produtos não cadastrados na tela de planos (código + descrição, sem repetição)

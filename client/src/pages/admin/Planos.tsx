@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Pencil, Trash2, Package, Search } from "lucide-react";
+import { Pencil, Trash2, Package, Search, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 export default function AdminPlanos() {
@@ -203,6 +203,9 @@ export default function AdminPlanos() {
         )}
       </div>
 
+      {/* Unregistered Products Section */}
+      <UnregisteredProductsSection />
+
       {/* Edit Dialog */}
       <Dialog open={!!editingId} onOpenChange={() => { setEditingId(null); resetForm(); }}>
         <DialogContent>
@@ -278,6 +281,65 @@ export default function AdminPlanos() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function UnregisteredProductsSection() {
+  const { data: unregistered, isLoading } = trpc.planos.unregistered.useQuery();
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-[200px] w-full" />
+      </div>
+    );
+  }
+
+  if (!unregistered || unregistered.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="h-5 w-5 text-amber-500" />
+        <div>
+          <h2 className="text-lg font-semibold">Produtos Não Cadastrados</h2>
+          <p className="text-sm text-muted-foreground">
+            Produtos referenciados em contratos que não possuem plano cadastrado
+          </p>
+        </div>
+        <Badge variant="secondary" className="ml-auto text-xs font-normal">
+          {unregistered.length} {unregistered.length === 1 ? "produto" : "produtos"}
+        </Badge>
+      </div>
+
+      <div className="border rounded-lg bg-card overflow-hidden border-amber-200 dark:border-amber-900">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent bg-amber-50/50 dark:bg-amber-950/20">
+                <TableHead className="text-xs font-medium">Código Produto</TableHead>
+                <TableHead className="text-xs font-medium">Descrição</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {unregistered.map((item) => (
+                <TableRow key={item.codigoProduto} className="hover:bg-accent/30">
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {item.codigoProduto}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {item.descricaoProduto || "—"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
     </div>
   );
 }

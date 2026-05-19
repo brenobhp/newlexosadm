@@ -32,6 +32,7 @@ import {
   getDistinctAgrupadores,
   getMRRByProduto,
   getMRRByAgrupador,
+  getUnregisteredProducts,
 } from "./db";
 
 // Admin-only procedure
@@ -257,6 +258,10 @@ export const appRouter = router({
         await deletePlano(input.codigoProduto);
         return { success: true };
       }),
+
+    unregistered: adminProcedure.query(async () => {
+      return getUnregisteredProducts();
+    }),
   }),
 
   // ========== ANALYTICS ==========

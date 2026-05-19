@@ -1343,3 +1343,25 @@ export async function getMRRByAgrupador(): Promise<{ agrupador: string; mrr: num
     mrr: Number(r.mrr || 0),
   }));
 }
+
+// ========== UNREGISTERED PRODUCTS ==========
+
+export async function getUnregisteredProducts(): Promise<{ codigoProduto: string; descricaoProduto: string }[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT ct.codigo_produto as codigo_produto, MAX(ct.descricao_produto) as descricao_produto
+    FROM contratos ct
+    WHERE ct.codigo_produto IS NOT NULL
+    AND ct.codigo_produto != ''
+    AND NOT EXISTS (
+      SELECT 1 FROM planos p WHERE p.codigo_produto = ct.codigo_produto
+    )
+    GROUP BY ct.codigo_produto
+    ORDER BY ct.codigo_produto
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    codigoProduto: r.codigo_produto || '',
+    descricaoProduto: r.descricao_produto || '',
+  }));
+}
