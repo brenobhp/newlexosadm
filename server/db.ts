@@ -315,6 +315,16 @@ export async function getClientesList(params: ClienteListParams) {
   `);
   const totalMRR = Number((mrrResult as any)[0]?.[0]?.total_mrr || 0);
 
+  // Total Receita Contábil (sum of receita for all filtered clients)
+  const receitaResult = await db.execute(sql`
+    SELECT COALESCE(SUM(rc.valor), 0) as total_receita
+    FROM receita_contabil rc
+    WHERE rc.codigo_t IN (
+      SELECT c.codigo_t FROM clientes c WHERE ${whereClause}
+    )
+  `);
+  const totalReceita = Number((receitaResult as any)[0]?.[0]?.total_receita || 0);
+
   // Main query
   const result = await db.execute(sql`
     SELECT 
@@ -386,7 +396,7 @@ export async function getClientesList(params: ClienteListParams) {
   `);
 
   const data = (result as any)[0] || [];
-  return { data, total, totalMRR };
+  return { data, total, totalMRR, totalReceita };
 }
 
 export async function getClienteDetail(codigoT: string) {

@@ -99,3 +99,4 @@
 - [x] Gráfico de MRR por Produto
 - [x] Gráfico de MRR por Agrupador do plano
 - [x] Exibir lista de produtos não cadastrados na tela de planos (código + descrição, sem repetição)
+- [x] Totalizar receita contábil no header da listagem de clientes (ao lado do MRR total)

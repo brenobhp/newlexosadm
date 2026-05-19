@@ -135,6 +135,11 @@ export default function Home() {
               MRR Total: {formatCurrency(data.totalMRR)}
             </Badge>
           )}
+          {data?.totalReceita !== undefined && (
+            <Badge variant="outline" className="text-xs font-normal">
+              Receita Contábil: {formatCurrency(data.totalReceita)}
+            </Badge>
+          )}
         </div>
       </div>
 
