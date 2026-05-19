@@ -287,6 +287,24 @@ export async function getClientesList(params: ClienteListParams) {
   `);
   const total = Number((countResult as any)[0]?.[0]?.total || 0);
 
+  // Total MRR (sum of valor_contrato for all filtered clients, not just current page)
+  const mrrResult = await db.execute(sql`
+    SELECT COALESCE(SUM(mrr_sub.valor_contrato), 0) as total_mrr
+    FROM (
+      SELECT (
+        SELECT COALESCE(SUM(ct_mrr.valor_total_contrato), 0)
+        FROM contratos ct_mrr
+        JOIN planos p_mrr ON p_mrr.codigo_produto = ct_mrr.codigo_produto
+        WHERE ct_mrr.codigo_t = c.codigo_t
+        AND ct_mrr.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_mrr.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      ) as valor_contrato
+      FROM clientes c
+      WHERE ${whereClause}
+    ) as mrr_sub
+  `);
+  const totalMRR = Number((mrrResult as any)[0]?.[0]?.total_mrr || 0);
+
   // Main query
   const result = await db.execute(sql`
     SELECT 
@@ -358,7 +376,7 @@ export async function getClientesList(params: ClienteListParams) {
   `);
 
   const data = (result as any)[0] || [];
-  return { data, total };
+  return { data, total, totalMRR };
 }
 
 export async function getClienteDetail(codigoT: string) {

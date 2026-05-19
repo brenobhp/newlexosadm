@@ -92,3 +92,5 @@
 - [x] Filtro multi-select por Agrupador na listagem de clientes (lê valores distintos de agrupador da tabela planos)
 - [x] MRR na lista deve desconsiderar contratos cujo codigo_produto não existe na tabela planos cadastrada
 - [x] Filtro "Clientes Lexos": critério de contrato ativo só vale se o contrato estiver vinculado a um plano cadastrado na tabela planos
+- [x] Exibir total de MRR para os registros filtrados na tela
+- [x] Corrigir exibição duplicada do Tenant ID (mostrar apenas uma vez)

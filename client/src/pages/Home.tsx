@@ -124,11 +124,18 @@ export default function Home() {
             Visão consolidada de clientes, contratos e receita
           </p>
         </div>
-        {data && (
-          <Badge variant="secondary" className="text-xs font-normal">
-            {inconsistencia !== "none" ? `${filteredData.length} de ${data.total}` : data.total} {data.total === 1 ? "cliente" : "clientes"}
-          </Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {data && (
+            <Badge variant="secondary" className="text-xs font-normal">
+              {inconsistencia !== "none" ? `${filteredData.length} de ${data.total}` : data.total} {data.total === 1 ? "cliente" : "clientes"}
+            </Badge>
+          )}
+          {data?.totalMRR !== undefined && (
+            <Badge variant="outline" className="text-xs font-normal">
+              MRR Total: {formatCurrency(data.totalMRR)}
+            </Badge>
+          )}
+        </div>
       </div>
 
       {/* Organization filter banner */}
@@ -586,14 +593,6 @@ function ClienteDetailRow({
 
           {/* Dados Complementares */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-            <div className="space-y-0.5">
-              <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
-                TenantId HUB
-              </p>
-              <p className="text-xs md:text-sm font-medium">
-                {data.organizacao?.tenantId || "—"}
-              </p>
-            </div>
             <div className="space-y-0.5">
               <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
                 Pedido Coleta
