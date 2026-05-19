@@ -79,3 +79,8 @@
 - [x] Fix: Pedido Coleta e Pedido Full devem buscar valor do contrato cujo plano tem agrupador "Pedido Coleta" e "Pedido Full" respectivamente
 - [x] Nova inconsistência: clientes do produto HUB que não têm contrato com agrupador "Pedido Coleta" cadastrado
 - [x] Filtro "Ativos" / "Todos" na listagem de clientes (padrão: Ativos)
+- [x] Melhorar visualização mobile da tela de clientes (layout compacto, legível)
+- [x] Contratos ocultos por padrão na linha expandida - mostrar apenas com botão "Ver contratos"
+- [x] Remover agrupadores "Pedido Coleta" e "Pedido Full" da composição MRR (já exibidos separadamente)
+- [x] Fix: Não acusar inconsistência (sem plano principal / sem pedido coleta) quando cliente só tem contrato de CNPJ Adicional
+- [x] Exibir nome da organização na linha expandida, clicável para filtrar clientes da mesma organização

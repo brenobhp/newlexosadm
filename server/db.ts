@@ -105,6 +105,7 @@ export interface ClienteListParams {
   sortDir?: "asc" | "desc";
   filter?: "lexos" | "todos";
   statusFilter?: "ativos" | "todos";
+  organizacaoId?: string;
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -138,6 +139,14 @@ export async function getClientesList(params: ClienteListParams) {
       SELECT 1 FROM contratos ct_a WHERE ct_a.codigo_t = c.codigo_t AND ct_a.status_contrato IN ('ATIVO', 'TROCADO')
     )`;
     whereClause = sql`${whereClause} AND ${ativosCondition}`;
+  }
+
+  // Organization filter: only clients linked to a specific organization
+  if (params.organizacaoId) {
+    const orgCondition = sql`EXISTS (
+      SELECT 1 FROM organizacoes o_f WHERE o_f.codigo_t = c.codigo_t AND o_f.organizacao_id = ${params.organizacaoId}
+    )`;
+    whereClause = sql`${whereClause} AND ${orgCondition}`;
   }
 
   // Count total
@@ -285,6 +294,7 @@ export async function getInconsistencyCounts() {
   `);
 
   // 2. Contrato ativo sem plano principal (sem contrato tipo "Lexos RP" nem "Lexos HUB Principal")
+  // Exclui clientes que SÓ têm contratos de CNPJ Adicional
   const semPlanoPrincipalResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
@@ -297,6 +307,13 @@ export async function getInconsistencyCounts() {
       WHERE ct2.codigo_t = c.codigo_t
       AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
       AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
+    )
+    AND EXISTS (
+      SELECT 1 FROM contratos ct_check
+      JOIN planos p_check ON p_check.codigo_produto = ct_check.codigo_produto
+      WHERE ct_check.codigo_t = c.codigo_t
+      AND ct_check.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_check.agrupador != 'CNPJ Adicional' AND p_check.agrupador NOT LIKE '%CNPJ Adicional%'
     )
   `);
 
@@ -319,6 +336,7 @@ export async function getInconsistencyCounts() {
   `);
 
   // 4. Cliente Hub sem contrato com agrupador "Pedido Coleta"
+  // Exclui clientes que SÓ têm contratos de CNPJ Adicional
   const hubSemPedidoColetaResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
@@ -328,6 +346,7 @@ export async function getInconsistencyCounts() {
       WHERE ct.codigo_t = c.codigo_t
       AND ct.status_contrato IN ('ATIVO', 'TROCADO')
       AND (p.produto LIKE '%HUB%' OR p.produto LIKE '%Hub%')
+      AND p.agrupador != 'CNPJ Adicional' AND p.agrupador NOT LIKE '%CNPJ Adicional%'
     )
     AND NOT EXISTS (
       SELECT 1 FROM contratos ct2
@@ -376,6 +395,13 @@ export async function getClientesWithInconsistency(type: string) {
         AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
         AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
       )
+      AND EXISTS (
+        SELECT 1 FROM contratos ct_check
+        JOIN planos p_check ON p_check.codigo_produto = ct_check.codigo_produto
+        WHERE ct_check.codigo_t = c.codigo_t
+        AND ct_check.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_check.agrupador != 'CNPJ Adicional' AND p_check.agrupador NOT LIKE '%CNPJ Adicional%'
+      )
     `;
   } else if (type === 'hubSemTenant') {
     query = sql`
@@ -404,6 +430,7 @@ export async function getClientesWithInconsistency(type: string) {
         WHERE ct.codigo_t = c.codigo_t
         AND ct.status_contrato IN ('ATIVO', 'TROCADO')
         AND (p.produto LIKE '%HUB%' OR p.produto LIKE '%Hub%')
+        AND p.agrupador != 'CNPJ Adicional' AND p.agrupador NOT LIKE '%CNPJ Adicional%'
       )
       AND NOT EXISTS (
         SELECT 1 FROM contratos ct2
