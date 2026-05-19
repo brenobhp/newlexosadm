@@ -125,3 +125,4 @@
 - [x] Fix: Modal drill-down sem barra de rolagem vertical
 - [x] Modal drill-down: nome do cliente como link que abre nova janela na lista de clientes com o cliente filtrado e expandido
 - [x] Lista de clientes: adicionar coluna Plano na tabela principal
+- [x] Fix: Importação de organizações não reconhecia colunas CodigoTotvs e tenantId (adicionadas variações de nomes)
