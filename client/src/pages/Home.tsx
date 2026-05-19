@@ -61,23 +61,18 @@ export default function Home() {
     filter,
     statusFilter,
     organizacaoId: orgFilter?.id || undefined,
+    inconsistencia: inconsistencia !== "none" ? inconsistencia : undefined,
   });
 
-  const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery();
-
-  const { data: inconsistenciaClientes } = trpc.clientes.inconsistenciaClientes.useQuery(
-    { type: inconsistencia },
-    { enabled: inconsistencia !== "none" }
-  );
+  const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
+    filter,
+    statusFilter,
+  });
 
   const totalPages = Math.ceil((data?.total || 0) / 50);
 
-  // Filter data by inconsistency if selected
-  const filteredData = useMemo(() => {
-    if (!data?.data) return [];
-    if (inconsistencia === "none" || !inconsistenciaClientes) return data.data;
-    return data.data.filter((c: any) => inconsistenciaClientes.includes(c.codigo_t));
-  }, [data?.data, inconsistencia, inconsistenciaClientes]);
+  // Data comes already filtered from server
+  const filteredData = data?.data || [];
 
   const handleSort = (col: string) => {
     if (sortBy === col) {

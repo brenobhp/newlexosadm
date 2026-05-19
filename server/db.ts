@@ -106,6 +106,7 @@ export interface ClienteListParams {
   filter?: "lexos" | "todos";
   statusFilter?: "ativos" | "todos";
   organizacaoId?: string;
+  inconsistencia?: string;
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -147,6 +148,60 @@ export async function getClientesList(params: ClienteListParams) {
       SELECT 1 FROM organizacoes o_f WHERE o_f.codigo_t = c.codigo_t AND o_f.organizacao_id = ${params.organizacaoId}
     )`;
     whereClause = sql`${whereClause} AND ${orgCondition}`;
+  }
+
+  // Inconsistency filter: apply server-side
+  if (params.inconsistencia && params.inconsistencia !== 'none') {
+    if (params.inconsistencia === 'semReceita') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_ir WHERE ct_ir.codigo_t = c.codigo_t AND ct_ir.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc_ir WHERE rc_ir.codigo_t = c.codigo_t
+      )`;
+    } else if (params.inconsistencia === 'semPlanoPrincipal') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_ip WHERE ct_ip.codigo_t = c.codigo_t AND ct_ip.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct2_ip
+        JOIN planos p_ip ON p_ip.codigo_produto = ct2_ip.codigo_produto
+        WHERE ct2_ip.codigo_t = c.codigo_t
+        AND ct2_ip.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p_ip.tipo_contrato LIKE '%Lexos RP%' OR p_ip.tipo_contrato LIKE '%Lexos HUB Principal%' OR p_ip.tipo_contrato LIKE '%Lexus RP%' OR p_ip.tipo_contrato LIKE '%Lexus HUB Principal%' OR p_ip.tipo_contrato LIKE '%Lexus Hub Principal%')
+      ) AND EXISTS (
+        SELECT 1 FROM contratos ct3_ip
+        JOIN planos p3_ip ON p3_ip.codigo_produto = ct3_ip.codigo_produto
+        WHERE ct3_ip.codigo_t = c.codigo_t
+        AND ct3_ip.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p3_ip.agrupador != 'CNPJ Adicional' AND p3_ip.agrupador NOT LIKE '%CNPJ Adicional%'
+      )`;
+    } else if (params.inconsistencia === 'hubSemTenant') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_it
+        JOIN planos p_it ON p_it.codigo_produto = ct_it.codigo_produto
+        WHERE ct_it.codigo_t = c.codigo_t
+        AND ct_it.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p_it.produto LIKE '%HUB%' OR p_it.produto LIKE '%Hub%')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o_it
+        WHERE o_it.codigo_t = c.codigo_t
+        AND o_it.tenant_id IS NOT NULL
+      )`;
+    } else if (params.inconsistencia === 'hubSemPedidoColeta') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_ic
+        JOIN planos p_ic ON p_ic.codigo_produto = ct_ic.codigo_produto
+        WHERE ct_ic.codigo_t = c.codigo_t
+        AND ct_ic.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p_ic.produto LIKE '%HUB%' OR p_ic.produto LIKE '%Hub%')
+        AND p_ic.agrupador != 'CNPJ Adicional' AND p_ic.agrupador NOT LIKE '%CNPJ Adicional%'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct2_ic
+        JOIN planos p2_ic ON p2_ic.codigo_produto = ct2_ic.codigo_produto
+        WHERE ct2_ic.codigo_t = c.codigo_t
+        AND ct2_ic.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p2_ic.agrupador = 'Pedido Coleta'
+      )`;
+    }
   }
 
   // Count total
@@ -277,15 +332,36 @@ export async function getClienteDetail(codigoT: string) {
 
 // ========== INCONSISTENCY HELPERS ==========
 
-export async function getInconsistencyCounts() {
+export interface InconsistencyFilterParams {
+  filter?: "lexos" | "todos";
+  statusFilter?: "ativos" | "todos";
+}
+
+export async function getInconsistencyCounts(params?: InconsistencyFilterParams) {
   const db = await getDb();
   if (!db) return { semReceita: 0, semPlanoPrincipal: 0, hubSemTenant: 0, hubSemPedidoColeta: 0 };
+
+  // Build base WHERE clause matching the list filters
+  let baseWhere = sql`1=1`;
+  if (!params?.filter || params.filter === "lexos") {
+    baseWhere = sql`${baseWhere} AND (
+      EXISTS (SELECT 1 FROM receita_contabil rc_b WHERE rc_b.codigo_t = c.codigo_t)
+      OR EXISTS (SELECT 1 FROM organizacoes o_b WHERE o_b.codigo_t = c.codigo_t)
+      OR EXISTS (SELECT 1 FROM contratos ct_b WHERE ct_b.codigo_t = c.codigo_t)
+    )`;
+  }
+  if (!params?.statusFilter || params.statusFilter === "ativos") {
+    baseWhere = sql`${baseWhere} AND EXISTS (
+      SELECT 1 FROM contratos ct_ab WHERE ct_ab.codigo_t = c.codigo_t AND ct_ab.status_contrato IN ('ATIVO', 'TROCADO')
+    )`;
+  }
 
   // 1. Contrato ativo sem receita contábil
   const semReceitaResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
-    WHERE EXISTS (
+    WHERE ${baseWhere}
+    AND EXISTS (
       SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
     )
     AND NOT EXISTS (
@@ -298,7 +374,8 @@ export async function getInconsistencyCounts() {
   const semPlanoPrincipalResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
-    WHERE EXISTS (
+    WHERE ${baseWhere}
+    AND EXISTS (
       SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
     )
     AND NOT EXISTS (
@@ -321,7 +398,8 @@ export async function getInconsistencyCounts() {
   const hubSemTenantResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
-    WHERE EXISTS (
+    WHERE ${baseWhere}
+    AND EXISTS (
       SELECT 1 FROM contratos ct
       JOIN planos p ON p.codigo_produto = ct.codigo_produto
       WHERE ct.codigo_t = c.codigo_t
@@ -340,7 +418,8 @@ export async function getInconsistencyCounts() {
   const hubSemPedidoColetaResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
-    WHERE EXISTS (
+    WHERE ${baseWhere}
+    AND EXISTS (
       SELECT 1 FROM contratos ct
       JOIN planos p ON p.codigo_produto = ct.codigo_produto
       WHERE ct.codigo_t = c.codigo_t

@@ -64,6 +64,7 @@ export const appRouter = router({
           filter: z.enum(["lexos", "todos"]).optional(),
           statusFilter: z.enum(["ativos", "todos"]).optional(),
           organizacaoId: z.string().optional(),
+          inconsistencia: z.string().optional(),
         })
       )
       .query(async ({ input }) => {
@@ -76,9 +77,14 @@ export const appRouter = router({
         return getClienteDetail(input.codigoT);
       }),
 
-    inconsistencias: protectedProcedure.query(async () => {
-      return getInconsistencyCounts();
-    }),
+    inconsistencias: protectedProcedure
+      .input(z.object({
+        filter: z.enum(["lexos", "todos"]).optional(),
+        statusFilter: z.enum(["ativos", "todos"]).optional(),
+      }))
+      .query(async ({ input }) => {
+        return getInconsistencyCounts(input);
+      }),
 
     inconsistenciaClientes: protectedProcedure
       .input(z.object({ type: z.string() }))

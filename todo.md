@@ -84,3 +84,4 @@
 - [x] Remover agrupadores "Pedido Coleta" e "Pedido Full" da composição MRR (já exibidos separadamente)
 - [x] Fix: Não acusar inconsistência (sem plano principal / sem pedido coleta) quando cliente só tem contrato de CNPJ Adicional
 - [x] Exibir nome da organização na linha expandida, clicável para filtrar clientes da mesma organização
+- [x] Fix: Filtro de inconsistências mostra contagem diferente do resultado filtrado - movido para server-side (aplica como WHERE na query principal, respeitando paginação e todos os filtros)
