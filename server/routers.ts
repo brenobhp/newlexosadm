@@ -27,6 +27,7 @@ import {
   deletePlano,
   getInconsistencyCounts,
   getClientesWithInconsistency,
+  getDistinctProdutos,
 } from "./db";
 
 // Admin-only procedure
@@ -65,6 +66,7 @@ export const appRouter = router({
           statusFilter: z.enum(["ativos", "todos"]).optional(),
           organizacaoId: z.string().optional(),
           inconsistencia: z.string().optional(),
+          produtoFilter: z.string().optional(),
         })
       )
       .query(async ({ input }) => {
@@ -81,15 +83,21 @@ export const appRouter = router({
       .input(z.object({
         filter: z.enum(["lexos", "todos"]).optional(),
         statusFilter: z.enum(["ativos", "todos"]).optional(),
+        produtoFilter: z.string().optional(),
       }))
       .query(async ({ input }) => {
         return getInconsistencyCounts(input);
       }),
 
     inconsistenciaClientes: protectedProcedure
-      .input(z.object({ type: z.string() }))
+      .input(z.object({ type: z.string(), produtoFilter: z.string().optional() }))
       .query(async ({ input }) => {
-        return getClientesWithInconsistency(input.type);
+        return getClientesWithInconsistency(input.type, input.produtoFilter);
+      }),
+
+    produtos: protectedProcedure
+      .query(async () => {
+        return getDistinctProdutos();
       }),
   }),
 

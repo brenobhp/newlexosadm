@@ -51,6 +51,9 @@ export default function Home() {
   const [statusFilter, setStatusFilter] = useState<"ativos" | "todos">("ativos");
   const [inconsistencia, setInconsistencia] = useState<string>("none");
   const [orgFilter, setOrgFilter] = useState<{ id: string; nome: string } | null>(null);
+  const [produtoFilter, setProdutoFilter] = useState<string>("todos");
+
+  const { data: produtosDisponiveis } = trpc.clientes.produtos.useQuery();
 
   const { data, isLoading } = trpc.clientes.list.useQuery({
     page,
@@ -62,11 +65,13 @@ export default function Home() {
     statusFilter,
     organizacaoId: orgFilter?.id || undefined,
     inconsistencia: inconsistencia !== "none" ? inconsistencia : undefined,
+    produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
     filter,
     statusFilter,
+    produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
   });
 
   const totalPages = Math.ceil((data?.total || 0) / 50);
@@ -179,6 +184,26 @@ export default function Home() {
           <SelectContent>
             <SelectItem value="ativos">Ativos</SelectItem>
             <SelectItem value="todos">Todos Status</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Product Filter */}
+        <Select
+          value={produtoFilter}
+          onValueChange={(val: string) => {
+            setProdutoFilter(val);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[140px] md:w-[170px]">
+            <SelectValue placeholder="Produto" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todos">Todos Produtos</SelectItem>
+            {(produtosDisponiveis || []).map((p) => (
+              <SelectItem key={p} value={p}>{p}</SelectItem>
+            ))}
+            <SelectItem value="nao_identificado">Não identificado</SelectItem>
           </SelectContent>
         </Select>
 

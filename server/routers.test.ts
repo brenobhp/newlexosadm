@@ -298,3 +298,41 @@ describe("clientes.list filter param", () => {
     }
   });
 });
+
+describe("clientes.list produtoFilter param", () => {
+  it("accepts produtoFilter param HUB", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.clientes.list({ page: 1, pageSize: 10, produtoFilter: "HUB" });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("accepts produtoFilter param nao_identificado", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.clientes.list({ page: 1, pageSize: 10, produtoFilter: "nao_identificado" });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.produtos endpoint", () => {
+  it("returns an array of distinct products", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.produtos();
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});

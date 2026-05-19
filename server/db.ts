@@ -107,6 +107,7 @@ export interface ClienteListParams {
   statusFilter?: "ativos" | "todos";
   organizacaoId?: string;
   inconsistencia?: string;
+  produtoFilter?: string;
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -201,6 +202,33 @@ export async function getClientesList(params: ClienteListParams) {
         AND ct2_ic.status_contrato IN ('ATIVO', 'TROCADO')
         AND p2_ic.agrupador = 'Pedido Coleta'
       )`;
+    }
+  }
+
+  // Product filter: filter by produto from planos table
+  if (params.produtoFilter && params.produtoFilter !== 'todos') {
+    if (params.produtoFilter === 'nao_identificado') {
+      // Clients with active/trocado contracts but none matching a known produto
+      const naoIdentificadoCondition = sql`EXISTS (
+        SELECT 1 FROM contratos ct_pf WHERE ct_pf.codigo_t = c.codigo_t AND ct_pf.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct_pf2
+        JOIN planos p_pf ON p_pf.codigo_produto = ct_pf2.codigo_produto
+        WHERE ct_pf2.codigo_t = c.codigo_t
+        AND ct_pf2.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pf.produto IS NOT NULL AND p_pf.produto != ''
+      )`;
+      whereClause = sql`${whereClause} AND ${naoIdentificadoCondition}`;
+    } else {
+      // Filter clients that have at least one active/trocado contract with the given produto
+      const produtoCondition = sql`EXISTS (
+        SELECT 1 FROM contratos ct_pf3
+        JOIN planos p_pf3 ON p_pf3.codigo_produto = ct_pf3.codigo_produto
+        WHERE ct_pf3.codigo_t = c.codigo_t
+        AND ct_pf3.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pf3.produto = ${params.produtoFilter}
+      )`;
+      whereClause = sql`${whereClause} AND ${produtoCondition}`;
     }
   }
 
@@ -335,6 +363,7 @@ export async function getClienteDetail(codigoT: string) {
 export interface InconsistencyFilterParams {
   filter?: "lexos" | "todos";
   statusFilter?: "ativos" | "todos";
+  produtoFilter?: string;
 }
 
 export async function getInconsistencyCounts(params?: InconsistencyFilterParams) {
@@ -354,6 +383,28 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     baseWhere = sql`${baseWhere} AND EXISTS (
       SELECT 1 FROM contratos ct_ab WHERE ct_ab.codigo_t = c.codigo_t AND ct_ab.status_contrato IN ('ATIVO', 'TROCADO')
     )`;
+  }
+  // Product filter
+  if (params?.produtoFilter && params.produtoFilter !== 'todos') {
+    if (params.produtoFilter === 'nao_identificado') {
+      baseWhere = sql`${baseWhere} AND EXISTS (
+        SELECT 1 FROM contratos ct_pfi WHERE ct_pfi.codigo_t = c.codigo_t AND ct_pfi.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct_pfi2
+        JOIN planos p_pfi ON p_pfi.codigo_produto = ct_pfi2.codigo_produto
+        WHERE ct_pfi2.codigo_t = c.codigo_t
+        AND ct_pfi2.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pfi.produto IS NOT NULL AND p_pfi.produto != ''
+      )`;
+    } else {
+      baseWhere = sql`${baseWhere} AND EXISTS (
+        SELECT 1 FROM contratos ct_pfi3
+        JOIN planos p_pfi3 ON p_pfi3.codigo_produto = ct_pfi3.codigo_produto
+        WHERE ct_pfi3.codigo_t = c.codigo_t
+        AND ct_pfi3.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pfi3.produto = ${params.produtoFilter}
+      )`;
+    }
   }
 
   // 1. Contrato ativo sem receita contábil
@@ -444,9 +495,33 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
   };
 }
 
-export async function getClientesWithInconsistency(type: string) {
+export async function getClientesWithInconsistency(type: string, produtoFilter?: string) {
   const db = await getDb();
   if (!db) return [];
+
+  // Build product filter clause
+  let produtoClause = sql``;
+  if (produtoFilter && produtoFilter !== 'todos') {
+    if (produtoFilter === 'nao_identificado') {
+      produtoClause = sql` AND EXISTS (
+        SELECT 1 FROM contratos ct_pwi WHERE ct_pwi.codigo_t = c.codigo_t AND ct_pwi.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct_pwi2
+        JOIN planos p_pwi ON p_pwi.codigo_produto = ct_pwi2.codigo_produto
+        WHERE ct_pwi2.codigo_t = c.codigo_t
+        AND ct_pwi2.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pwi.produto IS NOT NULL AND p_pwi.produto != ''
+      )`;
+    } else {
+      produtoClause = sql` AND EXISTS (
+        SELECT 1 FROM contratos ct_pwi3
+        JOIN planos p_pwi3 ON p_pwi3.codigo_produto = ct_pwi3.codigo_produto
+        WHERE ct_pwi3.codigo_t = c.codigo_t
+        AND ct_pwi3.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pwi3.produto = ${produtoFilter}
+      )`;
+    }
+  }
 
   let query;
   if (type === 'semReceita') {
@@ -459,6 +534,7 @@ export async function getClientesWithInconsistency(type: string) {
       AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
       )
+      ${produtoClause}
     `;
   } else if (type === 'semPlanoPrincipal') {
     query = sql`
@@ -481,6 +557,7 @@ export async function getClientesWithInconsistency(type: string) {
         AND ct_check.status_contrato IN ('ATIVO', 'TROCADO')
         AND p_check.agrupador != 'CNPJ Adicional' AND p_check.agrupador NOT LIKE '%CNPJ Adicional%'
       )
+      ${produtoClause}
     `;
   } else if (type === 'hubSemTenant') {
     query = sql`
@@ -498,6 +575,7 @@ export async function getClientesWithInconsistency(type: string) {
         WHERE o.codigo_t = c.codigo_t
         AND o.tenant_id IS NOT NULL
       )
+      ${produtoClause}
     `;
   } else if (type === 'hubSemPedidoColeta') {
     query = sql`
@@ -518,6 +596,7 @@ export async function getClientesWithInconsistency(type: string) {
         AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
         AND p2.agrupador = 'Pedido Coleta'
       )
+      ${produtoClause}
     `;
   } else {
     return [];
@@ -989,4 +1068,15 @@ export async function deletePlano(codigoProduto: string) {
     .limit(1);
   if (linked.length > 0) throw new Error("Plano vinculado a contratos não pode ser excluído");
   await db.delete(planos).where(eq(planos.codigoProduto, codigoProduto));
+}
+
+// ========== PRODUTO FILTER HELPERS ==========
+
+export async function getDistinctProdutos(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT DISTINCT produto FROM planos WHERE produto IS NOT NULL AND produto != '' ORDER BY produto
+  `);
+  return ((result as any)[0] || []).map((r: any) => r.produto);
 }
