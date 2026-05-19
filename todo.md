@@ -131,3 +131,4 @@
 - [x] Organizações: remover duplicatas (mesmo organizacaoId + codigoT), preferindo excluir registros menos preenchidos (verificado: 0 duplicatas existentes)
 - [x] Organizações: criar constraint UNIQUE em (organizacao_id, codigo_t) para prevenir futuras duplicatas (já existia uq_org_codigo)
 - [x] Organizações: ajustar lógica de upsert para usar chave composta (organizacaoId + codigoT) corretamente
+- [x] Organizações: garantir que importação sem codigoT/tenantId/nome não sobrescreva valores já preenchidos

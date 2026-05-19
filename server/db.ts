@@ -1372,13 +1372,17 @@ export async function upsertOrganizacoes(rows: any[]) {
           .limit(1);
 
         if (existing.length > 0) {
-          await db
-            .update(organizacoes)
-            .set({
-              organizacao: row.organizacao || existing[0].organizacao,
-              tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
-            })
-            .where(eq(organizacoes.id, existing[0].id));
+          // Only update fields that have new non-empty values; never overwrite filled with empty
+          const updates: any = {};
+          if (row.organizacao && row.organizacao.trim()) {
+            updates.organizacao = row.organizacao.trim();
+          }
+          if (row.tenant_id != null && String(row.tenant_id).trim()) {
+            updates.tenantId = Number(row.tenant_id);
+          }
+          if (Object.keys(updates).length > 0) {
+            await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existing[0].id));
+          }
           updated++;
         } else {
           // Check if there's an existing record with same organizacaoId but NULL codigo_t
@@ -1395,19 +1399,19 @@ export async function upsertOrganizacoes(rows: any[]) {
             .limit(1);
 
           if (existingNullCodigo.length > 0) {
-            await db
-              .update(organizacoes)
-              .set({
-                organizacao: row.organizacao || existingNullCodigo[0].organizacao,
-                tenantId: row.tenant_id != null ? Number(row.tenant_id) : existingNullCodigo[0].tenantId,
-                codigoT: codigoT,
-              })
-              .where(eq(organizacoes.id, existingNullCodigo[0].id));
+            const updates: any = { codigoT: codigoT };
+            if (row.organizacao && row.organizacao.trim()) {
+              updates.organizacao = row.organizacao.trim();
+            }
+            if (row.tenant_id != null && String(row.tenant_id).trim()) {
+              updates.tenantId = Number(row.tenant_id);
+            }
+            await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existingNullCodigo[0].id));
             updated++;
           } else {
             await db.insert(organizacoes).values({
               organizacaoId: row.organizacao_id,
-              organizacao: row.organizacao || null,
+              organizacao: row.organizacao?.trim() || null,
               tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
               codigoT: codigoT,
             });
@@ -1428,18 +1432,22 @@ export async function upsertOrganizacoes(rows: any[]) {
           .limit(1);
 
         if (existing.length > 0) {
-          await db
-            .update(organizacoes)
-            .set({
-              organizacao: row.organizacao || existing[0].organizacao,
-              tenantId: row.tenant_id != null ? Number(row.tenant_id) : existing[0].tenantId,
-            })
-            .where(eq(organizacoes.id, existing[0].id));
+          // Only update fields that have new non-empty values; never overwrite filled with empty
+          const updates: any = {};
+          if (row.organizacao && row.organizacao.trim()) {
+            updates.organizacao = row.organizacao.trim();
+          }
+          if (row.tenant_id != null && String(row.tenant_id).trim()) {
+            updates.tenantId = Number(row.tenant_id);
+          }
+          if (Object.keys(updates).length > 0) {
+            await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existing[0].id));
+          }
           updated++;
         } else {
           await db.insert(organizacoes).values({
             organizacaoId: row.organizacao_id,
-            organizacao: row.organizacao || null,
+            organizacao: row.organizacao?.trim() || null,
             tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
             codigoT: null,
           });
