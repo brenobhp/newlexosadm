@@ -374,14 +374,13 @@ export async function getClientesList(params: ClienteListParams) {
   }
 
   // Data Contratação filter (date range)
-  // Data contratação = MIN(data_assinatura_item) dos contratos com tipo contrato vinculado e plano preenchido
+  // Data contratação = MIN(data_assinatura_item) dos contratos com tipo contrato vinculado (JOIN planos)
   if (params.dataContratacaoDe) {
     const dataContratacaoDeCondition = sql`(
       SELECT MIN(ct_dc.data_assinatura_item)
       FROM contratos ct_dc
       JOIN planos p_dc ON p_dc.codigo_produto = ct_dc.codigo_produto
       WHERE ct_dc.codigo_t = c.codigo_t
-      AND p_dc.plano IS NOT NULL AND p_dc.plano != ''
     ) >= ${params.dataContratacaoDe}`;
     whereClause = sql`${whereClause} AND ${dataContratacaoDeCondition}`;
   }
@@ -391,7 +390,6 @@ export async function getClientesList(params: ClienteListParams) {
       FROM contratos ct_dca
       JOIN planos p_dca ON p_dca.codigo_produto = ct_dca.codigo_produto
       WHERE ct_dca.codigo_t = c.codigo_t
-      AND p_dca.plano IS NOT NULL AND p_dca.plano != ''
     ) <= ${params.dataContratacaoAte}`;
     whereClause = sql`${whereClause} AND ${dataContratacaoAteCondition}`;
   }
@@ -489,7 +487,6 @@ export async function getClientesList(params: ClienteListParams) {
         FROM contratos ct4
         JOIN planos p4 ON p4.codigo_produto = ct4.codigo_produto
         WHERE ct4.codigo_t = c.codigo_t
-        AND p4.plano IS NOT NULL AND p4.plano != ''
       ) as data_contratacao,
       (
         SELECT COALESCE(SUM(ct5.valor_total_contrato), 0)

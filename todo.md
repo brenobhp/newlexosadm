@@ -120,3 +120,5 @@
 - [x] Modal drill-down Analytics: data assinatura, data situação e status do contrato que identifica o plano (ou "Plano não Identificado")
 - [x] Lista de clientes: filtro por data de contratação (data_assinatura mais antiga dos contratos com tipo contrato vinculado e plano preenchido)
 - [x] Lista de clientes: substituir coluna Pedido Coleta pela Data Contratação
+- [x] Fix: Modal drill-down Analytics aparecendo estreito e sem colunas visíveis (Plano, MRR, Data Assinatura, etc.)
+- [x] Fix: Data de contratação - considerar data_assinatura mais antiga de contratos com tipo contrato vinculado (sem exigir plano preenchido)
