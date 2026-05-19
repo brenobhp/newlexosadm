@@ -262,12 +262,29 @@ export async function getClientesList(params: ClienteListParams) {
         AND p2_ic.agrupador = 'Pedido Coleta'
       )`;
     } else if (params.inconsistencia === 'receitaSemContrato') {
+      // Temporal logic: verifica se no último mês de receita o cliente tinha contrato ativo
       whereClause = sql`${whereClause} AND EXISTS (
-        SELECT 1 FROM receita_contabil rc_rsc WHERE rc_rsc.codigo_t = c.codigo_t
+        SELECT 1 FROM receita_contabil rc_rsc
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult ON rc_rsc.mes = ult.mes AND rc_rsc.ano = ult.ano
+        WHERE rc_rsc.codigo_t = c.codigo_t AND rc_rsc.valor > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM contratos ct_rsc
         JOIN planos p_rsc ON p_rsc.codigo_produto = ct_rsc.codigo_produto
-        WHERE ct_rsc.codigo_t = c.codigo_t AND ct_rsc.status_contrato IN ('ATIVO', 'TROCADO')
+        CROSS JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult2
+        WHERE ct_rsc.codigo_t = c.codigo_t
+        AND ct_rsc.data_assinatura_item <= LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        AND (
+          ct_rsc.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
+          OR ct_rsc.data_situacao > LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        )
       )`;
     }
   }
@@ -487,6 +504,7 @@ export async function getClienteDetail(codigoT: string) {
     .limit(1);
 
   // Get contratos ativos with tipo_contrato and agrupador from planos
+  // Only show contracts that have a linked plan (INNER JOIN filters out unlinked ones)
   const contratosAtivosRaw = await db.execute(sql`
     SELECT 
       ct.id,
@@ -500,7 +518,7 @@ export async function getClienteDetail(codigoT: string) {
       ct.data_assinatura_item as dataAssinaturaItem,
       p.tipo_contrato as tipoContrato
     FROM contratos ct
-    LEFT JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    INNER JOIN planos p ON p.codigo_produto = ct.codigo_produto
     WHERE ct.codigo_t = ${codigoT}
     AND ct.status_contrato IN ('ATIVO', 'TROCADO')
     ORDER BY p.agrupador, ct.descricao_produto
@@ -705,8 +723,9 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
-  // 5. Tem receita contábil mas não tem contrato ativo vinculado a plano cadastrado
-  // Uses baseWhere without the "ativos" constraint since these clients by definition don't have active contracts with registered plans
+  // 5. Tem receita contábil no último mês disponível mas não tinha contrato ativo naquele mês
+  // Temporal logic: verifica se no último mês de receita o cliente tinha contrato ativo
+  // Contrato ativo em determinado mês = data_assinatura_item <= último dia do mês AND (status NOT IN ('CANCELADO','SUSPENSO') OR data_situacao > último dia do mês)
   let baseWhereNoAtivos = sql`1=1`;
   if (!params?.filter || params.filter === "lexos") {
     baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND (
@@ -719,17 +738,92 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
       )
     )`;
   }
+  // Apply product/tipo/agrupador/plano filters to receitaSemContrato count
+  if (params?.produtoFilter && params.produtoFilter !== 'todos') {
+    if (params.produtoFilter === 'nao_identificado') {
+      baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND EXISTS (
+        SELECT 1 FROM contratos ct_pfi5 WHERE ct_pfi5.codigo_t = c.codigo_t AND ct_pfi5.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct_pfi6
+        JOIN planos p_pfi6 ON p_pfi6.codigo_produto = ct_pfi6.codigo_produto
+        WHERE ct_pfi6.codigo_t = c.codigo_t
+        AND ct_pfi6.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pfi6.produto IS NOT NULL AND p_pfi6.produto != ''
+      )`;
+    } else {
+      baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND EXISTS (
+        SELECT 1 FROM contratos ct_pfi7
+        JOIN planos p_pfi7 ON p_pfi7.codigo_produto = ct_pfi7.codigo_produto
+        WHERE ct_pfi7.codigo_t = c.codigo_t
+        AND ct_pfi7.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p_pfi7.produto = ${params.produtoFilter}
+      )`;
+    }
+  }
+  if (params?.tipoPlanoFilter && params.tipoPlanoFilter.length > 0) {
+    let tipoInClause5 = sql`(`;
+    params.tipoPlanoFilter.forEach((val, idx) => {
+      tipoInClause5 = idx === 0 ? sql`${tipoInClause5}${val}` : sql`${tipoInClause5}, ${val}`;
+    });
+    tipoInClause5 = sql`${tipoInClause5})`;
+    baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND EXISTS (
+      SELECT 1 FROM contratos ct_tpi5
+      JOIN planos p_tpi5 ON p_tpi5.codigo_produto = ct_tpi5.codigo_produto
+      WHERE ct_tpi5.codigo_t = c.codigo_t
+      AND ct_tpi5.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_tpi5.tipo_contrato IN ${tipoInClause5}
+    )`;
+  }
+  if (params?.agrupadorFilter && params.agrupadorFilter.length > 0) {
+    let agrupInClause5 = sql`(`;
+    params.agrupadorFilter.forEach((val, idx) => {
+      agrupInClause5 = idx === 0 ? sql`${agrupInClause5}${val}` : sql`${agrupInClause5}, ${val}`;
+    });
+    agrupInClause5 = sql`${agrupInClause5})`;
+    baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND EXISTS (
+      SELECT 1 FROM contratos ct_agi5
+      JOIN planos p_agi5 ON p_agi5.codigo_produto = ct_agi5.codigo_produto
+      WHERE ct_agi5.codigo_t = c.codigo_t
+      AND ct_agi5.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_agi5.agrupador IN ${agrupInClause5}
+    )`;
+  }
+  if (params?.planoFilter && params.planoFilter.length > 0) {
+    let planoInClause5 = sql`(`;
+    params.planoFilter.forEach((val, idx) => {
+      planoInClause5 = idx === 0 ? sql`${planoInClause5}${val}` : sql`${planoInClause5}, ${val}`;
+    });
+    planoInClause5 = sql`${planoInClause5})`;
+    baseWhereNoAtivos = sql`${baseWhereNoAtivos} AND EXISTS (
+      SELECT 1 FROM contratos ct_pli5
+      JOIN planos p_pli5 ON p_pli5.codigo_produto = ct_pli5.codigo_produto
+      WHERE ct_pli5.codigo_t = c.codigo_t
+      AND ct_pli5.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_pli5.plano IN ${planoInClause5}
+    )`;
+  }
   const receitaSemContratoResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
+    CROSS JOIN (
+      SELECT mes, ano FROM receita_contabil
+      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+      LIMIT 1
+    ) ultimo
     WHERE ${baseWhereNoAtivos}
     AND EXISTS (
-      SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
+      SELECT 1 FROM receita_contabil rc
+      WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
     )
     AND NOT EXISTS (
       SELECT 1 FROM contratos ct
       JOIN planos p_rsc ON p_rsc.codigo_produto = ct.codigo_produto
-      WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      WHERE ct.codigo_t = c.codigo_t
+      AND ct.data_assinatura_item <= LAST_DAY(CONCAT(ultimo.ano, '-', LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+      AND (
+        ct.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
+        OR ct.data_situacao > LAST_DAY(CONCAT(ultimo.ano, '-', LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+      )
     )
   `);
 
@@ -895,16 +989,28 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       ${extraClauses}
     `;
   } else if (type === 'receitaSemContrato') {
+    // Temporal logic: verifica se no último mês de receita o cliente tinha contrato ativo
     query = sql`
       SELECT DISTINCT c.codigo_t
       FROM clientes c
+      CROSS JOIN (
+        SELECT mes, ano FROM receita_contabil
+        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+        LIMIT 1
+      ) ultimo
       WHERE EXISTS (
-        SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
+        SELECT 1 FROM receita_contabil rc
+        WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
       )
       AND NOT EXISTS (
         SELECT 1 FROM contratos ct
         JOIN planos p_rsc ON p_rsc.codigo_produto = ct.codigo_produto
-        WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+        WHERE ct.codigo_t = c.codigo_t
+        AND ct.data_assinatura_item <= LAST_DAY(CONCAT(ultimo.ano, '-', LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        AND (
+          ct.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
+          OR ct.data_situacao > LAST_DAY(CONCAT(ultimo.ano, '-', LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        )
       )
       ${extraClauses}
     `;

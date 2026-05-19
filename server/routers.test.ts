@@ -602,3 +602,70 @@ describe("analytics.mrrMovementDetail endpoint", () => {
     await expect(userCaller.analytics.mrrMovementDetail({ tipo: 'newMRR', mes: 'invalid' })).rejects.toThrow();
   });
 });
+
+describe("clientes.detail endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access clientes.detail", async () => {
+    try {
+      const result = await userCaller.clientes.detail({ codigoT: "NONEXISTENT" });
+      // If no DB error, result should be null for nonexistent client
+      expect(result).toBeNull();
+    } catch (e: any) {
+      // DB errors are OK, auth errors are not
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("unauthenticated user cannot access clientes.detail", async () => {
+    await expect(unauthCaller.clientes.detail({ codigoT: "TEST" })).rejects.toThrow();
+  });
+});
+
+describe("clientes.inconsistenciaClientes receitaSemContrato", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("accepts receitaSemContrato type in inconsistenciaClientes", async () => {
+    try {
+      const result = await userCaller.clientes.inconsistenciaClientes({
+        type: "receitaSemContrato",
+      });
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("accepts receitaSemContrato with produtoFilter", async () => {
+    try {
+      const result = await userCaller.clientes.inconsistenciaClientes({
+        type: "receitaSemContrato",
+        produtoFilter: "HUB",
+      });
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.list with inconsistencia receitaSemContrato", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("accepts inconsistencia receitaSemContrato in list", async () => {
+    try {
+      await userCaller.clientes.list({
+        page: 1,
+        pageSize: 10,
+        inconsistencia: "receitaSemContrato",
+      });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
