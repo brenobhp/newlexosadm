@@ -90,3 +90,5 @@
 - [x] Filtro por produto na listagem de clientes: dinâmico (lê valores distintos da tabela planos) + "Não identificado"
 - [x] Filtro multi-select por Tipo Plano na listagem de clientes (lê valores distintos de tipo_contrato da tabela planos)
 - [x] Filtro multi-select por Agrupador na listagem de clientes (lê valores distintos de agrupador da tabela planos)
+- [x] MRR na lista deve desconsiderar contratos cujo codigo_produto não existe na tabela planos cadastrada
+- [x] Filtro "Clientes Lexos": critério de contrato ativo só vale se o contrato estiver vinculado a um plano cadastrado na tabela planos

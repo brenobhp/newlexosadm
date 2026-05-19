@@ -300,15 +300,15 @@ export default function Home() {
                   <TableHead className="text-xs font-medium hidden md:table-cell">Produto</TableHead>
                   <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right"
-                    onClick={() => handleSort("mrr_real")}
+                    onClick={() => handleSort("valor_contrato")}
                   >
-                    MRR <SortIndicator col="mrr_real" />
+                    MRR <SortIndicator col="valor_contrato" />
                   </TableHead>
                   <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right hidden md:table-cell"
                     onClick={() => handleSort("valor_contrato")}
                   >
-                    Valor Contrato <SortIndicator col="valor_contrato" />
+                    Pedido Coleta <SortIndicator col="valor_contrato" />
                   </TableHead>
                   <TableHead className="text-xs font-medium text-center hidden sm:table-cell">Status</TableHead>
                 </TableRow>
@@ -434,10 +434,10 @@ function ClienteRow({
           )}
         </TableCell>
         <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
-          {formatCurrency(cliente.mrr_real)}
+          {formatCurrency(cliente.valor_contrato)}
         </TableCell>
         <TableCell className="text-right text-sm tabular-nums whitespace-nowrap hidden md:table-cell">
-          {formatCurrency(cliente.valor_contrato)}
+          {formatCurrency(cliente.pedido_coleta)}
         </TableCell>
         <TableCell className="text-center hidden sm:table-cell">
           <Badge
