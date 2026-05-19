@@ -454,3 +454,27 @@ describe("clientes.inconsistenciaClientes with tipoPlanoFilter and agrupadorFilt
     }
   });
 });
+
+describe("analytics endpoints", () => {
+  const adminCaller = appRouter.createCaller(createAdminContext());
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.mrrByProduto", async () => {
+    const result = await userCaller.analytics.mrrByProduto();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("authenticated user can access analytics.mrrByAgrupador", async () => {
+    const result = await userCaller.analytics.mrrByAgrupador();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("unauthenticated user cannot access analytics.mrrByProduto", async () => {
+    await expect(unauthCaller.analytics.mrrByProduto()).rejects.toThrow();
+  });
+
+  it("unauthenticated user cannot access analytics.mrrByAgrupador", async () => {
+    await expect(unauthCaller.analytics.mrrByAgrupador()).rejects.toThrow();
+  });
+});

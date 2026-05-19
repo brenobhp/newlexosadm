@@ -95,3 +95,6 @@
 - [x] Exibir total de MRR para os registros filtrados na tela
 - [x] Corrigir exibição duplicada do Tenant ID (mostrar apenas uma vez)
 - [x] Nova inconsistência: clientes com receita contábil mas sem contrato ativo vinculado a plano cadastrado
+- [x] Criar página Analytics no menu lateral
+- [x] Gráfico de MRR por Produto
+- [x] Gráfico de MRR por Agrupador do plano

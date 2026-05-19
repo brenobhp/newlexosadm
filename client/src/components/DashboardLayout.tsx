@@ -32,6 +32,7 @@ import {
   Building2,
   Shield,
   Package,
+  BarChart3,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -41,6 +42,7 @@ import { Badge } from "./ui/badge";
 
 const mainMenuItems = [
   { icon: LayoutDashboard, label: "Clientes", path: "/" },
+  { icon: BarChart3, label: "Analytics", path: "/analytics" },
 ];
 
 const adminMenuItems = [

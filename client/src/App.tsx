@@ -11,12 +11,14 @@ import AdminUsuarios from "./pages/admin/Usuarios";
 import AdminAgrupadores from "./pages/admin/Agrupadores";
 import AdminOrganizacoes from "./pages/admin/Organizacoes";
 import AdminPlanos from "./pages/admin/Planos";
+import Analytics from "./pages/Analytics";
 
 function Router() {
   return (
     <DashboardLayout>
       <Switch>
         <Route path="/" component={Home} />
+        <Route path="/analytics" component={Analytics} />
         <Route path="/admin/importacao" component={AdminImportacao} />
         <Route path="/admin/usuarios" component={AdminUsuarios} />
         <Route path="/admin/agrupadores" component={AdminAgrupadores} />

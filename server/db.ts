@@ -1297,3 +1297,49 @@ export async function getDistinctAgrupadores(): Promise<string[]> {
   `);
   return ((result as any)[0] || []).map((r: any) => r.agrupador);
 }
+
+// ========== ANALYTICS HELPERS ==========
+
+export async function getMRRByProduto(): Promise<{ produto: string; mrr: number }[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT 
+      COALESCE(p.produto, 'Não identificado') as produto,
+      SUM(ct.valor_total_contrato) as mrr
+    FROM contratos ct
+    JOIN clientes c ON c.codigo_t = ct.codigo_t
+    LEFT JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    WHERE ct.status_contrato IN ('ATIVO', 'TROCADO')
+    AND p.codigo_produto IS NOT NULL
+    AND p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+    GROUP BY COALESCE(p.produto, 'Não identificado')
+    ORDER BY mrr DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    produto: r.produto || 'Não identificado',
+    mrr: Number(r.mrr || 0),
+  }));
+}
+
+export async function getMRRByAgrupador(): Promise<{ agrupador: string; mrr: number }[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT 
+      CASE WHEN p.agrupador IS NULL OR p.agrupador = '' THEN 'Não identificado' ELSE p.agrupador END as agrupador,
+      SUM(ct.valor_total_contrato) as mrr
+    FROM contratos ct
+    JOIN clientes c ON c.codigo_t = ct.codigo_t
+    LEFT JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    WHERE ct.status_contrato IN ('ATIVO', 'TROCADO')
+    AND p.codigo_produto IS NOT NULL
+    AND (p.agrupador IS NULL OR p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full'))
+    GROUP BY CASE WHEN p.agrupador IS NULL OR p.agrupador = '' THEN 'Não identificado' ELSE p.agrupador END
+    ORDER BY mrr DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    agrupador: r.agrupador || 'Não identificado',
+    mrr: Number(r.mrr || 0),
+  }));
+}
