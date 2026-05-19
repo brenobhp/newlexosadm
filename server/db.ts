@@ -495,7 +495,16 @@ export async function getClientesList(params: ClienteListParams) {
         WHERE ct5.codigo_t = c.codigo_t
         AND ct5.status_contrato IN ('ATIVO', 'TROCADO')
         AND p5.agrupador = 'Pedido Full'
-      ) as pedido_full
+      ) as pedido_full,
+      (
+        SELECT p6.plano
+        FROM contratos ct6
+        JOIN planos p6 ON p6.codigo_produto = ct6.codigo_produto
+        WHERE ct6.codigo_t = c.codigo_t
+        AND p6.plano IS NOT NULL AND p6.plano != ''
+        ORDER BY FIELD(ct6.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct6.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano
     FROM clientes c
     WHERE ${whereClause}
     ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}

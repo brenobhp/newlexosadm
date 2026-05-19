@@ -39,7 +39,7 @@ import {
   FileText,
   X,
 } from "lucide-react";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { MultiSelect } from "@/components/MultiSelect";
 
 export default function Home() {
@@ -58,6 +58,23 @@ export default function Home() {
   const [planoFilter, setPlanoFilter] = useState<string[]>([]);
   const [dataContratacaoDe, setDataContratacaoDe] = useState<string>("");
   const [dataContratacaoAte, setDataContratacaoAte] = useState<string>("");
+
+  // Handle URL params for deep linking from Analytics drill-down
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const searchParam = params.get('search');
+    const expandParam = params.get('expand');
+    if (searchParam) {
+      setSearch(searchParam);
+    }
+    if (expandParam) {
+      setExpandedRow(expandParam);
+    }
+    // Clean URL params after reading
+    if (searchParam || expandParam) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   const { data: produtosDisponiveis } = trpc.clientes.produtos.useQuery();
   const { data: tiposContratoDisponiveis } = trpc.clientes.tiposContrato.useQuery();
@@ -366,6 +383,7 @@ export default function Home() {
                     Nome <SortIndicator col="nome" />
                   </TableHead>
                   <TableHead className="text-xs font-medium hidden md:table-cell">Produto</TableHead>
+                  <TableHead className="text-xs font-medium hidden lg:table-cell">Plano</TableHead>
                   <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right"
                     onClick={() => handleSort("valor_contrato")}
@@ -384,7 +402,7 @@ export default function Home() {
               <TableBody>
                 {filteredData.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center py-12 text-muted-foreground">
                       Nenhum cliente encontrado
                     </TableCell>
                   </TableRow>
@@ -499,6 +517,13 @@ function ClienteRow({
             </div>
           ) : (
             <span className="text-xs text-muted-foreground">—</span>
+          )}
+        </TableCell>
+        <TableCell className="hidden lg:table-cell">
+          {cliente.plano ? (
+            <span className="text-xs font-medium">{cliente.plano}</span>
+          ) : (
+            <span className="text-xs text-muted-foreground italic">N/I</span>
           )}
         </TableCell>
         <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">

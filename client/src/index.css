@@ -164,3 +164,24 @@
     }
   }
 }
+
+/* Ensure scrollbars are always visible in drill-down modals */
+.drill-down-scroll {
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+}
+.drill-down-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.drill-down-scroll::-webkit-scrollbar-track {
+  background: hsl(var(--muted));
+  border-radius: 4px;
+}
+.drill-down-scroll::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.3);
+  border-radius: 4px;
+}
+.drill-down-scroll::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
+}

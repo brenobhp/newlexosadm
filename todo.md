@@ -122,3 +122,6 @@
 - [x] Lista de clientes: substituir coluna Pedido Coleta pela Data Contratação
 - [x] Fix: Modal drill-down Analytics aparecendo estreito e sem colunas visíveis (Plano, MRR, Data Assinatura, etc.)
 - [x] Fix: Data de contratação - considerar data_assinatura mais antiga de contratos com tipo contrato vinculado (sem exigir plano preenchido)
+- [x] Fix: Modal drill-down sem barra de rolagem vertical
+- [x] Modal drill-down: nome do cliente como link que abre nova janela na lista de clientes com o cliente filtrado e expandido
+- [x] Lista de clientes: adicionar coluna Plano na tabela principal

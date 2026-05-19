@@ -16,7 +16,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   BarChart,
   Bar,
@@ -368,7 +367,7 @@ export default function Analytics() {
               {drillDown ? `${TIPO_LABELS[drillDown.tipo]} — ${formatMonthLabel(drillDown.mes)}` : ''}
             </DialogTitle>
           </DialogHeader>
-          <div className="flex-1 min-h-0">
+          <div className="flex-1 min-h-0 overflow-hidden">
             {loadingDetail ? (
               <div className="space-y-2 p-4">
                 <Skeleton className="h-8 w-full" />
@@ -376,7 +375,7 @@ export default function Analytics() {
                 <Skeleton className="h-8 w-full" />
               </div>
             ) : detailData && detailData.length > 0 ? (
-              <ScrollArea className="h-full w-full">
+              <div className="h-full drill-down-scroll">
                 <div className="min-w-[900px]">
                   <Table>
                     <TableHeader>
@@ -393,7 +392,14 @@ export default function Analytics() {
                       {detailData.map((item, idx) => (
                         <TableRow key={idx}>
                           <TableCell>
-                            <div className="font-medium">{item.nome || item.codigoT}</div>
+                            <a
+                              href={`/?search=${encodeURIComponent(item.codigoT)}&expand=${encodeURIComponent(item.codigoT)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-primary hover:underline cursor-pointer"
+                            >
+                              {item.nome || item.codigoT}
+                            </a>
                             {item.nomeFantasia && (
                               <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
                             )}
@@ -431,9 +437,7 @@ export default function Analytics() {
                     </TableBody>
                   </Table>
                 </div>
-                <ScrollBar orientation="horizontal" />
-                <ScrollBar orientation="vertical" />
-              </ScrollArea>
+              </div>
             ) : (
               <div className="text-center text-muted-foreground py-8">
                 Nenhum cliente encontrado para este período
