@@ -113,3 +113,10 @@
 - [x] Criar opção para cadastrar novos usuários na área administrativa
 - [x] Lista de contratos expandida: mostrar apenas contratos com tipo contrato vinculado (codigo_produto na tabela planos)
 - [x] Inconsistência "Receita sem contrato ativo": considerar temporalidade (cruzar com último mês de receita e verificar se contrato estava ativo naquele mês)
+- [x] Modal drill-down Analytics: tela mais larga para mais colunas visíveis
+- [x] Modal drill-down Analytics: barra de rolagem horizontal visível sem precisar rolar até o final
+- [x] Modal drill-down Analytics: linha única por cliente com MRR total (não dividir por contrato)
+- [x] Modal drill-down Analytics: coluna Plano (contrato vinculado a tipo contrato com plano preenchido)
+- [x] Modal drill-down Analytics: data assinatura, data situação e status do contrato que identifica o plano (ou "Plano não Identificado")
+- [x] Lista de clientes: filtro por data de contratação (data_assinatura mais antiga dos contratos com tipo contrato vinculado e plano preenchido)
+- [x] Lista de clientes: substituir coluna Pedido Coleta pela Data Contratação

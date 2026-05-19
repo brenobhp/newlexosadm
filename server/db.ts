@@ -155,6 +155,8 @@ export interface ClienteListParams {
   tipoPlanoFilter?: string[];
   agrupadorFilter?: string[];
   planoFilter?: string[];
+  dataContratacaoDe?: string;
+  dataContratacaoAte?: string;
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -371,6 +373,29 @@ export async function getClientesList(params: ClienteListParams) {
     whereClause = sql`${whereClause} AND ${planoCondition}`;
   }
 
+  // Data Contratação filter (date range)
+  // Data contratação = MIN(data_assinatura_item) dos contratos com tipo contrato vinculado e plano preenchido
+  if (params.dataContratacaoDe) {
+    const dataContratacaoDeCondition = sql`(
+      SELECT MIN(ct_dc.data_assinatura_item)
+      FROM contratos ct_dc
+      JOIN planos p_dc ON p_dc.codigo_produto = ct_dc.codigo_produto
+      WHERE ct_dc.codigo_t = c.codigo_t
+      AND p_dc.plano IS NOT NULL AND p_dc.plano != ''
+    ) >= ${params.dataContratacaoDe}`;
+    whereClause = sql`${whereClause} AND ${dataContratacaoDeCondition}`;
+  }
+  if (params.dataContratacaoAte) {
+    const dataContratacaoAteCondition = sql`(
+      SELECT MIN(ct_dca.data_assinatura_item)
+      FROM contratos ct_dca
+      JOIN planos p_dca ON p_dca.codigo_produto = ct_dca.codigo_produto
+      WHERE ct_dca.codigo_t = c.codigo_t
+      AND p_dca.plano IS NOT NULL AND p_dca.plano != ''
+    ) <= ${params.dataContratacaoAte}`;
+    whereClause = sql`${whereClause} AND ${dataContratacaoAteCondition}`;
+  }
+
   // Count total
   const countResult = await db.execute(sql`
     SELECT COUNT(*) as total FROM clientes c WHERE ${whereClause}
@@ -460,13 +485,12 @@ export async function getClientesList(params: ClienteListParams) {
         AND p3.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
       ) as valor_contrato,
       (
-        SELECT COALESCE(SUM(ct4.valor_total_contrato), 0)
+        SELECT MIN(ct4.data_assinatura_item)
         FROM contratos ct4
         JOIN planos p4 ON p4.codigo_produto = ct4.codigo_produto
         WHERE ct4.codigo_t = c.codigo_t
-        AND ct4.status_contrato IN ('ATIVO', 'TROCADO')
-        AND p4.agrupador = 'Pedido Coleta'
-      ) as pedido_coleta,
+        AND p4.plano IS NOT NULL AND p4.plano != ''
+      ) as data_contratacao,
       (
         SELECT COALESCE(SUM(ct5.valor_total_contrato), 0)
         FROM contratos ct5
@@ -477,7 +501,7 @@ export async function getClientesList(params: ClienteListParams) {
       ) as pedido_full
     FROM clientes c
     WHERE ${whereClause}
-    ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
+    ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
     LIMIT ${pageSize} OFFSET ${offset}
   `);
 
@@ -1822,16 +1846,17 @@ export interface MRRMovementDetailItem {
   codigoT: string;
   nome: string;
   nomeFantasia: string | null;
-  codigoProduto: string;
-  descricaoProduto: string;
-  valorContrato: number;
+  plano: string;
+  mrrTotal: number;
   dataAssinatura: string | null;
   dataSituacao: string | null;
   statusContrato: string;
 }
 
 /**
- * Retorna os contratos detalhados para um tipo de movimentação em um mês específico.
+ * Retorna os clientes agrupados para um tipo de movimentação em um mês específico.
+ * Cada cliente aparece uma única vez com o MRR total.
+ * O plano é identificado pelo contrato vinculado a um tipo contrato que tenha a coluna 'plano' preenchida.
  * @param tipo - 'newMRR' | 'churn' | 'expansion'
  * @param mes - formato "2026-01"
  */
@@ -1848,60 +1873,90 @@ export async function getMRRMovementDetail(
   const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
   const lastDay = new Date(year, month, 0).toISOString().split('T')[0];
 
-  let query;
+  let whereCondition;
 
   if (tipo === 'newMRR') {
-    query = sql`
-      SELECT ct.codigo_t, c.nome, c.nome_fantasia, ct.codigo_produto, ct.descricao_produto,
-             ct.valor_total_contrato, ct.data_assinatura_item, ct.data_situacao, ct.status_contrato
-      FROM contratos ct
-      JOIN planos p ON p.codigo_produto = ct.codigo_produto
-      LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
-      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
-      AND ct.status_contrato = 'ATIVO'
+    whereCondition = sql`
+      ct.status_contrato = 'ATIVO'
       AND ct.data_assinatura_item >= ${firstDay}
       AND ct.data_assinatura_item <= ${lastDay}
-      ORDER BY ct.valor_total_contrato DESC
     `;
   } else if (tipo === 'churn') {
-    query = sql`
-      SELECT ct.codigo_t, c.nome, c.nome_fantasia, ct.codigo_produto, ct.descricao_produto,
-             ct.valor_total_contrato, ct.data_assinatura_item, ct.data_situacao, ct.status_contrato
-      FROM contratos ct
-      JOIN planos p ON p.codigo_produto = ct.codigo_produto
-      LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
-      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
-      AND ct.status_contrato IN ('CANCELADO', 'SUSPENSO')
+    whereCondition = sql`
+      ct.status_contrato IN ('CANCELADO', 'SUSPENSO')
       AND ct.data_situacao >= ${firstDay}
       AND ct.data_situacao <= ${lastDay}
-      ORDER BY ct.valor_total_contrato DESC
     `;
   } else {
     // expansion
-    query = sql`
-      SELECT ct.codigo_t, c.nome, c.nome_fantasia, ct.codigo_produto, ct.descricao_produto,
-             ct.valor_total_contrato, ct.data_assinatura_item, ct.data_situacao, ct.status_contrato
-      FROM contratos ct
-      JOIN planos p ON p.codigo_produto = ct.codigo_produto
-      LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
-      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
-      AND ct.status_contrato = 'TROCADO'
+    whereCondition = sql`
+      ct.status_contrato = 'TROCADO'
       AND ct.data_assinatura_item >= ${firstDay}
       AND ct.data_assinatura_item <= ${lastDay}
-      ORDER BY ct.valor_total_contrato DESC
     `;
   }
+
+  // Get grouped data by client with MRR total
+  const query = sql`
+    SELECT 
+      ct.codigo_t,
+      c.nome,
+      c.nome_fantasia,
+      SUM(ct.valor_total_contrato) as mrr_total,
+      (
+        SELECT p_plan.plano
+        FROM contratos ct_plan
+        JOIN planos p_plan ON p_plan.codigo_produto = ct_plan.codigo_produto
+        WHERE ct_plan.codigo_t = ct.codigo_t
+        AND p_plan.plano IS NOT NULL AND p_plan.plano != ''
+        ORDER BY FIELD(ct_plan.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct_plan.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano,
+      (
+        SELECT ct_plan2.data_assinatura_item
+        FROM contratos ct_plan2
+        JOIN planos p_plan2 ON p_plan2.codigo_produto = ct_plan2.codigo_produto
+        WHERE ct_plan2.codigo_t = ct.codigo_t
+        AND p_plan2.plano IS NOT NULL AND p_plan2.plano != ''
+        ORDER BY FIELD(ct_plan2.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct_plan2.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano_data_assinatura,
+      (
+        SELECT ct_plan3.data_situacao
+        FROM contratos ct_plan3
+        JOIN planos p_plan3 ON p_plan3.codigo_produto = ct_plan3.codigo_produto
+        WHERE ct_plan3.codigo_t = ct.codigo_t
+        AND p_plan3.plano IS NOT NULL AND p_plan3.plano != ''
+        ORDER BY FIELD(ct_plan3.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct_plan3.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano_data_situacao,
+      (
+        SELECT ct_plan4.status_contrato
+        FROM contratos ct_plan4
+        JOIN planos p_plan4 ON p_plan4.codigo_produto = ct_plan4.codigo_produto
+        WHERE ct_plan4.codigo_t = ct.codigo_t
+        AND p_plan4.plano IS NOT NULL AND p_plan4.plano != ''
+        ORDER BY FIELD(ct_plan4.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct_plan4.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano_status
+    FROM contratos ct
+    JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
+    WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+    AND ${whereCondition}
+    GROUP BY ct.codigo_t, c.nome, c.nome_fantasia
+    ORDER BY mrr_total DESC
+  `;
 
   const result = await db.execute(query);
   return ((result as any)[0] || []).map((r: any) => ({
     codigoT: r.codigo_t || '',
     nome: r.nome || '',
     nomeFantasia: r.nome_fantasia || null,
-    codigoProduto: r.codigo_produto || '',
-    descricaoProduto: r.descricao_produto || '',
-    valorContrato: Number(r.valor_total_contrato || 0),
-    dataAssinatura: r.data_assinatura_item || null,
-    dataSituacao: r.data_situacao || null,
-    statusContrato: r.status_contrato || '',
+    plano: r.plano || 'Plano não Identificado',
+    mrrTotal: Number(r.mrr_total || 0),
+    dataAssinatura: r.plano ? (r.plano_data_assinatura || null) : null,
+    dataSituacao: r.plano ? (r.plano_data_situacao || null) : null,
+    statusContrato: r.plano ? (r.plano_status || '') : '',
   }));
 }

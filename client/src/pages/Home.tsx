@@ -56,6 +56,8 @@ export default function Home() {
   const [tipoPlanoFilter, setTipoPlanoFilter] = useState<string[]>([]);
   const [agrupadorFilter, setAgrupadorFilter] = useState<string[]>([]);
   const [planoFilter, setPlanoFilter] = useState<string[]>([]);
+  const [dataContratacaoDe, setDataContratacaoDe] = useState<string>("");
+  const [dataContratacaoAte, setDataContratacaoAte] = useState<string>("");
 
   const { data: produtosDisponiveis } = trpc.clientes.produtos.useQuery();
   const { data: tiposContratoDisponiveis } = trpc.clientes.tiposContrato.useQuery();
@@ -76,6 +78,8 @@ export default function Home() {
     tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
     agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
     planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
+    dataContratacaoDe: dataContratacaoDe || undefined,
+    dataContratacaoAte: dataContratacaoAte || undefined,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
@@ -271,6 +275,38 @@ export default function Home() {
           className="w-[160px] md:w-[200px]"
         />
 
+        {/* Data Contratação Filter */}
+        <div className="flex items-center gap-1">
+          <Input
+            type="date"
+            value={dataContratacaoDe}
+            onChange={(e) => { setDataContratacaoDe(e.target.value); setPage(1); }}
+            className="h-9 text-xs w-[130px]"
+            placeholder="De"
+            title="Contratação a partir de"
+          />
+          <span className="text-xs text-muted-foreground">a</span>
+          <Input
+            type="date"
+            value={dataContratacaoAte}
+            onChange={(e) => { setDataContratacaoAte(e.target.value); setPage(1); }}
+            className="h-9 text-xs w-[130px]"
+            placeholder="Até"
+            title="Contratação até"
+          />
+          {(dataContratacaoDe || dataContratacaoAte) && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => { setDataContratacaoDe(""); setDataContratacaoAte(""); setPage(1); }}
+              title="Limpar filtro de data"
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          )}
+        </div>
+
         {/* Inconsistency Filter */}
         <Select
           value={inconsistencia}
@@ -337,10 +373,10 @@ export default function Home() {
                     MRR <SortIndicator col="valor_contrato" />
                   </TableHead>
                   <TableHead
-                    className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right hidden md:table-cell"
-                    onClick={() => handleSort("valor_contrato")}
+                    className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-center hidden md:table-cell"
+                    onClick={() => handleSort("data_contratacao")}
                   >
-                    Pedido Coleta <SortIndicator col="valor_contrato" />
+                    Contratação <SortIndicator col="data_contratacao" />
                   </TableHead>
                   <TableHead className="text-xs font-medium text-center hidden sm:table-cell">Status</TableHead>
                 </TableRow>
@@ -468,8 +504,8 @@ function ClienteRow({
         <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
           {formatCurrency(cliente.valor_contrato)}
         </TableCell>
-        <TableCell className="text-right text-sm tabular-nums whitespace-nowrap hidden md:table-cell">
-          {formatCurrency(cliente.pedido_coleta)}
+        <TableCell className="text-center text-sm whitespace-nowrap hidden md:table-cell">
+          {cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : <span className="text-muted-foreground">—</span>}
         </TableCell>
         <TableCell className="text-center hidden sm:table-cell">
           <Badge
@@ -620,10 +656,10 @@ function ClienteDetailRow({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
             <div className="space-y-0.5">
               <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
-                Pedido Coleta
+                Data Contratação
               </p>
-              <p className="text-xs md:text-sm font-medium tabular-nums">
-                {formatCurrency(cliente.pedido_coleta)}
+              <p className="text-xs md:text-sm font-medium">
+                {cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}
               </p>
             </div>
             <div className="space-y-0.5">

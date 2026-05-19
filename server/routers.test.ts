@@ -579,7 +579,8 @@ describe("analytics.mrrMovementDetail endpoint", () => {
     if (result.length > 0) {
       expect(result[0]).toHaveProperty("codigoT");
       expect(result[0]).toHaveProperty("nome");
-      expect(result[0]).toHaveProperty("valorContrato");
+      expect(result[0]).toHaveProperty("mrrTotal");
+      expect(result[0]).toHaveProperty("plano");
       expect(result[0]).toHaveProperty("statusContrato");
     }
   });

@@ -84,6 +84,8 @@ export const appRouter = router({
           tipoPlanoFilter: z.array(z.string()).optional(),
           agrupadorFilter: z.array(z.string()).optional(),
           planoFilter: z.array(z.string()).optional(),
+          dataContratacaoDe: z.string().optional(),
+          dataContratacaoAte: z.string().optional(),
         })
       )
       .query(async ({ input }) => {

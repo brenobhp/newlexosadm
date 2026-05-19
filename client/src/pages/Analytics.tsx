@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   BarChart,
   Bar,
@@ -357,7 +358,7 @@ export default function Analytics() {
 
       {/* Drill-down Modal */}
       <Dialog open={!!drillDown} onOpenChange={(open) => !open && setDrillDown(null)}>
-        <DialogContent className="max-w-4xl max-h-[80vh] overflow-hidden flex flex-col">
+        <DialogContent className="max-w-6xl w-[95vw] max-h-[85vh] overflow-hidden flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span
@@ -367,7 +368,7 @@ export default function Analytics() {
               {drillDown ? `${TIPO_LABELS[drillDown.tipo]} — ${formatMonthLabel(drillDown.mes)}` : ''}
             </DialogTitle>
           </DialogHeader>
-          <div className="overflow-auto flex-1">
+          <div className="flex-1 min-h-0">
             {loadingDetail ? (
               <div className="space-y-2 p-4">
                 <Skeleton className="h-8 w-full" />
@@ -375,61 +376,72 @@ export default function Analytics() {
                 <Skeleton className="h-8 w-full" />
               </div>
             ) : detailData && detailData.length > 0 ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>Produto</TableHead>
-                    <TableHead className="text-right">Valor</TableHead>
-                    <TableHead>Data Assinatura</TableHead>
-                    <TableHead>Data Situação</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {detailData.map((item, idx) => (
-                    <TableRow key={idx}>
-                      <TableCell>
-                        <div className="font-medium">{item.nome || item.codigoT}</div>
-                        {item.nomeFantasia && (
-                          <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">{item.descricaoProduto}</div>
-                        <div className="text-xs text-muted-foreground">{item.codigoProduto}</div>
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {formatCurrency(item.valorContrato)}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {item.dataAssinatura ? new Date(item.dataAssinatura + 'T00:00:00').toLocaleDateString('pt-BR') : '-'}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {item.dataSituacao ? new Date(item.dataSituacao + 'T00:00:00').toLocaleDateString('pt-BR') : '-'}
-                      </TableCell>
-                      <TableCell>
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${
-                          item.statusContrato === 'ATIVO' ? 'bg-green-100 text-green-800' :
-                          item.statusContrato === 'CANCELADO' ? 'bg-red-100 text-red-800' :
-                          item.statusContrato === 'SUSPENSO' ? 'bg-yellow-100 text-yellow-800' :
-                          'bg-blue-100 text-blue-800'
-                        }`}>
-                          {item.statusContrato}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <ScrollArea className="h-full w-full">
+                <div className="min-w-[900px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="min-w-[200px]">Cliente</TableHead>
+                        <TableHead className="min-w-[140px]">Plano</TableHead>
+                        <TableHead className="text-right min-w-[120px]">MRR</TableHead>
+                        <TableHead className="min-w-[120px]">Data Assinatura</TableHead>
+                        <TableHead className="min-w-[120px]">Data Situação</TableHead>
+                        <TableHead className="min-w-[100px]">Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {detailData.map((item, idx) => (
+                        <TableRow key={idx}>
+                          <TableCell>
+                            <div className="font-medium">{item.nome || item.codigoT}</div>
+                            {item.nomeFantasia && (
+                              <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <span className={`text-sm ${item.plano === 'Plano não Identificado' ? 'text-muted-foreground italic' : 'font-medium'}`}>
+                              {item.plano}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {formatCurrency(item.mrrTotal)}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {item.plano !== 'Plano não Identificado' && item.dataAssinatura ? new Date(item.dataAssinatura + 'T00:00:00').toLocaleDateString('pt-BR') : <span className="text-muted-foreground italic">{item.plano === 'Plano não Identificado' ? 'N/A' : '-'}</span>}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {item.plano !== 'Plano não Identificado' && item.dataSituacao ? new Date(item.dataSituacao + 'T00:00:00').toLocaleDateString('pt-BR') : <span className="text-muted-foreground italic">{item.plano === 'Plano não Identificado' ? 'N/A' : '-'}</span>}
+                          </TableCell>
+                          <TableCell>
+                            {item.plano !== 'Plano não Identificado' && item.statusContrato ? (
+                              <span className={`text-xs px-2 py-0.5 rounded-full ${
+                                item.statusContrato === 'ATIVO' ? 'bg-green-100 text-green-800' :
+                                item.statusContrato === 'CANCELADO' ? 'bg-red-100 text-red-800' :
+                                item.statusContrato === 'SUSPENSO' ? 'bg-yellow-100 text-yellow-800' :
+                                'bg-blue-100 text-blue-800'
+                              }`}>
+                                {item.statusContrato}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground italic">{item.plano === 'Plano não Identificado' ? 'N/A' : '-'}</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <ScrollBar orientation="horizontal" />
+                <ScrollBar orientation="vertical" />
+              </ScrollArea>
             ) : (
               <div className="text-center text-muted-foreground py-8">
-                Nenhum contrato encontrado para este período
+                Nenhum cliente encontrado para este período
               </div>
             )}
             {detailData && detailData.length > 0 && (
               <div className="border-t p-3 text-sm font-medium text-right">
-                Total: {formatCurrency(detailData.reduce((s, i) => s + i.valorContrato, 0))} ({detailData.length} {detailData.length === 1 ? 'contrato' : 'contratos'})
+                Total: {formatCurrency(detailData.reduce((s, i) => s + i.mrrTotal, 0))} ({detailData.length} {detailData.length === 1 ? 'cliente' : 'clientes'})
               </div>
             )}
           </div>
