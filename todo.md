@@ -85,3 +85,5 @@
 - [x] Fix: Não acusar inconsistência (sem plano principal / sem pedido coleta) quando cliente só tem contrato de CNPJ Adicional
 - [x] Exibir nome da organização na linha expandida, clicável para filtrar clientes da mesma organização
 - [x] Fix: Filtro de inconsistências mostra contagem diferente do resultado filtrado - movido para server-side (aplica como WHERE na query principal, respeitando paginação e todos os filtros)
+- [x] Fix: Inconsistência "sem plano principal" deve considerar "Lexos ERP" como plano principal válido
+- [x] Remover colunas "Contrato" (código) e "Agrupador" da lista de contratos expandida, adicionar coluna "Tipo Plano"

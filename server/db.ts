@@ -166,7 +166,7 @@ export async function getClientesList(params: ClienteListParams) {
         JOIN planos p_ip ON p_ip.codigo_produto = ct2_ip.codigo_produto
         WHERE ct2_ip.codigo_t = c.codigo_t
         AND ct2_ip.status_contrato IN ('ATIVO', 'TROCADO')
-        AND (p_ip.tipo_contrato LIKE '%Lexos RP%' OR p_ip.tipo_contrato LIKE '%Lexos HUB Principal%' OR p_ip.tipo_contrato LIKE '%Lexus RP%' OR p_ip.tipo_contrato LIKE '%Lexus HUB Principal%' OR p_ip.tipo_contrato LIKE '%Lexus Hub Principal%')
+        AND (p_ip.tipo_contrato LIKE '%Lexos RP%' OR p_ip.tipo_contrato LIKE '%Lexos HUB Principal%' OR p_ip.tipo_contrato = 'Lexos ERP' OR p_ip.tipo_contrato LIKE '%Lexus RP%' OR p_ip.tipo_contrato LIKE '%Lexus HUB Principal%' OR p_ip.tipo_contrato LIKE '%Lexus Hub Principal%')
       ) AND EXISTS (
         SELECT 1 FROM contratos ct3_ip
         JOIN planos p3_ip ON p3_ip.codigo_produto = ct3_ip.codigo_produto
@@ -383,7 +383,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
       JOIN planos p ON p.codigo_produto = ct2.codigo_produto
       WHERE ct2.codigo_t = c.codigo_t
       AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
-      AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
+      AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato = 'Lexos ERP' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
     )
     AND EXISTS (
       SELECT 1 FROM contratos ct_check
@@ -472,7 +472,7 @@ export async function getClientesWithInconsistency(type: string) {
         JOIN planos p ON p.codigo_produto = ct2.codigo_produto
         WHERE ct2.codigo_t = c.codigo_t
         AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
-        AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
+        AND (p.tipo_contrato LIKE '%Lexos RP%' OR p.tipo_contrato LIKE '%Lexos HUB Principal%' OR p.tipo_contrato = 'Lexos ERP' OR p.tipo_contrato LIKE '%Lexus RP%' OR p.tipo_contrato LIKE '%Lexus HUB Principal%' OR p.tipo_contrato LIKE '%Lexus Hub Principal%')
       )
       AND EXISTS (
         SELECT 1 FROM contratos ct_check

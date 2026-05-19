@@ -590,10 +590,8 @@ function ClienteDetailRow({
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead className="text-[10px]">Contrato</TableHead>
                           <TableHead className="text-[10px]">Produto</TableHead>
-                          <TableHead className="text-[10px] hidden md:table-cell">Tipo Contrato</TableHead>
-                          <TableHead className="text-[10px]">Agrupador</TableHead>
+                          <TableHead className="text-[10px]">Tipo Plano</TableHead>
                           <TableHead className="text-[10px] hidden sm:table-cell">Status</TableHead>
                           <TableHead className="text-[10px] text-right">Valor</TableHead>
                         </TableRow>
@@ -601,17 +599,11 @@ function ClienteDetailRow({
                       <TableBody>
                         {data.contratos.map((c: any, idx: number) => (
                           <TableRow key={`${c.id}-${idx}`} className="hover:bg-transparent">
-                            <TableCell className="text-xs font-mono whitespace-nowrap">
-                              {c.numeroContrato}
-                            </TableCell>
-                            <TableCell className="text-xs max-w-[150px] truncate">
+                            <TableCell className="text-xs max-w-[200px] truncate">
                               {c.descricaoProduto || c.codigoProduto}
                             </TableCell>
-                            <TableCell className="text-xs text-muted-foreground hidden md:table-cell">
-                              {c.tipoContrato || "—"}
-                            </TableCell>
                             <TableCell className="text-xs text-muted-foreground">
-                              {c.agrupador || "—"}
+                              {c.tipoContrato || "\u2014"}
                             </TableCell>
                             <TableCell className="hidden sm:table-cell">
                               <Badge variant="secondary" className="text-[10px]">
