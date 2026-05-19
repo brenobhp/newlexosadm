@@ -100,3 +100,5 @@
 - [x] Gráfico de MRR por Agrupador do plano
 - [x] Exibir lista de produtos não cadastrados na tela de planos (código + descrição, sem repetição)
 - [x] Totalizar receita contábil no header da listagem de clientes (ao lado do MRR total)
+- [x] Total receita contábil no header deve considerar apenas o último mês disponível
+- [x] Gráfico de receita contábil ao longo dos meses na página Analytics

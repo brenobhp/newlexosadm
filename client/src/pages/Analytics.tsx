@@ -13,6 +13,10 @@ import {
   PieChart,
   Pie,
   Legend,
+  LineChart,
+  Line,
+  Area,
+  AreaChart,
 } from "recharts";
 
 const COLORS = [
@@ -49,8 +53,14 @@ export default function Analytics() {
     trpc.analytics.mrrByProduto.useQuery();
   const { data: mrrByAgrupador, isLoading: loadingAgrupador, error: errorAgrupador, refetch: refetchAgrupador } =
     trpc.analytics.mrrByAgrupador.useQuery();
+  const { data: receitaMensal, isLoading: loadingReceita, error: errorReceita, refetch: refetchReceita } =
+    trpc.analytics.receitaMensal.useQuery();
 
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
+  const receitaChartData = receitaMensal?.map((item) => ({
+    label: `${item.mes}/${item.ano}`,
+    valor: item.valor,
+  })) || [];
 
   return (
     <div className="p-6 space-y-6">
@@ -70,6 +80,43 @@ export default function Analytics() {
           </div>
         )}
       </div>
+
+      {/* Receita Contábil ao longo dos meses */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Receita Contábil ao Longo dos Meses</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loadingReceita ? (
+            <Skeleton className="h-[300px] w-full" />
+          ) : errorReceita ? (
+            <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
+              <p className="text-sm">Erro ao carregar dados</p>
+              <button onClick={() => refetchReceita()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+            </div>
+          ) : receitaChartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <AreaChart data={receitaChartData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+                <defs>
+                  <linearGradient id="colorReceita" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0066CC" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#0066CC" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                <Tooltip content={<CustomTooltip />} />
+                <Area type="monotone" dataKey="valor" stroke="#0066CC" strokeWidth={2} fill="url(#colorReceita)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[300px] flex items-center justify-center text-muted-foreground">
+              Nenhum dado disponível
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* MRR por Produto - Bar Chart */}

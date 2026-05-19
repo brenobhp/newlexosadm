@@ -315,15 +315,21 @@ export async function getClientesList(params: ClienteListParams) {
   `);
   const totalMRR = Number((mrrResult as any)[0]?.[0]?.total_mrr || 0);
 
-  // Total Receita Contábil (sum of receita for all filtered clients)
+  // Total Receita Contábil (sum only for the last available month)
   const receitaResult = await db.execute(sql`
-    SELECT COALESCE(SUM(rc.valor), 0) as total_receita
+    SELECT COALESCE(SUM(rc.valor), 0) as total_receita, rc.mes, rc.ano
     FROM receita_contabil rc
+    INNER JOIN (
+      SELECT mes, ano FROM receita_contabil ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC LIMIT 1
+    ) ultimo ON rc.mes = ultimo.mes AND rc.ano = ultimo.ano
     WHERE rc.codigo_t IN (
       SELECT c.codigo_t FROM clientes c WHERE ${whereClause}
     )
+    GROUP BY rc.mes, rc.ano
   `);
-  const totalReceita = Number((receitaResult as any)[0]?.[0]?.total_receita || 0);
+  const receitaRow = (receitaResult as any)[0]?.[0];
+  const totalReceita = Number(receitaRow?.total_receita || 0);
+  const receitaMes = receitaRow ? `${receitaRow.mes}/${receitaRow.ano}` : null;
 
   // Main query
   const result = await db.execute(sql`
@@ -396,7 +402,7 @@ export async function getClientesList(params: ClienteListParams) {
   `);
 
   const data = (result as any)[0] || [];
-  return { data, total, totalMRR, totalReceita };
+  return { data, total, totalMRR, totalReceita, receitaMes };
 }
 
 export async function getClienteDetail(codigoT: string) {
@@ -1373,5 +1379,23 @@ export async function getUnregisteredProducts(): Promise<{ codigoProduto: string
   return ((result as any)[0] || []).map((r: any) => ({
     codigoProduto: r.codigo_produto || '',
     descricaoProduto: r.descricao_produto || '',
+  }));
+}
+
+// ========== RECEITA MENSAL ANALYTICS ==========
+
+export async function getReceitaMensal(): Promise<{ mes: string; ano: number; valor: number }[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT rc.mes, rc.ano, COALESCE(SUM(rc.valor), 0) as valor
+    FROM receita_contabil rc
+    GROUP BY rc.mes, rc.ano
+    ORDER BY rc.ano ASC, FIELD(rc.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') ASC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    mes: r.mes,
+    ano: Number(r.ano),
+    valor: Number(r.valor || 0),
   }));
 }

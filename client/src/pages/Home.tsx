@@ -137,7 +137,7 @@ export default function Home() {
           )}
           {data?.totalReceita !== undefined && (
             <Badge variant="outline" className="text-xs font-normal">
-              Receita Contábil: {formatCurrency(data.totalReceita)}
+              Receita Contábil{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
             </Badge>
           )}
         </div>

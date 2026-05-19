@@ -33,6 +33,7 @@ import {
   getMRRByProduto,
   getMRRByAgrupador,
   getUnregisteredProducts,
+  getReceitaMensal,
 } from "./db";
 
 // Admin-only procedure
@@ -271,6 +272,9 @@ export const appRouter = router({
     }),
     mrrByAgrupador: protectedProcedure.query(async () => {
       return getMRRByAgrupador();
+    }),
+    receitaMensal: protectedProcedure.query(async () => {
+      return getReceitaMensal();
     }),
   }),
 

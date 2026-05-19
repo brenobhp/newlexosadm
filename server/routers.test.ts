@@ -509,3 +509,22 @@ describe("planos.unregistered endpoint", () => {
     expect(codes.length).toBe(uniqueCodes.length);
   });
 });
+
+describe("analytics.receitaMensal endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.receitaMensal", async () => {
+    const result = await userCaller.analytics.receitaMensal();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("mes");
+      expect(result[0]).toHaveProperty("ano");
+      expect(result[0]).toHaveProperty("valor");
+    }
+  });
+
+  it("unauthenticated user cannot access analytics.receitaMensal", async () => {
+    await expect(unauthCaller.analytics.receitaMensal()).rejects.toThrow();
+  });
+});
