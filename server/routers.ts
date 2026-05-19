@@ -22,6 +22,8 @@ import {
   deleteOrganizacao,
   getAllUsers,
   updateUserRole,
+  createUser,
+  deleteUser,
   getAllPlanos,
   updatePlano,
   deletePlano,
@@ -333,10 +335,28 @@ export const appRouter = router({
         return getAllUsers();
       }),
 
+      create: adminProcedure
+        .input(z.object({
+          name: z.string().min(1),
+          email: z.string().email(),
+          role: z.enum(["admin", "user"]),
+        }))
+        .mutation(async ({ input }) => {
+          await createUser(input);
+          return { success: true };
+        }),
+
       updateRole: adminProcedure
         .input(z.object({ userId: z.number(), role: z.enum(["admin", "user"]) }))
         .mutation(async ({ input }) => {
           await updateUserRole(input.userId, input.role);
+          return { success: true };
+        }),
+
+      delete: adminProcedure
+        .input(z.object({ userId: z.number() }))
+        .mutation(async ({ input }) => {
+          await deleteUser(input.userId);
           return { success: true };
         }),
     }),

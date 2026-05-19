@@ -28,12 +28,19 @@ export function registerOAuthRoutes(app: Express) {
         return;
       }
 
+      // Check if there's a pre-registered user with this email and merge role
+      let preAssignedRole: "admin" | "user" | null = null;
+      if (userInfo.email) {
+        preAssignedRole = await db.mergePendingUserByEmail(userInfo.email, userInfo.openId);
+      }
+
       await db.upsertUser({
         openId: userInfo.openId,
         name: userInfo.name || null,
         email: userInfo.email ?? null,
         loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
         lastSignedIn: new Date(),
+        ...(preAssignedRole ? { role: preAssignedRole } : {}),
       });
 
       const sessionToken = await sdk.createSessionToken(userInfo.openId, {

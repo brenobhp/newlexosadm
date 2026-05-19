@@ -87,6 +87,50 @@ export async function getAllUsers() {
   return db.select().from(users).orderBy(desc(users.createdAt));
 }
 
+export async function createUser(data: { name: string; email: string; role: "admin" | "user" }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  // Generate a placeholder openId based on email (will be replaced on first OAuth login)
+  const placeholderOpenId = `pending_${data.email.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+  const existing = await db.select().from(users).where(eq(users.openId, placeholderOpenId)).limit(1);
+  if (existing.length > 0) {
+    throw new Error("Usuário com este email já está pré-cadastrado");
+  }
+  // Check if email already exists
+  const existingEmail = await db.select().from(users).where(eq(users.email, data.email)).limit(1);
+  if (existingEmail.length > 0) {
+    throw new Error("Já existe um usuário com este email");
+  }
+  await db.insert(users).values({
+    openId: placeholderOpenId,
+    name: data.name,
+    email: data.email,
+    role: data.role,
+    lastSignedIn: new Date(),
+  });
+}
+
+export async function mergePendingUserByEmail(email: string, realOpenId: string): Promise<"admin" | "user" | null> {
+  const db = await getDb();
+  if (!db) return null;
+  // Find any pre-registered user with this email and a pending_ openId
+  const pending = await db.select().from(users)
+    .where(and(eq(users.email, email), like(users.openId, 'pending_%')))
+    .limit(1);
+  if (pending.length === 0) return null;
+  const pendingUser = pending[0];
+  // Delete the pending record (the real user will be created by upsertUser)
+  await db.delete(users).where(eq(users.id, pendingUser.id));
+  // Return the pre-assigned role so it can be applied to the real user
+  return pendingUser.role as "admin" | "user";
+}
+
+export async function deleteUser(userId: number) {
+  const db = await getDb();
+  if (!db) return;
+  await db.delete(users).where(eq(users.id, userId));
+}
+
 export async function updateUserRole(userId: number, role: "admin" | "user") {
   const db = await getDb();
   if (!db) return;

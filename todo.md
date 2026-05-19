@@ -110,3 +110,4 @@
 - [x] Filtro por Plano na listagem de clientes (multi-select com valores distintos da coluna plano)
 - [x] Gráfico de MRR por Plano no Analytics (MRR total do cliente, identificado pelo contrato vinculado ao tipo contrato com coluna plano preenchida)
 - [x] Permitir cadastro de novos registros na tela de Tipo Contrato
+- [x] Criar opção para cadastrar novos usuários na área administrativa
