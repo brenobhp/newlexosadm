@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Pencil, Trash2, Building2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Building2, Copy } from "lucide-react";
 import { toast } from "sonner";
 
 export default function AdminOrganizacoes() {
@@ -107,10 +107,36 @@ export default function AdminOrganizacoes() {
             Gerencie as organizações vinculadas aos clientes
           </p>
         </div>
-        <Button onClick={() => setShowCreate(true)} size="sm">
-          <Plus className="h-4 w-4 mr-2" />
-          Nova Organização
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (!organizacoes?.length) {
+                toast.error("Nenhum registro para exportar");
+                return;
+              }
+              const header = "OrganizacaoId\tOrganizacao\tTenantId\tCodigoT";
+              const rows = organizacoes.map((org: any) =>
+                `${org.organizacaoId || ""}\t${org.organizacao || ""}\t${org.tenantId ?? ""}\t${org.codigoT || ""}`
+              );
+              const tsv = [header, ...rows].join("\n");
+              navigator.clipboard.writeText(tsv).then(() => {
+                toast.success(`${organizacoes.length} registros copiados para a área de transferência`);
+              }).catch(() => {
+                toast.error("Erro ao copiar para a área de transferência");
+              });
+            }}
+            disabled={isLoading || !organizacoes?.length}
+          >
+            <Copy className="h-4 w-4 mr-2" />
+            Exportar
+          </Button>
+          <Button onClick={() => setShowCreate(true)} size="sm">
+            <Plus className="h-4 w-4 mr-2" />
+            Nova Organização
+          </Button>
+        </div>
       </div>
 
       <div className="border rounded-lg bg-card overflow-hidden">

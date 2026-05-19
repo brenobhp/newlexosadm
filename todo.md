@@ -132,3 +132,4 @@
 - [x] Organizações: criar constraint UNIQUE em (organizacao_id, codigo_t) para prevenir futuras duplicatas (já existia uq_org_codigo)
 - [x] Organizações: ajustar lógica de upsert para usar chave composta (organizacaoId + codigoT) corretamente
 - [x] Organizações: garantir que importação sem codigoT/tenantId/nome não sobrescreva valores já preenchidos
+- [x] Organizações: botão exportar que copia registros em formato tab-separated para área de transferência (compatível Google Sheets)
