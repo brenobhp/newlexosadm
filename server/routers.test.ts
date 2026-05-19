@@ -568,3 +568,37 @@ describe("analytics.mrrMovements endpoint", () => {
     await expect(unauthCaller.analytics.mrrMovements()).rejects.toThrow();
   });
 });
+
+describe("analytics.mrrMovementDetail endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.mrrMovementDetail for newMRR", async () => {
+    const result = await userCaller.analytics.mrrMovementDetail({ tipo: 'newMRR', mes: '2026-01' });
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("codigoT");
+      expect(result[0]).toHaveProperty("nome");
+      expect(result[0]).toHaveProperty("valorContrato");
+      expect(result[0]).toHaveProperty("statusContrato");
+    }
+  });
+
+  it("authenticated user can access analytics.mrrMovementDetail for churn", async () => {
+    const result = await userCaller.analytics.mrrMovementDetail({ tipo: 'churn', mes: '2026-01' });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("authenticated user can access analytics.mrrMovementDetail for expansion", async () => {
+    const result = await userCaller.analytics.mrrMovementDetail({ tipo: 'expansion', mes: '2026-01' });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("unauthenticated user cannot access analytics.mrrMovementDetail", async () => {
+    await expect(unauthCaller.analytics.mrrMovementDetail({ tipo: 'newMRR', mes: '2026-01' })).rejects.toThrow();
+  });
+
+  it("rejects invalid mes format", async () => {
+    await expect(userCaller.analytics.mrrMovementDetail({ tipo: 'newMRR', mes: 'invalid' })).rejects.toThrow();
+  });
+});

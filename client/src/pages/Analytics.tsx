@@ -1,6 +1,21 @@
+import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   BarChart,
   Bar,
@@ -64,6 +79,46 @@ function MultiLineTooltip({ active, payload, label }: any) {
   return null;
 }
 
+function MovementsTooltip({ active, payload, label, onDrillDown }: any) {
+  if (active && payload && payload.length) {
+    const dataPoint = payload[0]?.payload;
+    const mes = dataPoint?.mes;
+    return (
+      <div className="bg-background border border-border rounded-lg p-3 shadow-lg min-w-[200px]">
+        <p className="font-medium text-sm mb-2">{label}</p>
+        {payload.map((entry: any, idx: number) => (
+          <p key={idx} className="text-sm" style={{ color: entry.color }}>
+            {entry.name}: {formatCurrency(Math.abs(entry.value) || 0)}
+          </p>
+        ))}
+        {mes && (
+          <div className="flex gap-1 mt-3 pt-2 border-t border-border">
+            <button
+              onClick={(e) => { e.stopPropagation(); onDrillDown('newMRR', mes); }}
+              className="text-xs px-2 py-1 rounded bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
+            >
+              New MRR
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); onDrillDown('churn', mes); }}
+              className="text-xs px-2 py-1 rounded bg-red-100 text-red-800 hover:bg-red-200 transition-colors font-medium"
+            >
+              Churn
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); onDrillDown('expansion', mes); }}
+              className="text-xs px-2 py-1 rounded bg-blue-100 text-blue-800 hover:bg-blue-200 transition-colors font-medium"
+            >
+              Expansion
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
 function formatMonthLabel(mes: string) {
   // "2026-01" -> "Jan/26"
   const [y, m] = mes.split('-');
@@ -71,7 +126,22 @@ function formatMonthLabel(mes: string) {
   return `${months[parseInt(m) - 1]}/${y.slice(2)}`;
 }
 
+const TIPO_LABELS: Record<string, string> = {
+  newMRR: 'New MRR',
+  churn: 'Churn',
+  expansion: 'Expansion',
+};
+
+const TIPO_COLORS: Record<string, string> = {
+  newMRR: '#00994D',
+  churn: '#CC3333',
+  expansion: '#0066CC',
+};
+
 export default function Analytics() {
+  const [drillDown, setDrillDown] = useState<{ tipo: 'newMRR' | 'churn' | 'expansion'; mes: string } | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
   const { data: mrrByAgrupador, isLoading: loadingAgrupador, error: errorAgrupador, refetch: refetchAgrupador } =
@@ -82,6 +152,11 @@ export default function Analytics() {
     trpc.analytics.mrrMensal.useQuery();
   const { data: mrrMovements, isLoading: loadingMovements, error: errorMovements, refetch: refetchMovements } =
     trpc.analytics.mrrMovements.useQuery();
+  const { data: detailData, isLoading: loadingDetail } =
+    trpc.analytics.mrrMovementDetail.useQuery(
+      { tipo: drillDown?.tipo || 'newMRR', mes: drillDown?.mes || '2026-01' },
+      { enabled: !!drillDown }
+    );
 
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
   const receitaChartData = receitaMensal?.map((item) => ({
@@ -94,10 +169,21 @@ export default function Analytics() {
   })) || [];
   const movementsData = mrrMovements?.map((item) => ({
     label: formatMonthLabel(item.mes),
+    mes: item.mes,
     'New MRR': item.newMRR,
     'Churn': item.churn,
     'Expansion': item.expansion,
   })) || [];
+
+  // Convert label back to mes format for drill-down
+  function getMesFromLabel(label: string): string {
+    const months: Record<string, string> = {
+      'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
+      'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12',
+    };
+    const [mon, yr] = label.split('/');
+    return `20${yr}-${months[mon]}`;
+  }
 
   return (
     <div className="p-6 space-y-6">
@@ -206,18 +292,59 @@ export default function Analytics() {
               <button onClick={() => refetchMovements()} className="text-xs underline hover:no-underline">Tentar novamente</button>
             </div>
           ) : movementsData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={movementsData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
-                <Tooltip content={<MultiLineTooltip />} />
-                <Legend />
-                <Bar dataKey="New MRR" fill="#00994D" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Churn" fill="#CC3333" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Expansion" fill="#0066CC" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart
+                  data={movementsData}
+                  margin={{ top: 10, right: 30, left: 10, bottom: 10 }}
+                  onClick={(state) => {
+                    if (state?.activePayload?.[0]?.payload?.mes) {
+                      setSelectedMonth(state.activePayload[0].payload.mes);
+                    }
+                  }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                  <Tooltip content={<MultiLineTooltip />} />
+                  <Legend />
+                  <Bar dataKey="New MRR" fill="#00994D" radius={[4, 4, 0, 0]} cursor="pointer" />
+                  <Bar dataKey="Churn" fill="#CC3333" radius={[4, 4, 0, 0]} cursor="pointer" />
+                  <Bar dataKey="Expansion" fill="#0066CC" radius={[4, 4, 0, 0]} cursor="pointer" />
+                </BarChart>
+              </ResponsiveContainer>
+              {selectedMonth && (
+                <div className="mt-3 p-3 border border-border rounded-lg bg-muted/30">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">Mês selecionado: <span className="font-semibold">{formatMonthLabel(selectedMonth)}</span></p>
+                    <button onClick={() => setSelectedMonth(null)} className="text-xs text-muted-foreground hover:text-foreground">✕</button>
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <button
+                      onClick={() => setDrillDown({ tipo: 'newMRR', mes: selectedMonth })}
+                      className="text-xs px-3 py-1.5 rounded-md bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
+                    >
+                      Ver New MRR
+                    </button>
+                    <button
+                      onClick={() => setDrillDown({ tipo: 'churn', mes: selectedMonth })}
+                      className="text-xs px-3 py-1.5 rounded-md bg-red-100 text-red-800 hover:bg-red-200 transition-colors font-medium"
+                    >
+                      Ver Churn
+                    </button>
+                    <button
+                      onClick={() => setDrillDown({ tipo: 'expansion', mes: selectedMonth })}
+                      className="text-xs px-3 py-1.5 rounded-md bg-blue-100 text-blue-800 hover:bg-blue-200 transition-colors font-medium"
+                    >
+                      Ver Expansion
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!selectedMonth && (
+                <p className="text-xs text-muted-foreground mt-2 text-center">Clique em uma barra para ver os detalhes por categoria</p>
+              )}
+            </>
           ) : (
             <div className="h-[300px] flex items-center justify-center text-muted-foreground">
               Nenhum dado disponível
@@ -225,6 +352,87 @@ export default function Analytics() {
           )}
         </CardContent>
       </Card>
+
+      {/* Drill-down Modal */}
+      <Dialog open={!!drillDown} onOpenChange={(open) => !open && setDrillDown(null)}>
+        <DialogContent className="max-w-4xl max-h-[80vh] overflow-hidden flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <span
+                className="w-3 h-3 rounded-sm inline-block"
+                style={{ backgroundColor: drillDown ? TIPO_COLORS[drillDown.tipo] : undefined }}
+              />
+              {drillDown ? `${TIPO_LABELS[drillDown.tipo]} — ${formatMonthLabel(drillDown.mes)}` : ''}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="overflow-auto flex-1">
+            {loadingDetail ? (
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+              </div>
+            ) : detailData && detailData.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Produto</TableHead>
+                    <TableHead className="text-right">Valor</TableHead>
+                    <TableHead>Data Assinatura</TableHead>
+                    <TableHead>Data Situação</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {detailData.map((item, idx) => (
+                    <TableRow key={idx}>
+                      <TableCell>
+                        <div className="font-medium">{item.nome || item.codigoT}</div>
+                        {item.nomeFantasia && (
+                          <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="text-sm">{item.descricaoProduto}</div>
+                        <div className="text-xs text-muted-foreground">{item.codigoProduto}</div>
+                      </TableCell>
+                      <TableCell className="text-right font-mono">
+                        {formatCurrency(item.valorContrato)}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {item.dataAssinatura ? new Date(item.dataAssinatura + 'T00:00:00').toLocaleDateString('pt-BR') : '-'}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {item.dataSituacao ? new Date(item.dataSituacao + 'T00:00:00').toLocaleDateString('pt-BR') : '-'}
+                      </TableCell>
+                      <TableCell>
+                        <span className={`text-xs px-2 py-0.5 rounded-full ${
+                          item.statusContrato === 'ATIVO' ? 'bg-green-100 text-green-800' :
+                          item.statusContrato === 'CANCELADO' ? 'bg-red-100 text-red-800' :
+                          item.statusContrato === 'SUSPENSO' ? 'bg-yellow-100 text-yellow-800' :
+                          'bg-blue-100 text-blue-800'
+                        }`}>
+                          {item.statusContrato}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <div className="text-center text-muted-foreground py-8">
+                Nenhum contrato encontrado para este período
+              </div>
+            )}
+            {detailData && detailData.length > 0 && (
+              <div className="border-t p-3 text-sm font-medium text-right">
+                Total: {formatCurrency(detailData.reduce((s, i) => s + i.valorContrato, 0))} ({detailData.length} {detailData.length === 1 ? 'contrato' : 'contratos'})
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* MRR por Produto - Bar Chart */}

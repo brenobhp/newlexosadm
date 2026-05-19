@@ -1540,3 +1540,93 @@ export async function getMRRMovements(): Promise<MRRMovementItem[]> {
 
   return results;
 }
+
+// ========== MRR MOVEMENT DETAIL (drill-down) ==========
+
+export interface MRRMovementDetailItem {
+  codigoT: string;
+  nome: string;
+  nomeFantasia: string | null;
+  codigoProduto: string;
+  descricaoProduto: string;
+  valorContrato: number;
+  dataAssinatura: string | null;
+  dataSituacao: string | null;
+  statusContrato: string;
+}
+
+/**
+ * Retorna os contratos detalhados para um tipo de movimentação em um mês específico.
+ * @param tipo - 'newMRR' | 'churn' | 'expansion'
+ * @param mes - formato "2026-01"
+ */
+export async function getMRRMovementDetail(
+  tipo: 'newMRR' | 'churn' | 'expansion',
+  mes: string
+): Promise<MRRMovementDetailItem[]> {
+  const db = await getDb();
+  if (!db) return [];
+
+  const [yearStr, monthStr] = mes.split('-');
+  const year = parseInt(yearStr);
+  const month = parseInt(monthStr);
+  const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
+  const lastDay = new Date(year, month, 0).toISOString().split('T')[0];
+
+  let query;
+
+  if (tipo === 'newMRR') {
+    query = sql`
+      SELECT ct.codigo_t, c.nome, c.nome_fantasia, ct.codigo_produto, ct.descricao_produto,
+             ct.valor_total_contrato, ct.data_assinatura_item, ct.data_situacao, ct.status_contrato
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.status_contrato = 'ATIVO'
+      AND ct.data_assinatura_item >= ${firstDay}
+      AND ct.data_assinatura_item <= ${lastDay}
+      ORDER BY ct.valor_total_contrato DESC
+    `;
+  } else if (tipo === 'churn') {
+    query = sql`
+      SELECT ct.codigo_t, c.nome, c.nome_fantasia, ct.codigo_produto, ct.descricao_produto,
+             ct.valor_total_contrato, ct.data_assinatura_item, ct.data_situacao, ct.status_contrato
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.status_contrato IN ('CANCELADO', 'SUSPENSO')
+      AND ct.data_situacao >= ${firstDay}
+      AND ct.data_situacao <= ${lastDay}
+      ORDER BY ct.valor_total_contrato DESC
+    `;
+  } else {
+    // expansion
+    query = sql`
+      SELECT ct.codigo_t, c.nome, c.nome_fantasia, ct.codigo_produto, ct.descricao_produto,
+             ct.valor_total_contrato, ct.data_assinatura_item, ct.data_situacao, ct.status_contrato
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      LEFT JOIN clientes c ON c.codigo_t = ct.codigo_t
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.status_contrato = 'TROCADO'
+      AND ct.data_assinatura_item >= ${firstDay}
+      AND ct.data_assinatura_item <= ${lastDay}
+      ORDER BY ct.valor_total_contrato DESC
+    `;
+  }
+
+  const result = await db.execute(query);
+  return ((result as any)[0] || []).map((r: any) => ({
+    codigoT: r.codigo_t || '',
+    nome: r.nome || '',
+    nomeFantasia: r.nome_fantasia || null,
+    codigoProduto: r.codigo_produto || '',
+    descricaoProduto: r.descricao_produto || '',
+    valorContrato: Number(r.valor_total_contrato || 0),
+    dataAssinatura: r.data_assinatura_item || null,
+    dataSituacao: r.data_situacao || null,
+    statusContrato: r.status_contrato || '',
+  }));
+}

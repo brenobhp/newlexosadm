@@ -36,6 +36,7 @@ import {
   getReceitaMensal,
   getMRRMensal,
   getMRRMovements,
+  getMRRMovementDetail,
 } from "./db";
 
 // Admin-only procedure
@@ -284,6 +285,14 @@ export const appRouter = router({
     mrrMovements: protectedProcedure.query(async () => {
       return getMRRMovements();
     }),
+    mrrMovementDetail: protectedProcedure
+      .input(z.object({
+        tipo: z.enum(['newMRR', 'churn', 'expansion']),
+        mes: z.string().regex(/^\d{4}-\d{2}$/),
+      }))
+      .query(async ({ input }) => {
+        return getMRRMovementDetail(input.tipo, input.mes);
+      }),
   }),
 
   // ========== ADMIN - USERS ==========

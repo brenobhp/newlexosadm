@@ -104,3 +104,4 @@
 - [x] Gráfico de receita contábil ao longo dos meses na página Analytics
 - [x] Gráfico de MRR por mês (a partir de Jan/2026) usando data_assinatura e data_cancelamento dos contratos
 - [x] Gráfico de NMRR, Churn e Expansion por mês
+- [x] Drill-down no gráfico de New MRR/Churn/Expansion: clicar na barra mostra detalhes dos clientes por categoria e mês
