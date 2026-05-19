@@ -88,3 +88,5 @@
 - [x] Fix: Inconsistência "sem plano principal" deve considerar "Lexos ERP" como plano principal válido
 - [x] Remover colunas "Contrato" (código) e "Agrupador" da lista de contratos expandida, adicionar coluna "Tipo Plano"
 - [x] Filtro por produto na listagem de clientes: dinâmico (lê valores distintos da tabela planos) + "Não identificado"
+- [x] Filtro multi-select por Tipo Plano na listagem de clientes (lê valores distintos de tipo_contrato da tabela planos)
+- [x] Filtro multi-select por Agrupador na listagem de clientes (lê valores distintos de agrupador da tabela planos)

@@ -40,6 +40,7 @@ import {
   X,
 } from "lucide-react";
 import { useState, useMemo } from "react";
+import { MultiSelect } from "@/components/MultiSelect";
 
 export default function Home() {
   const [search, setSearch] = useState("");
@@ -52,8 +53,12 @@ export default function Home() {
   const [inconsistencia, setInconsistencia] = useState<string>("none");
   const [orgFilter, setOrgFilter] = useState<{ id: string; nome: string } | null>(null);
   const [produtoFilter, setProdutoFilter] = useState<string>("todos");
+  const [tipoPlanoFilter, setTipoPlanoFilter] = useState<string[]>([]);
+  const [agrupadorFilter, setAgrupadorFilter] = useState<string[]>([]);
 
   const { data: produtosDisponiveis } = trpc.clientes.produtos.useQuery();
+  const { data: tiposContratoDisponiveis } = trpc.clientes.tiposContrato.useQuery();
+  const { data: agrupadoresDisponiveis } = trpc.clientes.agrupadores.useQuery();
 
   const { data, isLoading } = trpc.clientes.list.useQuery({
     page,
@@ -66,12 +71,16 @@ export default function Home() {
     organizacaoId: orgFilter?.id || undefined,
     inconsistencia: inconsistencia !== "none" ? inconsistencia : undefined,
     produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
+    tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
+    agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
     filter,
     statusFilter,
     produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
+    tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
+    agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
   });
 
   const totalPages = Math.ceil((data?.total || 0) / 50);
@@ -206,6 +215,32 @@ export default function Home() {
             <SelectItem value="nao_identificado">Não identificado</SelectItem>
           </SelectContent>
         </Select>
+
+        {/* Tipo Plano Filter (multi-select) */}
+        <MultiSelect
+          options={tiposContratoDisponiveis || []}
+          selected={tipoPlanoFilter}
+          onChange={(val) => {
+            setTipoPlanoFilter(val);
+            setPage(1);
+          }}
+          placeholder="Tipo Plano"
+          searchPlaceholder="Buscar tipo plano..."
+          className="w-[160px] md:w-[200px]"
+        />
+
+        {/* Agrupador Filter (multi-select) */}
+        <MultiSelect
+          options={agrupadoresDisponiveis || []}
+          selected={agrupadorFilter}
+          onChange={(val) => {
+            setAgrupadorFilter(val);
+            setPage(1);
+          }}
+          placeholder="Agrupador"
+          searchPlaceholder="Buscar agrupador..."
+          className="w-[160px] md:w-[200px]"
+        />
 
         {/* Inconsistency Filter */}
         <Select

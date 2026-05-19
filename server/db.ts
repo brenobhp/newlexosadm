@@ -108,6 +108,8 @@ export interface ClienteListParams {
   organizacaoId?: string;
   inconsistencia?: string;
   produtoFilter?: string;
+  tipoPlanoFilter?: string[];
+  agrupadorFilter?: string[];
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -230,6 +232,43 @@ export async function getClientesList(params: ClienteListParams) {
       )`;
       whereClause = sql`${whereClause} AND ${produtoCondition}`;
     }
+  }
+
+  // Tipo Plano filter (multi-select): clients with at least one active contract matching any selected tipo_contrato
+  if (params.tipoPlanoFilter && params.tipoPlanoFilter.length > 0) {
+    // Build IN clause dynamically
+    const tipoValues = params.tipoPlanoFilter;
+    let tipoInClause = sql`(`;
+    tipoValues.forEach((val, idx) => {
+      tipoInClause = idx === 0 ? sql`${tipoInClause}${val}` : sql`${tipoInClause}, ${val}`;
+    });
+    tipoInClause = sql`${tipoInClause})`;
+    const tipoCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_tp
+      JOIN planos p_tp ON p_tp.codigo_produto = ct_tp.codigo_produto
+      WHERE ct_tp.codigo_t = c.codigo_t
+      AND ct_tp.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_tp.tipo_contrato IN ${tipoInClause}
+    )`;
+    whereClause = sql`${whereClause} AND ${tipoCondition}`;
+  }
+
+  // Agrupador filter (multi-select): clients with at least one active contract matching any selected agrupador
+  if (params.agrupadorFilter && params.agrupadorFilter.length > 0) {
+    const agrupValues = params.agrupadorFilter;
+    let agrupInClause = sql`(`;
+    agrupValues.forEach((val, idx) => {
+      agrupInClause = idx === 0 ? sql`${agrupInClause}${val}` : sql`${agrupInClause}, ${val}`;
+    });
+    agrupInClause = sql`${agrupInClause})`;
+    const agrupCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_ag
+      JOIN planos p_ag ON p_ag.codigo_produto = ct_ag.codigo_produto
+      WHERE ct_ag.codigo_t = c.codigo_t
+      AND ct_ag.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_ag.agrupador IN ${agrupInClause}
+    )`;
+    whereClause = sql`${whereClause} AND ${agrupCondition}`;
   }
 
   // Count total
@@ -364,6 +403,8 @@ export interface InconsistencyFilterParams {
   filter?: "lexos" | "todos";
   statusFilter?: "ativos" | "todos";
   produtoFilter?: string;
+  tipoPlanoFilter?: string[];
+  agrupadorFilter?: string[];
 }
 
 export async function getInconsistencyCounts(params?: InconsistencyFilterParams) {
@@ -405,6 +446,38 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
         AND p_pfi3.produto = ${params.produtoFilter}
       )`;
     }
+  }
+  // Tipo Plano filter
+  if (params?.tipoPlanoFilter && params.tipoPlanoFilter.length > 0) {
+    const tipoValues = params.tipoPlanoFilter;
+    let tipoInClause = sql`(`;
+    tipoValues.forEach((val, idx) => {
+      tipoInClause = idx === 0 ? sql`${tipoInClause}${val}` : sql`${tipoInClause}, ${val}`;
+    });
+    tipoInClause = sql`${tipoInClause})`;
+    baseWhere = sql`${baseWhere} AND EXISTS (
+      SELECT 1 FROM contratos ct_tpi
+      JOIN planos p_tpi ON p_tpi.codigo_produto = ct_tpi.codigo_produto
+      WHERE ct_tpi.codigo_t = c.codigo_t
+      AND ct_tpi.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_tpi.tipo_contrato IN ${tipoInClause}
+    )`;
+  }
+  // Agrupador filter
+  if (params?.agrupadorFilter && params.agrupadorFilter.length > 0) {
+    const agrupValues = params.agrupadorFilter;
+    let agrupInClause = sql`(`;
+    agrupValues.forEach((val, idx) => {
+      agrupInClause = idx === 0 ? sql`${agrupInClause}${val}` : sql`${agrupInClause}, ${val}`;
+    });
+    agrupInClause = sql`${agrupInClause})`;
+    baseWhere = sql`${baseWhere} AND EXISTS (
+      SELECT 1 FROM contratos ct_agi
+      JOIN planos p_agi ON p_agi.codigo_produto = ct_agi.codigo_produto
+      WHERE ct_agi.codigo_t = c.codigo_t
+      AND ct_agi.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_agi.agrupador IN ${agrupInClause}
+    )`;
   }
 
   // 1. Contrato ativo sem receita contábil
@@ -495,15 +568,15 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
   };
 }
 
-export async function getClientesWithInconsistency(type: string, produtoFilter?: string) {
+export async function getClientesWithInconsistency(type: string, produtoFilter?: string, tipoPlanoFilter?: string[], agrupadorFilter?: string[]) {
   const db = await getDb();
   if (!db) return [];
 
   // Build product filter clause
-  let produtoClause = sql``;
+  let extraClauses = sql``;
   if (produtoFilter && produtoFilter !== 'todos') {
     if (produtoFilter === 'nao_identificado') {
-      produtoClause = sql` AND EXISTS (
+      extraClauses = sql`${extraClauses} AND EXISTS (
         SELECT 1 FROM contratos ct_pwi WHERE ct_pwi.codigo_t = c.codigo_t AND ct_pwi.status_contrato IN ('ATIVO', 'TROCADO')
       ) AND NOT EXISTS (
         SELECT 1 FROM contratos ct_pwi2
@@ -513,7 +586,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         AND p_pwi.produto IS NOT NULL AND p_pwi.produto != ''
       )`;
     } else {
-      produtoClause = sql` AND EXISTS (
+      extraClauses = sql`${extraClauses} AND EXISTS (
         SELECT 1 FROM contratos ct_pwi3
         JOIN planos p_pwi3 ON p_pwi3.codigo_produto = ct_pwi3.codigo_produto
         WHERE ct_pwi3.codigo_t = c.codigo_t
@@ -521,6 +594,36 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         AND p_pwi3.produto = ${produtoFilter}
       )`;
     }
+  }
+  // Tipo Plano filter
+  if (tipoPlanoFilter && tipoPlanoFilter.length > 0) {
+    let tipoInClause = sql`(`;
+    tipoPlanoFilter.forEach((val, idx) => {
+      tipoInClause = idx === 0 ? sql`${tipoInClause}${val}` : sql`${tipoInClause}, ${val}`;
+    });
+    tipoInClause = sql`${tipoInClause})`;
+    extraClauses = sql`${extraClauses} AND EXISTS (
+      SELECT 1 FROM contratos ct_tpw
+      JOIN planos p_tpw ON p_tpw.codigo_produto = ct_tpw.codigo_produto
+      WHERE ct_tpw.codigo_t = c.codigo_t
+      AND ct_tpw.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_tpw.tipo_contrato IN ${tipoInClause}
+    )`;
+  }
+  // Agrupador filter
+  if (agrupadorFilter && agrupadorFilter.length > 0) {
+    let agrupInClause = sql`(`;
+    agrupadorFilter.forEach((val, idx) => {
+      agrupInClause = idx === 0 ? sql`${agrupInClause}${val}` : sql`${agrupInClause}, ${val}`;
+    });
+    agrupInClause = sql`${agrupInClause})`;
+    extraClauses = sql`${extraClauses} AND EXISTS (
+      SELECT 1 FROM contratos ct_agw
+      JOIN planos p_agw ON p_agw.codigo_produto = ct_agw.codigo_produto
+      WHERE ct_agw.codigo_t = c.codigo_t
+      AND ct_agw.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_agw.agrupador IN ${agrupInClause}
+    )`;
   }
 
   let query;
@@ -534,7 +637,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t
       )
-      ${produtoClause}
+      ${extraClauses}
     `;
   } else if (type === 'semPlanoPrincipal') {
     query = sql`
@@ -557,7 +660,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         AND ct_check.status_contrato IN ('ATIVO', 'TROCADO')
         AND p_check.agrupador != 'CNPJ Adicional' AND p_check.agrupador NOT LIKE '%CNPJ Adicional%'
       )
-      ${produtoClause}
+      ${extraClauses}
     `;
   } else if (type === 'hubSemTenant') {
     query = sql`
@@ -575,7 +678,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         WHERE o.codigo_t = c.codigo_t
         AND o.tenant_id IS NOT NULL
       )
-      ${produtoClause}
+      ${extraClauses}
     `;
   } else if (type === 'hubSemPedidoColeta') {
     query = sql`
@@ -596,7 +699,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
         AND p2.agrupador = 'Pedido Coleta'
       )
-      ${produtoClause}
+      ${extraClauses}
     `;
   } else {
     return [];
@@ -1070,7 +1173,7 @@ export async function deletePlano(codigoProduto: string) {
   await db.delete(planos).where(eq(planos.codigoProduto, codigoProduto));
 }
 
-// ========== PRODUTO FILTER HELPERS ==========
+// ========== FILTER HELPERS ==========
 
 export async function getDistinctProdutos(): Promise<string[]> {
   const db = await getDb();
@@ -1079,4 +1182,22 @@ export async function getDistinctProdutos(): Promise<string[]> {
     SELECT DISTINCT produto FROM planos WHERE produto IS NOT NULL AND produto != '' ORDER BY produto
   `);
   return ((result as any)[0] || []).map((r: any) => r.produto);
+}
+
+export async function getDistinctTiposContrato(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT DISTINCT tipo_contrato FROM planos WHERE tipo_contrato IS NOT NULL AND tipo_contrato != '' ORDER BY tipo_contrato
+  `);
+  return ((result as any)[0] || []).map((r: any) => r.tipo_contrato);
+}
+
+export async function getDistinctAgrupadores(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT DISTINCT agrupador FROM planos WHERE agrupador IS NOT NULL AND agrupador != '' ORDER BY agrupador
+  `);
+  return ((result as any)[0] || []).map((r: any) => r.agrupador);
 }

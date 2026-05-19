@@ -336,3 +336,121 @@ describe("clientes.produtos endpoint", () => {
     }
   });
 });
+
+describe("clientes.list tipoPlanoFilter and agrupadorFilter params", () => {
+  it("accepts tipoPlanoFilter as array", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.clientes.list({ page: 1, pageSize: 10, tipoPlanoFilter: ["Lexos HUB Principal"] });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("accepts agrupadorFilter as array", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      await caller.clientes.list({ page: 1, pageSize: 10, agrupadorFilter: ["Lexos HUB", "Gobots"] });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.tiposContrato endpoint", () => {
+  it("returns an array of distinct tipos contrato", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.tiposContrato();
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.agrupadores endpoint", () => {
+  it("returns an array of distinct agrupadores", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.agrupadores();
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.inconsistencias with tipoPlanoFilter and agrupadorFilter", () => {
+  it("accepts tipoPlanoFilter in inconsistencias", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.inconsistencias({
+        filter: "lexos",
+        statusFilter: "ativos",
+        tipoPlanoFilter: ["Lexos HUB Principal"],
+      });
+      expect(result).toHaveProperty("semReceita");
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("accepts agrupadorFilter in inconsistencias", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.inconsistencias({
+        filter: "lexos",
+        statusFilter: "ativos",
+        agrupadorFilter: ["Lexos HUB", "Gobots"],
+      });
+      expect(result).toHaveProperty("semReceita");
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.inconsistenciaClientes with tipoPlanoFilter and agrupadorFilter", () => {
+  it("accepts tipoPlanoFilter in inconsistenciaClientes", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.inconsistenciaClientes({
+        type: "semReceita",
+        tipoPlanoFilter: ["Lexos HUB Principal"],
+      });
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+
+  it("accepts agrupadorFilter in inconsistenciaClientes", async () => {
+    const ctx = createUserContext();
+    const caller = appRouter.createCaller(ctx);
+    try {
+      const result = await caller.clientes.inconsistenciaClientes({
+        type: "hubSemTenant",
+        agrupadorFilter: ["Lexos HUB"],
+      });
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});

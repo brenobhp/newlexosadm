@@ -28,6 +28,8 @@ import {
   getInconsistencyCounts,
   getClientesWithInconsistency,
   getDistinctProdutos,
+  getDistinctTiposContrato,
+  getDistinctAgrupadores,
 } from "./db";
 
 // Admin-only procedure
@@ -67,6 +69,8 @@ export const appRouter = router({
           organizacaoId: z.string().optional(),
           inconsistencia: z.string().optional(),
           produtoFilter: z.string().optional(),
+          tipoPlanoFilter: z.array(z.string()).optional(),
+          agrupadorFilter: z.array(z.string()).optional(),
         })
       )
       .query(async ({ input }) => {
@@ -84,20 +88,37 @@ export const appRouter = router({
         filter: z.enum(["lexos", "todos"]).optional(),
         statusFilter: z.enum(["ativos", "todos"]).optional(),
         produtoFilter: z.string().optional(),
+        tipoPlanoFilter: z.array(z.string()).optional(),
+        agrupadorFilter: z.array(z.string()).optional(),
       }))
       .query(async ({ input }) => {
         return getInconsistencyCounts(input);
       }),
 
     inconsistenciaClientes: protectedProcedure
-      .input(z.object({ type: z.string(), produtoFilter: z.string().optional() }))
+      .input(z.object({
+        type: z.string(),
+        produtoFilter: z.string().optional(),
+        tipoPlanoFilter: z.array(z.string()).optional(),
+        agrupadorFilter: z.array(z.string()).optional(),
+      }))
       .query(async ({ input }) => {
-        return getClientesWithInconsistency(input.type, input.produtoFilter);
+        return getClientesWithInconsistency(input.type, input.produtoFilter, input.tipoPlanoFilter, input.agrupadorFilter);
       }),
 
     produtos: protectedProcedure
       .query(async () => {
         return getDistinctProdutos();
+      }),
+
+    tiposContrato: protectedProcedure
+      .query(async () => {
+        return getDistinctTiposContrato();
+      }),
+
+    agrupadores: protectedProcedure
+      .query(async () => {
+        return getDistinctAgrupadores();
       }),
   }),
 
