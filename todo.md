@@ -102,3 +102,5 @@
 - [x] Totalizar receita contábil no header da listagem de clientes (ao lado do MRR total)
 - [x] Total receita contábil no header deve considerar apenas o último mês disponível
 - [x] Gráfico de receita contábil ao longo dos meses na página Analytics
+- [x] Gráfico de MRR por mês (a partir de Jan/2026) usando data_assinatura e data_cancelamento dos contratos
+- [x] Gráfico de NMRR, Churn e Expansion por mês

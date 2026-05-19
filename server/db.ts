@@ -1399,3 +1399,144 @@ export async function getReceitaMensal(): Promise<{ mes: string; ano: number; va
     valor: Number(r.valor || 0),
   }));
 }
+
+// ========== MRR MENSAL (a partir de Jan/2026) ==========
+
+export interface MRRMensalItem {
+  mes: string; // "2026-01", "2026-02", etc.
+  mrr: number;
+}
+
+/**
+ * Calcula o MRR ativo em cada mês a partir de Jan/2026.
+ * Um contrato contribui para o MRR de um mês se:
+ * - data_assinatura_item <= último dia do mês
+ * - E (status IN ('ATIVO','TROCADO') OU data_situacao >= primeiro dia do mês para CANCELADO/SUSPENSO)
+ * - E está vinculado a um plano cadastrado (excluindo Pedido Coleta e Pedido Full)
+ */
+export async function getMRRMensal(): Promise<MRRMensalItem[]> {
+  const db = await getDb();
+  if (!db) return [];
+
+  // Generate months from 2026-01 to current month
+  const startYear = 2026;
+  const startMonth = 1;
+  const now = new Date();
+  const endYear = now.getFullYear();
+  const endMonth = now.getMonth() + 1;
+
+  const months: { year: number; month: number; label: string }[] = [];
+  let y = startYear;
+  let m = startMonth;
+  while (y < endYear || (y === endYear && m <= endMonth)) {
+    months.push({ year: y, month: m, label: `${y}-${String(m).padStart(2, '0')}` });
+    m++;
+    if (m > 12) { m = 1; y++; }
+  }
+
+  const results: MRRMensalItem[] = [];
+
+  for (const { year, month, label } of months) {
+    const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
+    const lastDay = new Date(year, month, 0).toISOString().split('T')[0]; // last day of month
+
+    const result = await db.execute(sql`
+      SELECT COALESCE(SUM(ct.valor_total_contrato), 0) as mrr
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.data_assinatura_item IS NOT NULL
+      AND ct.data_assinatura_item <= ${lastDay}
+      AND (
+        ct.status_contrato IN ('ATIVO', 'TROCADO')
+        OR (ct.status_contrato IN ('CANCELADO', 'SUSPENSO') AND ct.data_situacao >= ${firstDay})
+      )
+    `);
+    const mrr = Number((result as any)[0]?.[0]?.mrr || 0);
+    results.push({ mes: label, mrr });
+  }
+
+  return results;
+}
+
+// ========== NMRR, CHURN, EXPANSION ==========
+
+export interface MRRMovementItem {
+  mes: string; // "2026-01", "2026-02", etc.
+  newMRR: number;      // Novos contratos assinados no mês
+  churn: number;       // Contratos cancelados/suspensos no mês (valor negativo)
+  expansion: number;   // Expansão = contratos TROCADO que entraram no mês (upgrade)
+}
+
+/**
+ * Calcula movimentações de MRR por mês:
+ * - New MRR: contratos com data_assinatura_item no mês (primeira assinatura do cliente para aquele produto)
+ * - Churn: contratos com data_situacao no mês e status CANCELADO/SUSPENSO
+ * - Expansion: contratos TROCADO com data_assinatura_item no mês (representam upgrade/mudança)
+ */
+export async function getMRRMovements(): Promise<MRRMovementItem[]> {
+  const db = await getDb();
+  if (!db) return [];
+
+  const startYear = 2026;
+  const startMonth = 1;
+  const now = new Date();
+  const endYear = now.getFullYear();
+  const endMonth = now.getMonth() + 1;
+
+  const months: { year: number; month: number; label: string }[] = [];
+  let y = startYear;
+  let m = startMonth;
+  while (y < endYear || (y === endYear && m <= endMonth)) {
+    months.push({ year: y, month: m, label: `${y}-${String(m).padStart(2, '0')}` });
+    m++;
+    if (m > 12) { m = 1; y++; }
+  }
+
+  const results: MRRMovementItem[] = [];
+
+  for (const { year, month, label } of months) {
+    const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
+    const lastDay = new Date(year, month, 0).toISOString().split('T')[0];
+
+    // New MRR: contratos ATIVO com data_assinatura_item no mês
+    const newResult = await db.execute(sql`
+      SELECT COALESCE(SUM(ct.valor_total_contrato), 0) as valor
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.status_contrato = 'ATIVO'
+      AND ct.data_assinatura_item >= ${firstDay}
+      AND ct.data_assinatura_item <= ${lastDay}
+    `);
+    const newMRR = Number((newResult as any)[0]?.[0]?.valor || 0);
+
+    // Churn: contratos CANCELADO/SUSPENSO com data_situacao no mês
+    const churnResult = await db.execute(sql`
+      SELECT COALESCE(SUM(ct.valor_total_contrato), 0) as valor
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.status_contrato IN ('CANCELADO', 'SUSPENSO')
+      AND ct.data_situacao >= ${firstDay}
+      AND ct.data_situacao <= ${lastDay}
+    `);
+    const churn = Number((churnResult as any)[0]?.[0]?.valor || 0);
+
+    // Expansion: contratos TROCADO com data_assinatura_item no mês (upgrade/expansão)
+    const expansionResult = await db.execute(sql`
+      SELECT COALESCE(SUM(ct.valor_total_contrato), 0) as valor
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      AND ct.status_contrato = 'TROCADO'
+      AND ct.data_assinatura_item >= ${firstDay}
+      AND ct.data_assinatura_item <= ${lastDay}
+    `);
+    const expansion = Number((expansionResult as any)[0]?.[0]?.valor || 0);
+
+    results.push({ mes: label, newMRR, churn: -churn, expansion });
+  }
+
+  return results;
+}

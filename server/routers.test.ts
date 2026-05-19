@@ -528,3 +528,43 @@ describe("analytics.receitaMensal endpoint", () => {
     await expect(unauthCaller.analytics.receitaMensal()).rejects.toThrow();
   });
 });
+
+describe("analytics.mrrMensal endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.mrrMensal", async () => {
+    const result = await userCaller.analytics.mrrMensal();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("mes");
+      expect(result[0]).toHaveProperty("mrr");
+      expect(result[0].mes).toMatch(/^\d{4}-\d{2}$/);
+    }
+  });
+
+  it("unauthenticated user cannot access analytics.mrrMensal", async () => {
+    await expect(unauthCaller.analytics.mrrMensal()).rejects.toThrow();
+  });
+});
+
+describe("analytics.mrrMovements endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.mrrMovements", async () => {
+    const result = await userCaller.analytics.mrrMovements();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("mes");
+      expect(result[0]).toHaveProperty("newMRR");
+      expect(result[0]).toHaveProperty("churn");
+      expect(result[0]).toHaveProperty("expansion");
+      expect(result[0].mes).toMatch(/^\d{4}-\d{2}$/);
+    }
+  });
+
+  it("unauthenticated user cannot access analytics.mrrMovements", async () => {
+    await expect(unauthCaller.analytics.mrrMovements()).rejects.toThrow();
+  });
+});

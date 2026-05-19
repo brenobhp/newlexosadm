@@ -48,6 +48,29 @@ function CustomTooltip({ active, payload, label }: any) {
   return null;
 }
 
+function MultiLineTooltip({ active, payload, label }: any) {
+  if (active && payload && payload.length) {
+    return (
+      <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
+        <p className="font-medium text-sm mb-1">{label}</p>
+        {payload.map((entry: any, idx: number) => (
+          <p key={idx} className="text-sm" style={{ color: entry.color }}>
+            {entry.name}: {formatCurrency(entry.value || 0)}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  return null;
+}
+
+function formatMonthLabel(mes: string) {
+  // "2026-01" -> "Jan/26"
+  const [y, m] = mes.split('-');
+  const months = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  return `${months[parseInt(m) - 1]}/${y.slice(2)}`;
+}
+
 export default function Analytics() {
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -55,11 +78,25 @@ export default function Analytics() {
     trpc.analytics.mrrByAgrupador.useQuery();
   const { data: receitaMensal, isLoading: loadingReceita, error: errorReceita, refetch: refetchReceita } =
     trpc.analytics.receitaMensal.useQuery();
+  const { data: mrrMensal, isLoading: loadingMrrMensal, error: errorMrrMensal, refetch: refetchMrrMensal } =
+    trpc.analytics.mrrMensal.useQuery();
+  const { data: mrrMovements, isLoading: loadingMovements, error: errorMovements, refetch: refetchMovements } =
+    trpc.analytics.mrrMovements.useQuery();
 
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
   const receitaChartData = receitaMensal?.map((item) => ({
     label: `${item.mes}/${item.ano}`,
     valor: item.valor,
+  })) || [];
+  const mrrMensalData = mrrMensal?.map((item) => ({
+    label: formatMonthLabel(item.mes),
+    mrr: item.mrr,
+  })) || [];
+  const movementsData = mrrMovements?.map((item) => ({
+    label: formatMonthLabel(item.mes),
+    'New MRR': item.newMRR,
+    'Churn': item.churn,
+    'Expansion': item.expansion,
   })) || [];
 
   return (
@@ -109,6 +146,77 @@ export default function Analytics() {
                 <Tooltip content={<CustomTooltip />} />
                 <Area type="monotone" dataKey="valor" stroke="#0066CC" strokeWidth={2} fill="url(#colorReceita)" />
               </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[300px] flex items-center justify-center text-muted-foreground">
+              Nenhum dado disponível
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* MRR Mensal (a partir de Jan/2026) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">MRR Mensal (a partir de Jan/2026)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loadingMrrMensal ? (
+            <Skeleton className="h-[300px] w-full" />
+          ) : errorMrrMensal ? (
+            <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
+              <p className="text-sm">Erro ao carregar dados</p>
+              <button onClick={() => refetchMrrMensal()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+            </div>
+          ) : mrrMensalData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <AreaChart data={mrrMensalData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+                <defs>
+                  <linearGradient id="colorMrrMensal" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#00994D" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#00994D" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                <Tooltip content={<CustomTooltip />} />
+                <Area type="monotone" dataKey="mrr" stroke="#00994D" strokeWidth={2} fill="url(#colorMrrMensal)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[300px] flex items-center justify-center text-muted-foreground">
+              Nenhum dado disponível
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* NMRR, Churn e Expansion */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">New MRR, Churn e Expansion (a partir de Jan/2026)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loadingMovements ? (
+            <Skeleton className="h-[300px] w-full" />
+          ) : errorMovements ? (
+            <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
+              <p className="text-sm">Erro ao carregar dados</p>
+              <button onClick={() => refetchMovements()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+            </div>
+          ) : movementsData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={movementsData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                <Tooltip content={<MultiLineTooltip />} />
+                <Legend />
+                <Bar dataKey="New MRR" fill="#00994D" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Churn" fill="#CC3333" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Expansion" fill="#0066CC" radius={[4, 4, 0, 0]} />
+              </BarChart>
             </ResponsiveContainer>
           ) : (
             <div className="h-[300px] flex items-center justify-center text-muted-foreground">
