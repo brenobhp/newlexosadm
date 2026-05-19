@@ -37,6 +37,9 @@ import {
   getMRRMensal,
   getMRRMovements,
   getMRRMovementDetail,
+  getDistinctPlanos,
+  createPlano,
+  getMRRByPlano,
 } from "./db";
 
 // Admin-only procedure
@@ -78,6 +81,7 @@ export const appRouter = router({
           produtoFilter: z.string().optional(),
           tipoPlanoFilter: z.array(z.string()).optional(),
           agrupadorFilter: z.array(z.string()).optional(),
+          planoFilter: z.array(z.string()).optional(),
         })
       )
       .query(async ({ input }) => {
@@ -97,6 +101,7 @@ export const appRouter = router({
         produtoFilter: z.string().optional(),
         tipoPlanoFilter: z.array(z.string()).optional(),
         agrupadorFilter: z.array(z.string()).optional(),
+        planoFilter: z.array(z.string()).optional(),
       }))
       .query(async ({ input }) => {
         return getInconsistencyCounts(input);
@@ -108,9 +113,10 @@ export const appRouter = router({
         produtoFilter: z.string().optional(),
         tipoPlanoFilter: z.array(z.string()).optional(),
         agrupadorFilter: z.array(z.string()).optional(),
+        planoFilter: z.array(z.string()).optional(),
       }))
       .query(async ({ input }) => {
-        return getClientesWithInconsistency(input.type, input.produtoFilter, input.tipoPlanoFilter, input.agrupadorFilter);
+        return getClientesWithInconsistency(input.type, input.produtoFilter, input.tipoPlanoFilter, input.agrupadorFilter, input.planoFilter);
       }),
 
     produtos: protectedProcedure
@@ -126,6 +132,11 @@ export const appRouter = router({
     agrupadores: protectedProcedure
       .query(async () => {
         return getDistinctAgrupadores();
+      }),
+
+    planos: protectedProcedure
+      .query(async () => {
+        return getDistinctPlanos();
       }),
   }),
 
@@ -248,11 +259,28 @@ export const appRouter = router({
           tipoContrato: z.string().optional(),
           agrupador: z.string().optional(),
           produto: z.string().optional(),
+          plano: z.string().optional(),
         })
       )
       .mutation(async ({ input }) => {
         const { codigoProduto, ...data } = input;
         await updatePlano(codigoProduto, data);
+        return { success: true };
+      }),
+
+    create: adminProcedure
+      .input(
+        z.object({
+          codigoProduto: z.string(),
+          descricaoProduto: z.string().optional(),
+          tipoContrato: z.string().optional(),
+          agrupador: z.string().optional(),
+          produto: z.string().optional(),
+          plano: z.string().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        await createPlano(input);
         return { success: true };
       }),
 
@@ -284,6 +312,9 @@ export const appRouter = router({
     }),
     mrrMovements: protectedProcedure.query(async () => {
       return getMRRMovements();
+    }),
+    mrrByPlano: protectedProcedure.query(async () => {
+      return getMRRByPlano();
     }),
     mrrMovementDetail: protectedProcedure
       .input(z.object({

@@ -110,6 +110,7 @@ export interface ClienteListParams {
   produtoFilter?: string;
   tipoPlanoFilter?: string[];
   agrupadorFilter?: string[];
+  planoFilter?: string[];
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -291,6 +292,24 @@ export async function getClientesList(params: ClienteListParams) {
     whereClause = sql`${whereClause} AND ${agrupCondition}`;
   }
 
+  // Plano filter (multi-select)
+  if (params.planoFilter && params.planoFilter.length > 0) {
+    const planoValues = params.planoFilter;
+    let planoInClause = sql`(`;
+    planoValues.forEach((val, idx) => {
+      planoInClause = idx === 0 ? sql`${planoInClause}${val}` : sql`${planoInClause}, ${val}`;
+    });
+    planoInClause = sql`${planoInClause})`;
+    const planoCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_pl
+      JOIN planos p_pl ON p_pl.codigo_produto = ct_pl.codigo_produto
+      WHERE ct_pl.codigo_t = c.codigo_t
+      AND ct_pl.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_pl.plano IN ${planoInClause}
+    )`;
+    whereClause = sql`${whereClause} AND ${planoCondition}`;
+  }
+
   // Count total
   const countResult = await db.execute(sql`
     SELECT COUNT(*) as total FROM clientes c WHERE ${whereClause}
@@ -460,6 +479,7 @@ export interface InconsistencyFilterParams {
   produtoFilter?: string;
   tipoPlanoFilter?: string[];
   agrupadorFilter?: string[];
+  planoFilter?: string[];
 }
 
 export async function getInconsistencyCounts(params?: InconsistencyFilterParams) {
@@ -538,6 +558,22 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
       WHERE ct_agi.codigo_t = c.codigo_t
       AND ct_agi.status_contrato IN ('ATIVO', 'TROCADO')
       AND p_agi.agrupador IN ${agrupInClause}
+    )`;
+  }
+  // Plano filter
+  if (params?.planoFilter && params.planoFilter.length > 0) {
+    const planoValues = params.planoFilter;
+    let planoInClause = sql`(`;
+    planoValues.forEach((val, idx) => {
+      planoInClause = idx === 0 ? sql`${planoInClause}${val}` : sql`${planoInClause}, ${val}`;
+    });
+    planoInClause = sql`${planoInClause})`;
+    baseWhere = sql`${baseWhere} AND EXISTS (
+      SELECT 1 FROM contratos ct_pli
+      JOIN planos p_pli ON p_pli.codigo_produto = ct_pli.codigo_produto
+      WHERE ct_pli.codigo_t = c.codigo_t
+      AND ct_pli.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_pli.plano IN ${planoInClause}
     )`;
   }
 
@@ -662,7 +698,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
   };
 }
 
-export async function getClientesWithInconsistency(type: string, produtoFilter?: string, tipoPlanoFilter?: string[], agrupadorFilter?: string[]) {
+export async function getClientesWithInconsistency(type: string, produtoFilter?: string, tipoPlanoFilter?: string[], agrupadorFilter?: string[], planoFilter?: string[]) {
   const db = await getDb();
   if (!db) return [];
 
@@ -717,6 +753,21 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       WHERE ct_agw.codigo_t = c.codigo_t
       AND ct_agw.status_contrato IN ('ATIVO', 'TROCADO')
       AND p_agw.agrupador IN ${agrupInClause}
+    )`;
+  }
+  // Plano filter
+  if (planoFilter && planoFilter.length > 0) {
+    let planoInClause = sql`(`;
+    planoFilter.forEach((val, idx) => {
+      planoInClause = idx === 0 ? sql`${planoInClause}${val}` : sql`${planoInClause}, ${val}`;
+    });
+    planoInClause = sql`${planoInClause})`;
+    extraClauses = sql`${extraClauses} AND EXISTS (
+      SELECT 1 FROM contratos ct_plw
+      JOIN planos p_plw ON p_plw.codigo_produto = ct_plw.codigo_produto
+      WHERE ct_plw.codigo_t = c.codigo_t
+      AND ct_plw.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_plw.plano IN ${planoInClause}
     )`;
   }
 
@@ -964,6 +1015,7 @@ export async function upsertPlanos(rows: any[]) {
             tipoContrato: row.tipo_contrato || existing[0].tipoContrato,
             agrupador: row.agrupador || existing[0].agrupador,
             produto: row.produto || existing[0].produto,
+            plano: row.plano || existing[0].plano,
           })
           .where(eq(planos.codigoProduto, row.codigo_produto));
         updated++;
@@ -974,6 +1026,7 @@ export async function upsertPlanos(rows: any[]) {
           tipoContrato: row.tipo_contrato || null,
           agrupador: row.agrupador || null,
           produto: row.produto || null,
+          plano: row.plano || null,
         });
         inserted++;
       }
@@ -1259,7 +1312,7 @@ export async function getAllPlanos() {
 
 export async function updatePlano(
   codigoProduto: string,
-  data: { descricaoProduto?: string; tipoContrato?: string; agrupador?: string; produto?: string }
+  data: { descricaoProduto?: string; tipoContrato?: string; agrupador?: string; produto?: string; plano?: string }
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -1268,6 +1321,7 @@ export async function updatePlano(
   if (data.tipoContrato !== undefined) updateSet.tipoContrato = data.tipoContrato;
   if (data.agrupador !== undefined) updateSet.agrupador = data.agrupador;
   if (data.produto !== undefined) updateSet.produto = data.produto;
+  if (data.plano !== undefined) updateSet.plano = data.plano;
   if (Object.keys(updateSet).length === 0) return;
   await db.update(planos).set(updateSet).where(eq(planos.codigoProduto, codigoProduto));
 }
@@ -1314,6 +1368,35 @@ export async function getDistinctAgrupadores(): Promise<string[]> {
   return ((result as any)[0] || []).map((r: any) => r.agrupador);
 }
 
+export async function getDistinctPlanos(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT DISTINCT plano FROM planos WHERE plano IS NOT NULL AND plano != '' ORDER BY plano
+  `);
+  return ((result as any)[0] || []).map((r: any) => r.plano);
+}
+
+export async function createPlano(data: {
+  codigoProduto: string;
+  descricaoProduto?: string;
+  tipoContrato?: string;
+  agrupador?: string;
+  produto?: string;
+  plano?: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.insert(planos).values({
+    codigoProduto: data.codigoProduto,
+    descricaoProduto: data.descricaoProduto || null,
+    tipoContrato: data.tipoContrato || null,
+    agrupador: data.agrupador || null,
+    produto: data.produto || null,
+    plano: data.plano || null,
+  });
+}
+
 // ========== ANALYTICS HELPERS ==========
 
 export async function getMRRByProduto(): Promise<{ produto: string; mrr: number }[]> {
@@ -1357,6 +1440,48 @@ export async function getMRRByAgrupador(): Promise<{ agrupador: string; mrr: num
   return ((result as any)[0] || []).map((r: any) => ({
     agrupador: r.agrupador || 'Não identificado',
     mrr: Number(r.mrr || 0),
+  }));
+}
+
+export async function getMRRByPlano(): Promise<{ plano: string; mrr: number; clientes: number }[]> {
+  const db = await getDb();
+  if (!db) return [];
+  // For each client, assign a SINGLE plano: the one from the active contract with the highest value.
+  // Then sum the TOTAL MRR of that client (all contracts with registered plans, excl Pedido Coleta/Full).
+  const result = await db.execute(sql`
+    SELECT 
+      client_plano.plano,
+      SUM(client_mrr.total_mrr) as mrr,
+      COUNT(DISTINCT client_plano.codigo_t) as clientes
+    FROM (
+      SELECT ranked.codigo_t, ranked.plano
+      FROM (
+        SELECT 
+          ct.codigo_t,
+          p.plano,
+          ROW_NUMBER() OVER (PARTITION BY ct.codigo_t ORDER BY ct.valor_total_contrato DESC) as rn
+        FROM contratos ct
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto
+        WHERE ct.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p.plano IS NOT NULL AND p.plano != ''
+      ) ranked
+      WHERE ranked.rn = 1
+    ) client_plano
+    JOIN (
+      SELECT ct_m.codigo_t, SUM(ct_m.valor_total_contrato) as total_mrr
+      FROM contratos ct_m
+      JOIN planos p_m ON p_m.codigo_produto = ct_m.codigo_produto
+      WHERE ct_m.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_m.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      GROUP BY ct_m.codigo_t
+    ) client_mrr ON client_mrr.codigo_t = client_plano.codigo_t
+    GROUP BY client_plano.plano
+    ORDER BY mrr DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    plano: r.plano,
+    mrr: Number(r.mrr || 0),
+    clientes: Number(r.clientes || 0),
   }));
 }
 

@@ -146,6 +146,8 @@ export default function Analytics() {
     trpc.analytics.mrrByProduto.useQuery();
   const { data: mrrByAgrupador, isLoading: loadingAgrupador, error: errorAgrupador, refetch: refetchAgrupador } =
     trpc.analytics.mrrByAgrupador.useQuery();
+  const { data: mrrByPlano, isLoading: loadingPlano } =
+    trpc.analytics.mrrByPlano.useQuery();
   const { data: receitaMensal, isLoading: loadingReceita, error: errorReceita, refetch: refetchReceita } =
     trpc.analytics.receitaMensal.useQuery();
   const { data: mrrMensal, isLoading: loadingMrrMensal, error: errorMrrMensal, refetch: refetchMrrMensal } =
@@ -650,6 +652,89 @@ export default function Analytics() {
                           mrrByAgrupador.reduce((s, i) => s + i.mrr, 0)
                         )}
                       </td>
+                      <td className="text-right py-2">100%</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">
+                Nenhum dado disponível
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      {/* MRR por Plano */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">MRR por Plano</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {loadingPlano ? (
+              <Skeleton className="h-[300px] w-full" />
+            ) : mrrByPlano && mrrByPlano.length > 0 ? (
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={mrrByPlano} layout="vertical" margin={{ left: 80 }}>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                  <XAxis type="number" tickFormatter={(v: number) => `R$ ${(v / 1000).toFixed(0)}k`} />
+                  <YAxis type="category" dataKey="plano" width={80} tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(v: number) => [`R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`, "MRR"]} />
+                  <Bar dataKey="mrr" radius={[0, 4, 4, 0]}>
+                    {mrrByPlano.map((_: any, index: number) => (
+                      <Cell key={index} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">
+                Nenhum dado disponível. Preencha a coluna &quot;Plano&quot; no cadastro de Tipo Contrato.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Detalhamento MRR por Plano</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {loadingPlano ? (
+              <Skeleton className="h-[300px] w-full" />
+            ) : mrrByPlano && mrrByPlano.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b">
+                      <th className="text-left py-2 font-medium">Plano</th>
+                      <th className="text-right py-2 font-medium">Clientes</th>
+                      <th className="text-right py-2 font-medium">MRR</th>
+                      <th className="text-right py-2 font-medium">%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {mrrByPlano.map((item: any, idx: number) => {
+                      const totalPlanoMRR = mrrByPlano.reduce((s: number, i: any) => s + i.mrr, 0) || 1;
+                      return (
+                        <tr key={idx} className="border-b last:border-0">
+                          <td className="py-2 flex items-center gap-2">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                            {item.plano}
+                          </td>
+                          <td className="text-right py-2">{item.clientes}</td>
+                          <td className="text-right py-2">R$ {item.mrr.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
+                          <td className="text-right py-2">{((item.mrr / totalPlanoMRR) * 100).toFixed(1)}%</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t font-medium">
+                      <td className="py-2">Total</td>
+                      <td className="text-right py-2">{mrrByPlano.reduce((s: number, i: any) => s + i.clientes, 0)}</td>
+                      <td className="text-right py-2">R$ {mrrByPlano.reduce((s: number, i: any) => s + i.mrr, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
                       <td className="text-right py-2">100%</td>
                     </tr>
                   </tfoot>

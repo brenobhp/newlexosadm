@@ -44,6 +44,7 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
     "Tipo Contrato": "tipo_contrato",
     "Agrupador": "agrupador",
     "Produto": "produto",
+    "Plano": "plano",
   },
   contratos: {
     "Código do Cadastro do Cliente": "codigo_t",
@@ -442,7 +443,7 @@ export default function AdminImportacao() {
       <Tabs defaultValue="clientes" className="space-y-4">
         <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
-          <TabsTrigger value="planos" className="text-xs">Planos</TabsTrigger>
+          <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
           <TabsTrigger value="receitaContabil" className="text-xs">Receita Contábil</TabsTrigger>
           <TabsTrigger value="organizacoes" className="text-xs">Organizações</TabsTrigger>
@@ -459,8 +460,8 @@ export default function AdminImportacao() {
         <TabsContent value="planos">
           <ImportTab
             entity="planos"
-            label="Planos"
-            description="Importe dados de planos. Colunas esperadas: Código do Produto, Descrição do Produto, Tipo Contrato, Agrupador, Produto"
+            label="Tipo Contrato"
+            description="Importe dados de tipo contrato. Colunas esperadas: Código do Produto, Descrição do Produto, Tipo Contrato, Agrupador, Produto, Plano"
           />
         </TabsContent>
 

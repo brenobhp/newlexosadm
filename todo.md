@@ -105,3 +105,8 @@
 - [x] Gráfico de MRR por mês (a partir de Jan/2026) usando data_assinatura e data_cancelamento dos contratos
 - [x] Gráfico de NMRR, Churn e Expansion por mês
 - [x] Drill-down no gráfico de New MRR/Churn/Expansion: clicar na barra mostra detalhes dos clientes por categoria e mês
+- [x] Adicionar coluna "plano" na tabela de tipo contrato (Business, Corporate, etc.)
+- [x] Renomear "Planos" para "Tipo Contrato" em todo o sistema (menu, títulos, filtros, gráficos)
+- [x] Filtro por Plano na listagem de clientes (multi-select com valores distintos da coluna plano)
+- [x] Gráfico de MRR por Plano no Analytics (MRR total do cliente, identificado pelo contrato vinculado ao tipo contrato com coluna plano preenchida)
+- [x] Permitir cadastro de novos registros na tela de Tipo Contrato

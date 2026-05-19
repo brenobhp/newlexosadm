@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Pencil, Trash2, Package, Search, AlertTriangle } from "lucide-react";
+import { Pencil, Trash2, Package, Search, AlertTriangle, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 export default function AdminPlanos() {
@@ -29,8 +29,17 @@ export default function AdminPlanos() {
   const updateMutation = trpc.planos.update.useMutation({
     onSuccess: () => {
       refetch();
-      toast.success("Plano atualizado com sucesso");
+      toast.success("Tipo contrato atualizado com sucesso");
       setEditingId(null);
+      resetForm();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const createMutation = trpc.planos.create.useMutation({
+    onSuccess: () => {
+      refetch();
+      toast.success("Tipo contrato cadastrado com sucesso");
+      setShowCreate(false);
       resetForm();
     },
     onError: (err) => toast.error(err.message),
@@ -38,7 +47,7 @@ export default function AdminPlanos() {
   const deleteMutation = trpc.planos.delete.useMutation({
     onSuccess: () => {
       refetch();
-      toast.success("Plano excluído");
+      toast.success("Tipo contrato excluído");
       setDeleteId(null);
     },
     onError: (err) => toast.error(err.message),
@@ -46,25 +55,30 @@ export default function AdminPlanos() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [form, setForm] = useState({
+    codigoProduto: "",
     descricaoProduto: "",
     tipoContrato: "",
     agrupador: "",
     produto: "",
+    plano: "",
   });
 
   const resetForm = () => {
-    setForm({ descricaoProduto: "", tipoContrato: "", agrupador: "", produto: "" });
+    setForm({ codigoProduto: "", descricaoProduto: "", tipoContrato: "", agrupador: "", produto: "", plano: "" });
   };
 
   const startEdit = (plano: any) => {
     setEditingId(plano.codigoProduto);
     setForm({
+      codigoProduto: plano.codigoProduto,
       descricaoProduto: plano.descricaoProduto || "",
       tipoContrato: plano.tipoContrato || "",
       agrupador: plano.agrupador || "",
       produto: plano.produto || "",
+      plano: plano.plano || "",
     });
   };
 
@@ -76,6 +90,22 @@ export default function AdminPlanos() {
       tipoContrato: form.tipoContrato || undefined,
       agrupador: form.agrupador || undefined,
       produto: form.produto || undefined,
+      plano: form.plano || undefined,
+    });
+  };
+
+  const handleCreate = () => {
+    if (!form.codigoProduto.trim()) {
+      toast.error("Código do produto é obrigatório");
+      return;
+    }
+    createMutation.mutate({
+      codigoProduto: form.codigoProduto.trim(),
+      descricaoProduto: form.descricaoProduto || undefined,
+      tipoContrato: form.tipoContrato || undefined,
+      agrupador: form.agrupador || undefined,
+      produto: form.produto || undefined,
+      plano: form.plano || undefined,
     });
   };
 
@@ -86,7 +116,8 @@ export default function AdminPlanos() {
       (p.codigoProduto || "").toLowerCase().includes(q) ||
       (p.descricaoProduto || "").toLowerCase().includes(q) ||
       (p.produto || "").toLowerCase().includes(q) ||
-      (p.agrupador || "").toLowerCase().includes(q)
+      (p.agrupador || "").toLowerCase().includes(q) ||
+      (p.plano || "").toLowerCase().includes(q)
     );
   });
 
@@ -94,23 +125,29 @@ export default function AdminPlanos() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Gestão de Planos</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Gestão de Tipo Contrato</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Visualize e edite os planos cadastrados no sistema
+            Visualize, edite e cadastre os tipos de contrato no sistema
           </p>
         </div>
-        {planos && (
-          <Badge variant="secondary" className="text-xs font-normal">
-            {planos.length} {planos.length === 1 ? "plano" : "planos"}
-          </Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {planos && (
+            <Badge variant="secondary" className="text-xs font-normal">
+              {planos.length} {planos.length === 1 ? "registro" : "registros"}
+            </Badge>
+          )}
+          <Button size="sm" onClick={() => { resetForm(); setShowCreate(true); }}>
+            <Plus className="h-4 w-4 mr-1" />
+            Novo
+          </Button>
+        </div>
       </div>
 
       {/* Search */}
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
-          placeholder="Buscar por código, descrição, produto..."
+          placeholder="Buscar por código, descrição, produto, plano..."
           value={searchFilter}
           onChange={(e) => setSearchFilter(e.target.value)}
           className="pl-9 h-9"
@@ -134,15 +171,16 @@ export default function AdminPlanos() {
                   <TableHead className="text-xs font-medium">Tipo Contrato</TableHead>
                   <TableHead className="text-xs font-medium">Agrupador</TableHead>
                   <TableHead className="text-xs font-medium">Produto</TableHead>
+                  <TableHead className="text-xs font-medium">Plano</TableHead>
                   <TableHead className="text-xs font-medium text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredPlanos?.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
                       <Package className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                      Nenhum plano encontrado
+                      Nenhum tipo contrato encontrado
                     </TableCell>
                   </TableRow>
                 )}
@@ -170,6 +208,15 @@ export default function AdminPlanos() {
                       {plano.produto ? (
                         <Badge variant="outline" className="text-[10px] font-normal">
                           {plano.produto}
+                        </Badge>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {plano.plano ? (
+                        <Badge variant="outline" className="text-[10px] font-normal bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800">
+                          {plano.plano}
                         </Badge>
                       ) : (
                         "—"
@@ -206,13 +253,81 @@ export default function AdminPlanos() {
       {/* Unregistered Products Section */}
       <UnregisteredProductsSection />
 
+      {/* Create Dialog */}
+      <Dialog open={showCreate} onOpenChange={() => { setShowCreate(false); resetForm(); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Novo Tipo Contrato</DialogTitle>
+            <DialogDescription>
+              Cadastre um novo tipo de contrato no sistema
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Código do Produto *</Label>
+              <Input
+                value={form.codigoProduto}
+                onChange={(e) => setForm({ ...form, codigoProduto: e.target.value })}
+                placeholder="Ex: PROD-001"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Descrição do Produto</Label>
+              <Input
+                value={form.descricaoProduto}
+                onChange={(e) => setForm({ ...form, descricaoProduto: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Tipo de Contrato</Label>
+              <Input
+                value={form.tipoContrato}
+                onChange={(e) => setForm({ ...form, tipoContrato: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label>Agrupador</Label>
+                <Input
+                  value={form.agrupador}
+                  onChange={(e) => setForm({ ...form, agrupador: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Produto</Label>
+                <Input
+                  value={form.produto}
+                  onChange={(e) => setForm({ ...form, produto: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Plano</Label>
+                <Input
+                  value={form.plano}
+                  onChange={(e) => setForm({ ...form, plano: e.target.value })}
+                  placeholder="Ex: Business"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setShowCreate(false); resetForm(); }}>
+              Cancelar
+            </Button>
+            <Button onClick={handleCreate} disabled={createMutation.isPending}>
+              Cadastrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Dialog */}
       <Dialog open={!!editingId} onOpenChange={() => { setEditingId(null); resetForm(); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Editar Plano</DialogTitle>
+            <DialogTitle>Editar Tipo Contrato</DialogTitle>
             <DialogDescription>
-              Atualize os dados do plano. Código do produto: <span className="font-mono">{editingId}</span>
+              Atualize os dados. Código do produto: <span className="font-mono">{editingId}</span>
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -230,7 +345,7 @@ export default function AdminPlanos() {
                 onChange={(e) => setForm({ ...form, tipoContrato: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label>Agrupador</Label>
                 <Input
@@ -245,13 +360,21 @@ export default function AdminPlanos() {
                   onChange={(e) => setForm({ ...form, produto: e.target.value })}
                 />
               </div>
+              <div className="space-y-2">
+                <Label>Plano</Label>
+                <Input
+                  value={form.plano}
+                  onChange={(e) => setForm({ ...form, plano: e.target.value })}
+                  placeholder="Ex: Business"
+                />
+              </div>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setEditingId(null); resetForm(); }}>
               Cancelar
             </Button>
-            <Button onClick={handleUpdate}>
+            <Button onClick={handleUpdate} disabled={updateMutation.isPending}>
               Salvar
             </Button>
           </DialogFooter>
@@ -264,8 +387,8 @@ export default function AdminPlanos() {
           <DialogHeader>
             <DialogTitle>Confirmar Exclusão</DialogTitle>
             <DialogDescription>
-              Tem certeza que deseja excluir este plano? Esta ação não pode ser desfeita.
-              Planos vinculados a contratos não podem ser excluídos.
+              Tem certeza que deseja excluir este tipo contrato? Esta ação não pode ser desfeita.
+              Tipos contrato vinculados a contratos não podem ser excluídos.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -308,7 +431,7 @@ function UnregisteredProductsSection() {
         <div>
           <h2 className="text-lg font-semibold">Produtos Não Cadastrados</h2>
           <p className="text-sm text-muted-foreground">
-            Produtos referenciados em contratos que não possuem plano cadastrado
+            Produtos referenciados em contratos que não possuem tipo contrato cadastrado
           </p>
         </div>
         <Badge variant="secondary" className="ml-auto text-xs font-normal">

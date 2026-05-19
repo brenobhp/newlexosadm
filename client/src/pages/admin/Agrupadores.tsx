@@ -219,7 +219,7 @@ export default function AdminAgrupadores() {
             <DialogTitle>Confirmar Exclusão</DialogTitle>
             <DialogDescription>
               Tem certeza que deseja excluir este agrupador? Esta ação não pode ser desfeita.
-              Agrupadores vinculados a planos ativos não podem ser excluídos.
+              Agrupadores vinculados a tipos contrato ativos não podem ser excluídos.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -1,0 +1,1 @@
+ALTER TABLE `planos` ADD `plano` text;

@@ -55,10 +55,12 @@ export default function Home() {
   const [produtoFilter, setProdutoFilter] = useState<string>("todos");
   const [tipoPlanoFilter, setTipoPlanoFilter] = useState<string[]>([]);
   const [agrupadorFilter, setAgrupadorFilter] = useState<string[]>([]);
+  const [planoFilter, setPlanoFilter] = useState<string[]>([]);
 
   const { data: produtosDisponiveis } = trpc.clientes.produtos.useQuery();
   const { data: tiposContratoDisponiveis } = trpc.clientes.tiposContrato.useQuery();
   const { data: agrupadoresDisponiveis } = trpc.clientes.agrupadores.useQuery();
+  const { data: planosDisponiveis } = trpc.clientes.planos.useQuery();
 
   const { data, isLoading } = trpc.clientes.list.useQuery({
     page,
@@ -73,6 +75,7 @@ export default function Home() {
     produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
     tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
     agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
+    planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
@@ -81,6 +84,7 @@ export default function Home() {
     produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
     tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
     agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
+    planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
   });
 
   const totalPages = Math.ceil((data?.total || 0) / 50);
@@ -228,7 +232,7 @@ export default function Home() {
           </SelectContent>
         </Select>
 
-        {/* Tipo Plano Filter (multi-select) */}
+        {/* Tipo Contrato Filter (multi-select) */}
         <MultiSelect
           options={tiposContratoDisponiveis || []}
           selected={tipoPlanoFilter}
@@ -236,8 +240,8 @@ export default function Home() {
             setTipoPlanoFilter(val);
             setPage(1);
           }}
-          placeholder="Tipo Plano"
-          searchPlaceholder="Buscar tipo plano..."
+          placeholder="Tipo Contrato"
+          searchPlaceholder="Buscar tipo contrato..."
           className="w-[160px] md:w-[200px]"
         />
 
@@ -251,6 +255,19 @@ export default function Home() {
           }}
           placeholder="Agrupador"
           searchPlaceholder="Buscar agrupador..."
+          className="w-[160px] md:w-[200px]"
+        />
+
+        {/* Plano Filter (multi-select) */}
+        <MultiSelect
+          options={planosDisponiveis || []}
+          selected={planoFilter}
+          onChange={(val) => {
+            setPlanoFilter(val);
+            setPage(1);
+          }}
+          placeholder="Plano"
+          searchPlaceholder="Buscar plano..."
           className="w-[160px] md:w-[200px]"
         />
 
@@ -271,7 +288,7 @@ export default function Home() {
               Ativo sem receita contábil ({inconsistencyCounts?.semReceita ?? "..."})
             </SelectItem>
             <SelectItem value="semPlanoPrincipal">
-              Sem plano principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
+              Sem tipo contrato principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
             </SelectItem>
             <SelectItem value="hubSemTenant">
               Hub sem Tenant ID ({inconsistencyCounts?.hubSemTenant ?? "..."})
@@ -658,7 +675,7 @@ function ClienteDetailRow({
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
                           <TableHead className="text-[10px]">Produto</TableHead>
-                          <TableHead className="text-[10px]">Tipo Plano</TableHead>
+                          <TableHead className="text-[10px]">Tipo Contrato</TableHead>
                           <TableHead className="text-[10px] hidden sm:table-cell">Status</TableHead>
                           <TableHead className="text-[10px] text-right">Valor</TableHead>
                         </TableRow>
