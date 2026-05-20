@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Wifi,
   WifiOff,
@@ -47,6 +46,7 @@ import {
   RotateCcw,
   ExternalLink,
   KeyRound,
+  Plug,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -77,7 +77,7 @@ interface BillingRecord {
 
 interface LogEntry {
   code: string;
-  status: "success" | "error";
+  status: "success" | "error" | "pending";
   message?: string;
   recordCount?: number;
 }
@@ -85,15 +85,12 @@ interface LogEntry {
 // ========== Helper Functions ==========
 function formatDateBR(dateStr: string): string {
   if (!dateStr || dateStr.length < 8) return dateStr;
-  // Might be DD/MM/YYYY or YYYYMMDD
   if (dateStr.includes("/")) return dateStr;
-  // YYYYMMDD -> DD/MM/YYYY
   return `${dateStr.substring(6, 8)}/${dateStr.substring(4, 6)}/${dateStr.substring(0, 4)}`;
 }
 
 function parseDecimalBR(val: string): number {
   if (!val) return 0;
-  // Remove dots (thousands), replace comma with dot
   const cleaned = val.replace(/\./g, "").replace(",", ".");
   return parseFloat(cleaned) || 0;
 }
@@ -162,7 +159,6 @@ function parseInputDate(isoDate: string): string {
 export default function TotvsPage() {
   const { user } = useAuth();
 
-  // Access check
   if (user?.email !== "breno.pinheiro@totvs.com.br") {
     return (
       <div className="flex items-center justify-center h-full">
@@ -191,41 +187,20 @@ function TotvsContent() {
   const [vencimentoFrom, setVencimentoFrom] = useState("");
   const [vencimentoTo, setVencimentoTo] = useState("");
   const [startTime, setStartTime] = useState<number | null>(null);
-  const [showConnectDialog, setShowConnectDialog] = useState(false);
-  const [cookieInput, setCookieInput] = useState("");
-  const [connectStep, setConnectStep] = useState<1 | 2>(1);
+  const [showSetupDialog, setShowSetupDialog] = useState(false);
   const abortRef = useRef(false);
 
+  // Extension state
+  const [extensionInstalled, setExtensionInstalled] = useState(false);
+  const [extensionConfigured, setExtensionConfigured] = useState(false);
+  const [totvsSessionActive, setTotvsSessionActive] = useState(false);
+  const [extensionToken, setExtensionToken] = useState<string | null>(null);
+
   // ========== Queries ==========
-  const sessionStatus = trpc.totvs.sessionStatus.useQuery(undefined, {
-    refetchInterval: 60000,
-  });
   const clientesList = trpc.totvs.clientes.list.useQuery();
   const utils = trpc.useUtils();
 
   // ========== Mutations ==========
-  const testConnection = trpc.totvs.testConnection.useMutation();
-  const saveCookies = trpc.totvs.saveCookies.useMutation({
-    onSuccess: () => {
-      sessionStatus.refetch();
-      // Auto-test connection after saving
-      testConnection.mutate(undefined, {
-        onSuccess: (result) => {
-          if (result.valid) {
-            toast.success(`Conexão validada: ${result.message}`);
-          } else {
-            toast.error(`Cookies inválidos: ${result.message}. Tente copiar pela aba Network do DevTools.`);
-          }
-        },
-      });
-    },
-  });
-  const disconnect = trpc.totvs.disconnect.useMutation({
-    onSuccess: () => {
-      sessionStatus.refetch();
-      toast.success("Desconectado do TOTVS");
-    },
-  });
   const addClientes = trpc.totvs.clientes.add.useMutation({
     onSuccess: (data) => {
       clientesList.refetch();
@@ -240,45 +215,120 @@ function TotvsContent() {
       toast.success("Clientes removidos");
     },
   });
-  const generateSingle = trpc.totvs.generateSingle.useMutation();
 
-  // ========== Login Dialog ==========
-  const [extensionToken, setExtensionToken] = useState<string | null>(null);
-  const [showManualFallback, setShowManualFallback] = useState(false);
+  // ========== Extension Communication ==========
+  const checkExtensionStatus = useCallback(() => {
+    window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+  }, []);
 
-  // Poll session status more frequently when connect dialog is open
-  useEffect(() => {
-    if (!showConnectDialog) return;
-    const interval = setInterval(() => {
-      sessionStatus.refetch();
-    }, 3000); // Check every 3s while dialog is open
-    return () => clearInterval(interval);
-  }, [showConnectDialog]);
+  const checkTotvsSession = useCallback(() => {
+    window.postMessage({ type: "BA360_CHECK_TOTVS_SESSION" }, "*");
+  }, []);
 
-  // Auto-close dialog when connection is established
-  useEffect(() => {
-    if (showConnectDialog && sessionStatus.data?.connected) {
-      setShowConnectDialog(false);
-      toast.success("Conexão TOTVS estabelecida com sucesso!");
-    }
-  }, [sessionStatus.data?.connected, showConnectDialog]);
-
-  // Listen for extension success message (app-bridge posts BA360_TOKEN_SAVED)
+  // Listen for extension messages
   useEffect(() => {
     const handler = (event: MessageEvent) => {
-      if (event.data?.type === "BA360_TOKEN_SAVED" && event.data.success) {
-        toast.success("Token configurado na extensão!");
+      if (event.source !== window) return;
+
+      switch (event.data?.type) {
+        case "BA360_EXTENSION_STATUS":
+          setExtensionInstalled(event.data.installed === true);
+          setExtensionConfigured(event.data.configured === true);
+          break;
+
+        case "BA360_TOTVS_SESSION_STATUS":
+          setTotvsSessionActive(event.data.loggedIn === true);
+          break;
+
+        case "BA360_TOKEN_SAVED":
+          if (event.data.success) {
+            setExtensionConfigured(true);
+            toast.success("Token configurado na extensão!");
+          }
+          break;
+
+        case "BA360_GENERATE_RESULT":
+          handleBatchResult(event.data);
+          break;
       }
     };
+
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
   }, []);
 
-  const handleOpenConnect = () => {
-    setConnectStep(1);
-    setCookieInput("");
-    setShowManualFallback(false);
-    setShowConnectDialog(true);
+  // Check extension status on mount and periodically
+  useEffect(() => {
+    // Initial check with small delay to let extension content script load
+    const timer = setTimeout(() => {
+      checkExtensionStatus();
+      checkTotvsSession();
+    }, 500);
+
+    // Periodic check every 10s
+    const interval = setInterval(() => {
+      checkExtensionStatus();
+      checkTotvsSession();
+    }, 10000);
+
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
+  }, [checkExtensionStatus, checkTotvsSession]);
+
+  // Handle batch generation result from extension
+  const handleBatchResult = (data: any) => {
+    setIsGenerating(false);
+
+    if (!data.success && data.error) {
+      toast.error(data.error);
+      return;
+    }
+
+    if (data.results) {
+      const newLogs: LogEntry[] = [];
+      const allErrors: { code: string; error: string }[] = [];
+
+      for (const r of data.results) {
+        if (r.success) {
+          newLogs.push({ code: r.clientCode, status: "success", recordCount: r.rowCount });
+        } else {
+          newLogs.push({ code: r.clientCode, status: "error", message: r.error });
+          allErrors.push({ code: r.clientCode, error: r.error });
+        }
+      }
+
+      setLogs(newLogs);
+      setErrors(allErrors);
+      setProgress({ current: data.totalClients, total: data.totalClients });
+
+      // Fetch results from backend (extension sent them there)
+      fetchResultsFromBackend();
+
+      toast.success(
+        `Concluído! ${data.successCount} clientes ok, ${data.errorCount} com erro`
+      );
+      setActiveTab("resultados");
+    }
+  };
+
+  // Fetch stored results from backend
+  const storedResults = trpc.totvs.getResults.useQuery(undefined, {
+    enabled: false, // Manual fetch only
+  });
+
+  const fetchResultsFromBackend = async () => {
+    const result = await storedResults.refetch();
+    if (result.data?.hasResults) {
+      setResults(result.data.records as BillingRecord[]);
+      setErrors(result.data.errors);
+    }
+  };
+
+  // ========== Setup Dialog ==========
+  const handleOpenSetup = () => {
+    setShowSetupDialog(true);
     // Generate extension token
     fetch("/api/totvs-extension/token", { credentials: "include" })
       .then((r) => r.json())
@@ -290,33 +340,12 @@ function TotvsContent() {
 
   const handleConfigureExtension = () => {
     if (!extensionToken) {
-      toast.error("Erro ao gerar token. Recarregue a p\u00e1gina.");
+      toast.error("Erro ao gerar token. Recarregue a página.");
       return;
     }
-    // Open a new tab with the token in the URL - the extension's app-bridge.js
-    // will detect it and save it to chrome.storage.local
     const configUrl = `${window.location.origin}/totvs?ext-token=${extensionToken}`;
     window.open(configUrl, "_blank");
-    toast.success("Uma nova aba foi aberta para configurar a extens\u00e3o. Ap\u00f3s confirma\u00e7\u00e3o, abra o portal TOTVS.");
-  };
-
-  const handleOpenTotvsPortal = () => {
-    window.open(
-      "https://suporte.totvs.com/portal/p/10098/autoatendimento-interno",
-      "totvs_login",
-      "width=900,height=700,scrollbars=yes,resizable=yes"
-    );
-    setConnectStep(2);
-  };
-
-  const handleSubmitCookies = () => {
-    if (!cookieInput.trim()) {
-      toast.error("Cole os cookies antes de confirmar");
-      return;
-    }
-    saveCookies.mutate({ cookies: cookieInput.trim() });
-    setShowConnectDialog(false);
-    setCookieInput("");
+    toast.success("Uma nova aba foi aberta para configurar a extensão.");
   };
 
   // ========== Client Management ==========
@@ -363,78 +392,40 @@ function TotvsContent() {
       return;
     }
 
+    if (!extensionInstalled || !extensionConfigured) {
+      toast.error("Extensão não instalada ou não configurada. Clique em 'Configurar Extensão'.");
+      handleOpenSetup();
+      return;
+    }
+
+    if (!totvsSessionActive) {
+      toast.error("Sessão TOTVS não ativa. Faça login no portal TOTVS primeiro.");
+      window.open("https://suporte.totvs.com/portal/p/10098/autoatendimento-interno", "_blank");
+      return;
+    }
+
     setIsGenerating(true);
     setActiveTab("gerar");
     setProgress({ current: 0, total: selectedCodes.length });
-    setLogs([]);
+    setLogs(selectedCodes.map((code) => ({ code, status: "pending" as const })));
     setResults([]);
     setErrors([]);
     setStartTime(Date.now());
     abortRef.current = false;
 
-    const allRecords: BillingRecord[] = [];
-    const allErrors: { code: string; error: string }[] = [];
-
-    for (let i = 0; i < selectedCodes.length; i++) {
-      if (abortRef.current) break;
-
-      const code = selectedCodes[i];
-      try {
-        const result = await generateSingle.mutateAsync({
-          customerCode: code,
-          dateFrom,
-          dateTo,
-        });
-
-        if (result.expired) {
-          toast.error("Sessão TOTVS expirada. Reconecte-se.");
-          sessionStatus.refetch();
-          break;
-        }
-
-        if (result.success) {
-          allRecords.push(...(result.records as BillingRecord[]));
-          setLogs((prev) => [
-            { code, status: "success", recordCount: result.records.length },
-            ...prev.slice(0, 49),
-          ]);
-        } else {
-          allErrors.push({ code, error: result.error || "Erro" });
-          setLogs((prev) => [
-            { code, status: "error", message: result.error || "Erro" },
-            ...prev.slice(0, 49),
-          ]);
-        }
-      } catch (e: any) {
-        allErrors.push({ code, error: e.message || "Erro" });
-        setLogs((prev) => [
-          { code, status: "error", message: e.message || "Erro" },
-          ...prev.slice(0, 49),
-        ]);
-      }
-
-      setProgress({ current: i + 1, total: selectedCodes.length });
-      setResults([...allRecords]);
-      setErrors([...allErrors]);
-
-      // Rate limiting: wait 800ms between requests
-      if (i < selectedCodes.length - 1 && !abortRef.current) {
-        await new Promise((resolve) => setTimeout(resolve, 800));
-      }
-    }
-
-    setIsGenerating(false);
-    if (!abortRef.current) {
-      setActiveTab("resultados");
-      toast.success(
-        `Concluído! ${allRecords.length} registros de ${selectedCodes.length - allErrors.length} clientes`
-      );
-    }
+    // Send generation request to extension via postMessage
+    window.postMessage({
+      type: "BA360_GENERATE_BATCH",
+      clients: selectedCodes,
+      dateFrom,
+      dateTo,
+    }, "*");
   };
 
   const handleAbort = () => {
     abortRef.current = true;
-    toast.info("Geração interrompida");
+    setIsGenerating(false);
+    toast.info("Geração interrompida (a extensão pode continuar em background)");
   };
 
   // ========== Export ==========
@@ -454,11 +445,9 @@ function TotvsContent() {
           r.CONTRATO?.toLowerCase().includes(search)
       );
     }
-    // Filter by vencimento date range
     if (vencimentoFrom) {
       filtered = filtered.filter((r) => {
         if (!r.VENCTO) return false;
-        // Normalize date: could be DD/MM/YYYY or YYYYMMDD
         const normalized = r.VENCTO.includes("/")
           ? r.VENCTO.split("/").reverse().join("")
           : r.VENCTO.replace(/-/g, "");
@@ -495,39 +484,15 @@ function TotvsContent() {
 
   const handleCopyTSV = () => {
     const headers = [
-      "Cliente",
-      "Nome",
-      "Contrato",
-      "Proposta",
-      "Produto",
-      "Descrição",
-      "Qtd",
-      "Vl Unit",
-      "Vl Total",
-      "Competência",
-      "NF",
-      "Emissão",
-      "Vencimento",
-      "Parcela",
-      "Vl Líquido",
+      "Cliente", "Nome", "Contrato", "Proposta", "Produto", "Descrição",
+      "Qtd", "Vl Unit", "Vl Total", "Competência", "NF", "Emissão",
+      "Vencimento", "Parcela", "Vl Líquido",
     ];
     const rows = filteredResults.map((r) =>
       [
-        r.CLIEN_FATU,
-        r.NOME_CLIEN,
-        r.CONTRATO,
-        r.PROPOSTA,
-        r.PRODUTO,
-        r.DESCPRO,
-        r.QUANT,
-        r.VAL_UNIT,
-        r.VAL_TOTAL,
-        r.COMPET,
-        r.NF_ELETR,
-        r.EMISSAO,
-        r.VENCTO,
-        r.PARCELA,
-        r.VAL_LIQD,
+        r.CLIEN_FATU, r.NOME_CLIEN, r.CONTRATO, r.PROPOSTA, r.PRODUTO,
+        r.DESCPRO, r.QUANT, r.VAL_UNIT, r.VAL_TOTAL, r.COMPET,
+        r.NF_ELETR, r.EMISSAO, r.VENCTO, r.PARCELA, r.VAL_LIQD,
       ].join("\t")
     );
     const tsv = [headers.join("\t"), ...rows].join("\n");
@@ -539,32 +504,14 @@ function TotvsContent() {
 
   const handleExportCSV = () => {
     const headers = [
-      "CLIEN_FATU",
-      "NOME_CLIEN",
-      "CONTRATO",
-      "PROPOSTA",
-      "COND_PAGTO",
-      "PRODUTO",
-      "DESCPRO",
-      "QUANT",
-      "UN",
-      "VAL_UNIT",
-      "VAL_TOTAL",
-      "PER_RATEIO",
-      "QTD_RATEIO",
-      "COMPET",
-      "RPS",
-      "NF_ELETR",
-      "EMISSAO",
-      "VENCTO",
-      "PARCELA",
-      "VAL_LIQD",
-      "MENNOTA",
+      "CLIEN_FATU", "NOME_CLIEN", "CONTRATO", "PROPOSTA", "COND_PAGTO",
+      "PRODUTO", "DESCPRO", "QUANT", "UN", "VAL_UNIT", "VAL_TOTAL",
+      "PER_RATEIO", "QTD_RATEIO", "COMPET", "RPS", "NF_ELETR",
+      "EMISSAO", "VENCTO", "PARCELA", "VAL_LIQD", "MENNOTA",
     ];
     const rows = filteredResults.map((r) =>
       headers.map((h) => {
         const val = (r as any)[h] || "";
-        // Escape quotes and wrap in quotes if contains comma/quote/newline
         if (val.includes(",") || val.includes('"') || val.includes("\n")) {
           return `"${val.replace(/"/g, '""')}"`;
         }
@@ -585,27 +532,10 @@ function TotvsContent() {
   const handleExportExcel = async () => {
     const XLSX = await import("xlsx");
     const headers = [
-      "CLIEN_FATU",
-      "NOME_CLIEN",
-      "CONTRATO",
-      "PROPOSTA",
-      "COND_PAGTO",
-      "PRODUTO",
-      "DESCPRO",
-      "QUANT",
-      "UN",
-      "VAL_UNIT",
-      "VAL_TOTAL",
-      "PER_RATEIO",
-      "QTD_RATEIO",
-      "COMPET",
-      "RPS",
-      "NF_ELETR",
-      "EMISSAO",
-      "VENCTO",
-      "PARCELA",
-      "VAL_LIQD",
-      "MENNOTA",
+      "CLIEN_FATU", "NOME_CLIEN", "CONTRATO", "PROPOSTA", "COND_PAGTO",
+      "PRODUTO", "DESCPRO", "QUANT", "UN", "VAL_UNIT", "VAL_TOTAL",
+      "PER_RATEIO", "QTD_RATEIO", "COMPET", "RPS", "NF_ELETR",
+      "EMISSAO", "VENCTO", "PARCELA", "VAL_LIQD", "MENNOTA",
     ];
     const data = filteredResults.map((r) =>
       headers.reduce((obj, h) => ({ ...obj, [h]: (r as any)[h] || "" }), {})
@@ -629,6 +559,9 @@ function TotvsContent() {
     return `~${seconds}s restantes`;
   }, [startTime, progress]);
 
+  // Connection status derived from extension state
+  const isConnected = extensionInstalled && extensionConfigured && totvsSessionActive;
+
   // ========== Render ==========
   return (
     <div className="space-y-6">
@@ -637,31 +570,40 @@ function TotvsContent() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Ficha de Faturamento TOTVS</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Gere fichas de faturamento consolidadas para múltiplos clientes
+            Gere fichas de faturamento consolidadas para múltiplos clientes via extensão Chrome
           </p>
         </div>
 
         {/* Connection Status */}
         <div className="flex items-center gap-3">
-          {sessionStatus.data?.connected ? (
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-green-600 border-green-200 bg-green-50 gap-1.5">
-                <Wifi className="h-3 w-3" />
-                Conectado
-              </Badge>
-              <Button variant="ghost" size="sm" onClick={() => disconnect.mutate()}>
-                Desconectar
-              </Button>
-            </div>
+          {isConnected ? (
+            <Badge variant="outline" className="text-green-600 border-green-200 bg-green-50 gap-1.5">
+              <Wifi className="h-3 w-3" />
+              Extensão Conectada
+            </Badge>
           ) : (
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-red-600 border-red-200 bg-red-50 gap-1.5">
-                <WifiOff className="h-3 w-3" />
-                Desconectado
+              <Badge variant="outline" className="text-amber-600 border-amber-200 bg-amber-50 gap-1.5">
+                {!extensionInstalled ? (
+                  <>
+                    <WifiOff className="h-3 w-3" />
+                    Extensão não detectada
+                  </>
+                ) : !extensionConfigured ? (
+                  <>
+                    <Plug className="h-3 w-3" />
+                    Token não configurado
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="h-3 w-3" />
+                    Sessão TOTVS inativa
+                  </>
+                )}
               </Badge>
-              <Button size="sm" onClick={handleOpenConnect}>
+              <Button size="sm" onClick={handleOpenSetup}>
                 <KeyRound className="h-3.5 w-3.5 mr-1.5" />
-                Conectar ao TOTVS
+                Configurar
               </Button>
             </div>
           )}
@@ -849,7 +791,7 @@ function TotvsContent() {
           <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-medium">Gerar Fichas</h3>
+                <h3 className="text-sm font-medium">Gerar Fichas via Extensão</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {selectedIds.size} clientes selecionados
                   {dateFrom && dateTo && ` • ${formatDateBR(dateFrom)} a ${formatDateBR(dateTo)}`}
@@ -864,30 +806,66 @@ function TotvsContent() {
                   <Button
                     size="sm"
                     onClick={handleGenerate}
-                    disabled={
-                      !sessionStatus.data?.connected ||
-                      selectedIds.size === 0 ||
-                      !dateFrom ||
-                      !dateTo
-                    }
+                    disabled={selectedIds.size === 0 || !dateFrom || !dateTo}
                   >
                     <Play className="h-3.5 w-3.5 mr-1.5" />
-                    Gerar Fichas
+                    Gerar via Extensão
                   </Button>
                 )}
               </div>
             </div>
+
+            {/* Status indicators */}
+            {!isConnected && (
+              <div className="flex items-center gap-2 p-3 rounded-md bg-amber-50 border border-amber-200">
+                <ExternalLink className="h-4 w-4 text-amber-600" />
+                <div className="text-xs text-amber-700">
+                  {!extensionInstalled && "Extensão não detectada. "}
+                  {extensionInstalled && !extensionConfigured && "Token não configurado. "}
+                  {extensionInstalled && extensionConfigured && !totvsSessionActive && (
+                    <>
+                      Sessão TOTVS inativa.{" "}
+                      <a
+                        href="https://suporte.totvs.com/portal/p/10098/autoatendimento-interno"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-medium"
+                      >
+                        Abrir Portal TOTVS
+                      </a>
+                    </>
+                  )}
+                  {!extensionInstalled && (
+                    <button onClick={handleOpenSetup} className="underline font-medium ml-1">
+                      Configurar agora
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Progress */}
             {(isGenerating || progress.current > 0) && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium">
-                    {progress.current} / {progress.total} clientes
+                    {isGenerating ? (
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Gerando via extensão...
+                      </span>
+                    ) : (
+                      `${progress.current} / ${progress.total} clientes`
+                    )}
                   </span>
                   <span className="text-muted-foreground">{timeEstimate}</span>
                 </div>
-                <Progress value={(progress.current / progress.total) * 100} />
+                {!isGenerating && progress.total > 0 && (
+                  <Progress value={(progress.current / progress.total) * 100} />
+                )}
+                {isGenerating && (
+                  <Progress value={undefined} className="animate-pulse" />
+                )}
                 <div className="flex gap-4 text-xs text-muted-foreground">
                   <span className="text-green-600">
                     ✓ {logs.filter((l) => l.status === "success").length} sucesso
@@ -901,23 +879,25 @@ function TotvsContent() {
             )}
 
             {/* Log */}
-            {logs.length > 0 && (
+            {logs.length > 0 && !isGenerating && (
               <div className="max-h-[200px] overflow-y-auto border rounded-md p-2 bg-muted/30 space-y-0.5">
                 {logs.map((log, i) => (
                   <div key={i} className="flex items-center gap-2 text-xs font-mono">
                     {log.status === "success" ? (
                       <CheckCircle2 className="h-3 w-3 text-green-600 shrink-0" />
-                    ) : (
+                    ) : log.status === "error" ? (
                       <XCircle className="h-3 w-3 text-red-600 shrink-0" />
+                    ) : (
+                      <Loader2 className="h-3 w-3 text-muted-foreground shrink-0 animate-spin" />
                     )}
                     <span className="font-medium">{log.code}</span>
                     {log.status === "success" ? (
                       <span className="text-muted-foreground">
                         {log.recordCount} registros
                       </span>
-                    ) : (
+                    ) : log.status === "error" ? (
                       <span className="text-red-600">{log.message}</span>
-                    )}
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -943,7 +923,6 @@ function TotvsContent() {
                 size="sm"
                 className="mt-3"
                 onClick={() => {
-                  // Retry only failed ones
                   const failedCodes = errors.map((e) => e.code);
                   const failedIds = clientesList.data
                     ?.filter((c) => failedCodes.includes(c.customerCode))
@@ -1088,135 +1067,122 @@ function TotvsContent() {
         </div>
       )}
 
-      {/* Connection Dialog */}
-      <Dialog open={showConnectDialog} onOpenChange={setShowConnectDialog}>
+      {/* Setup Dialog */}
+      <Dialog open={showSetupDialog} onOpenChange={setShowSetupDialog}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <KeyRound className="h-5 w-5" />
-              Conectar ao Portal TOTVS
+              Configurar Extensão TOTVS
             </DialogTitle>
             <DialogDescription>
-              Escolha o método de conexão. A extensão Chrome é a forma mais simples.
+              A extensão Chrome faz as requisições diretamente ao portal TOTVS e envia os resultados para o Base Ativa 360.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* Method 1: Extension */}
-            <div className="space-y-3 p-4 rounded-md border border-primary bg-primary/5">
-              <div className="flex items-center gap-2">
-                <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">
-                  1
-                </div>
-                <span className="text-sm font-bold">Via Extensão Chrome (recomendado)</span>
+            {/* Status indicators */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionInstalled ? (
+                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                ) : (
+                  <XCircle className="h-4 w-4 text-red-500" />
+                )}
+                <span className="text-sm">Extensão instalada</span>
               </div>
-              <div className="ml-8 space-y-3">
-                <p className="text-xs text-muted-foreground">
-                  Instale a extensão uma vez. Depois, basta abrir o portal TOTVS e clicar no botão azul "Enviar para Base Ativa".
-                </p>
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 1:</span>
-                    <a
-                      href="/api/totvs-extension/download"
-                      className="text-xs text-primary underline hover:no-underline"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        toast.info("Baixe o arquivo .zip e instale em chrome://extensions com Modo Desenvolvedor ativado.");
-                        window.open("/api/totvs-extension/download", "_blank");
-                      }}
-                    >
-                      Baixar extensão (.zip)
-                    </a>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionConfigured ? (
+                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                ) : (
+                  <XCircle className="h-4 w-4 text-red-500" />
+                )}
+                <span className="text-sm">Token configurado</span>
+              </div>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {totvsSessionActive ? (
+                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                ) : (
+                  <XCircle className="h-4 w-4 text-red-500" />
+                )}
+                <span className="text-sm">Sessão TOTVS ativa</span>
+              </div>
+            </div>
+
+            {/* Steps */}
+            <div className="space-y-3 p-4 rounded-md border bg-muted/30">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">
+                    1
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 2:</span>
-                    <span className="text-xs text-muted-foreground">Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)</span>
+                  <span className="text-sm font-medium">Instalar extensão</span>
+                </div>
+                <div className="ml-8">
+                  <a
+                    href="/api/totvs-extension/download"
+                    className="text-xs text-primary underline hover:no-underline"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toast.info("Baixe o .zip, descompacte e instale em chrome://extensions com Modo Desenvolvedor.");
+                      window.open("/api/totvs-extension/download", "_blank");
+                    }}
+                  >
+                    Baixar extensão (.zip)
+                  </a>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">
+                    2
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 3:</span>
-                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleConfigureExtension}>
-                      Configurar Token na Extensão
-                    </Button>
+                  <span className="text-sm font-medium">Configurar token</span>
+                </div>
+                <div className="ml-8">
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleConfigureExtension}>
+                    Configurar Token na Extensão
+                  </Button>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Abre uma nova aba que configura automaticamente o token na extensão.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">
+                    3
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 4:</span>
-                    <span className="text-xs text-muted-foreground">Abra o portal TOTVS e clique no botão azul "Enviar para Base Ativa"</span>
-                  </div>
-                  <div className="flex items-center gap-2 ml-[4.5rem]">
-                    <a
-                      href="https://suporte.totvs.com/portal/p/10098/autoatendimento-interno"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-primary underline hover:text-primary/80"
-                    >
-                      Abrir Portal TOTVS →
-                    </a>
-                  </div>
+                  <span className="text-sm font-medium">Login no Portal TOTVS</span>
+                </div>
+                <div className="ml-8">
+                  <a
+                    href="https://suporte.totvs.com/portal/p/10098/autoatendimento-interno"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-primary underline hover:no-underline"
+                  >
+                    Abrir Portal TOTVS →
+                  </a>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Faça login normalmente. A extensão usará sua sessão automaticamente.
+                  </p>
                 </div>
               </div>
             </div>
 
-            {/* Method 2: Manual fallback */}
-            <div className="space-y-2">
-              <button
-                onClick={() => setShowManualFallback(!showManualFallback)}
-                className="text-xs text-muted-foreground hover:text-foreground underline"
-              >
-                {showManualFallback ? "Ocultar método manual" : "Método alternativo (manual)"}
-              </button>
-              {showManualFallback && (
-                <div className="space-y-3 p-4 rounded-md border border-border">
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center justify-center w-6 h-6 rounded-md text-xs font-bold bg-muted text-muted-foreground">
-                      2
-                    </div>
-                    <span className="text-sm font-medium">Colagem manual de cookies</span>
-                  </div>
-                  <div className="ml-8 space-y-2">
-                    <ol className="text-xs text-muted-foreground list-decimal list-inside space-y-1">
-                      <li>Abra o portal TOTVS (certifique-se de estar logado)</li>
-                      <li>Pressione <kbd className="px-1 py-0.5 text-xs bg-muted rounded border">F12</kbd> → aba <strong>Network</strong></li>
-                      <li>Clique em qualquer link no portal</li>
-                      <li>Clique em uma requisição para <code className="text-xs">suporte.totvs.com</code></li>
-                      <li><strong>Headers</strong> → <strong>Request Headers</strong> → <strong>Cookie</strong> → botão direito → Copy value</li>
-                    </ol>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-2"
-                      onClick={handleOpenTotvsPortal}
-                    >
-                      <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
-                      Abrir Portal TOTVS
-                    </Button>
-                    <Textarea
-                      placeholder="Cole os cookies aqui (formato: nome=valor; nome2=valor2)"
-                      className="text-xs font-mono min-h-[80px] mt-2"
-                      value={cookieInput}
-                      onChange={(e) => setCookieInput(e.target.value)}
-                    />
-                    <Button
-                      size="sm"
-                      onClick={handleSubmitCookies}
-                      disabled={!cookieInput.trim() || saveCookies.isPending}
-                      className="mt-2"
-                    >
-                      {saveCookies.isPending ? (
-                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      ) : (
-                        <Wifi className="h-3.5 w-3.5 mr-1.5" />
-                      )}
-                      Conectar Manualmente
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Após os 3 passos, volte aqui e clique em "Gerar via Extensão". A extensão fará as requisições diretamente usando sua sessão do portal.
+            </p>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowConnectDialog(false)}>
+            <Button variant="outline" onClick={() => setShowSetupDialog(false)}>
               Fechar
             </Button>
           </DialogFooter>

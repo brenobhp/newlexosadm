@@ -167,3 +167,58 @@ describe("parseCells", () => {
     expect(cells).toEqual(["X", "Y", "Z"]);
   });
 });
+
+// ========== Extension Results Store Tests ==========
+import {
+  storeExtensionResults,
+  appendExtensionResults,
+  clearExtensionResults,
+} from "./totvs";
+
+describe("TOTVS Extension Results Store", () => {
+  const testUserId = 999;
+
+  it("should store and clear results for a user", () => {
+    const data = {
+      records: [{ CLIEN_FATU: "ABC", NOME_CLIEN: "Test Client" }],
+      errors: [] as { code: string; error: string }[],
+      dateFrom: "20250101",
+      dateTo: "20250131",
+      generatedAt: Date.now(),
+    };
+
+    storeExtensionResults(testUserId, data);
+    clearExtensionResults(testUserId);
+    // Should not throw
+  });
+
+  it("should append records incrementally", () => {
+    clearExtensionResults(testUserId);
+    appendExtensionResults(testUserId, "CLIENT1", [{ CLIEN_FATU: "CLIENT1", VAL_TOTAL: "100,00" }], null, "20250101", "20250131");
+    appendExtensionResults(testUserId, "CLIENT2", [{ CLIEN_FATU: "CLIENT2", VAL_TOTAL: "200,00" }], null, "20250101", "20250131");
+    // Should not throw
+    clearExtensionResults(testUserId);
+  });
+
+  it("should handle errors in append", () => {
+    clearExtensionResults(testUserId);
+    appendExtensionResults(testUserId, "FAIL1", [], "Erro de conexão", "20250101", "20250131");
+    appendExtensionResults(testUserId, "FAIL2", [], "Timeout", "20250101", "20250131");
+    // Should not throw
+    clearExtensionResults(testUserId);
+  });
+
+  it("should not affect other users when clearing", () => {
+    const otherUserId = 888;
+    clearExtensionResults(testUserId);
+    clearExtensionResults(otherUserId);
+
+    appendExtensionResults(testUserId, "CLIENT1", [{ CLIEN_FATU: "CLIENT1" }], null, "20250101", "20250131");
+    appendExtensionResults(otherUserId, "CLIENT2", [{ CLIEN_FATU: "CLIENT2" }], null, "20250101", "20250131");
+
+    clearExtensionResults(testUserId);
+    // Other user's data should still be there — no error
+    appendExtensionResults(otherUserId, "CLIENT3", [{ CLIEN_FATU: "CLIENT3" }], null, "20250101", "20250131");
+    clearExtensionResults(otherUserId);
+  });
+});

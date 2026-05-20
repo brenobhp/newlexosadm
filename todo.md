@@ -179,3 +179,8 @@
 - [x] Backend: endpoint REST para receber cookies da extensão com token de autenticação
 - [x] Frontend: atualizar dialog de conexão para mostrar instrução de instalar extensão + fallback manual
 - [x] Empacotar extensão como .zip para instalação local (chrome://extensions modo desenvolvedor)
+- [x] Redesign: Extensão faz fetch com credentials:include (como a versão funcional do usuário)
+- [x] Redesign: Extensão envia resultados parseados para o Base Ativa via API (não mais cookies)
+- [x] Redesign: Backend recebe resultados da extensão via endpoint REST
+- [x] Redesign: Frontend comunica com extensão via window.postMessage para disparar geração
+- [x] Redesign: Remover lógica de proxy TOTVS do backend (não funciona sem cookies do browser)
