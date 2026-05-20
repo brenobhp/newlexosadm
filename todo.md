@@ -145,3 +145,4 @@
 - [x] Frontend: tela de importação GMV Hub no admin
 - [x] Frontend: tela de importação Pedidos Hub no admin
 - [x] Navegação: adicionar links para as novas telas no sidebar
+- [x] Fix: Importação GMV/Pedidos Hub com muitos registros causava timeout/erro JSON - otimizado com batch INSERT (500 por lote)

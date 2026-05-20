@@ -2455,34 +2455,46 @@ export async function upsertGmvHub(params: UpsertGmvParams) {
   let updated = 0;
   let skipped = 0;
 
+  // Flatten all rows into tuples
+  const tuples: { tenantId: number; mes: string; ano: number; valor: number }[] = [];
   for (const row of params.rows) {
     for (const [monthKey, valor] of Object.entries(row.values)) {
       const parsed = parseMonthHeader(monthKey);
       if (!parsed) continue;
+      tuples.push({ tenantId: row.tenantId, mes: parsed.mes, ano: parsed.ano, valor });
+    }
+  }
 
-      if (params.mode === 'overwrite') {
-        // Upsert: insert or update
-        await db.execute(sql`
-          INSERT INTO gmv_hub (tenant_id, mes, ano, valor)
-          VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${valor})
-          ON DUPLICATE KEY UPDATE valor = ${valor}, updated_at = NOW()
-        `);
-        updated++;
-      } else {
-        // addNew: only insert if not exists
-        const existing = await db.execute(sql`
-          SELECT id FROM gmv_hub WHERE tenant_id = ${row.tenantId} AND mes = ${parsed.mes} AND ano = ${parsed.ano} LIMIT 1
-        `);
-        const rows = (existing as any)[0] || [];
-        if (rows.length === 0) {
-          await db.execute(sql`
-            INSERT INTO gmv_hub (tenant_id, mes, ano, valor) VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${valor})
-          `);
-          inserted++;
-        } else {
-          skipped++;
-        }
-      }
+  if (tuples.length === 0) return { inserted: 0, updated: 0, skipped: 0 };
+
+  // Process in batches of 500
+  const BATCH_SIZE = 500;
+  for (let i = 0; i < tuples.length; i += BATCH_SIZE) {
+    const batch = tuples.slice(i, i + BATCH_SIZE);
+
+    if (params.mode === 'overwrite') {
+      // Batch upsert
+      const valuesSql = batch.map(t =>
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.valor})`
+      );
+      await db.execute(sql`
+        INSERT INTO gmv_hub (tenant_id, mes, ano, valor)
+        VALUES ${sql.join(valuesSql, sql`, `)}
+        ON DUPLICATE KEY UPDATE valor = VALUES(valor), updated_at = NOW()
+      `);
+      updated += batch.length;
+    } else {
+      // addNew: batch insert ignore (skips duplicates)
+      const valuesSql = batch.map(t =>
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.valor})`
+      );
+      const result = await db.execute(sql`
+        INSERT IGNORE INTO gmv_hub (tenant_id, mes, ano, valor)
+        VALUES ${sql.join(valuesSql, sql`, `)}
+      `);
+      const affectedRows = (result as any)[0]?.affectedRows || 0;
+      inserted += affectedRows;
+      skipped += batch.length - affectedRows;
     }
   }
 
@@ -2534,32 +2546,44 @@ export async function upsertPedidosHub(params: UpsertPedidosParams) {
   let updated = 0;
   let skipped = 0;
 
+  // Flatten all rows into tuples
+  const tuples: { tenantId: number; mes: string; ano: number; quantidade: number }[] = [];
   for (const row of params.rows) {
     for (const [monthKey, quantidade] of Object.entries(row.values)) {
       const parsed = parseMonthHeader(monthKey);
       if (!parsed) continue;
+      tuples.push({ tenantId: row.tenantId, mes: parsed.mes, ano: parsed.ano, quantidade });
+    }
+  }
 
-      if (params.mode === 'overwrite') {
-        await db.execute(sql`
-          INSERT INTO pedidos_hub (tenant_id, mes, ano, quantidade)
-          VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${quantidade})
-          ON DUPLICATE KEY UPDATE quantidade = ${quantidade}, updated_at = NOW()
-        `);
-        updated++;
-      } else {
-        const existing = await db.execute(sql`
-          SELECT id FROM pedidos_hub WHERE tenant_id = ${row.tenantId} AND mes = ${parsed.mes} AND ano = ${parsed.ano} LIMIT 1
-        `);
-        const rows = (existing as any)[0] || [];
-        if (rows.length === 0) {
-          await db.execute(sql`
-            INSERT INTO pedidos_hub (tenant_id, mes, ano, quantidade) VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${quantidade})
-          `);
-          inserted++;
-        } else {
-          skipped++;
-        }
-      }
+  if (tuples.length === 0) return { inserted: 0, updated: 0, skipped: 0 };
+
+  // Process in batches of 500
+  const BATCH_SIZE = 500;
+  for (let i = 0; i < tuples.length; i += BATCH_SIZE) {
+    const batch = tuples.slice(i, i + BATCH_SIZE);
+
+    if (params.mode === 'overwrite') {
+      const valuesSql = batch.map(t =>
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.quantidade})`
+      );
+      await db.execute(sql`
+        INSERT INTO pedidos_hub (tenant_id, mes, ano, quantidade)
+        VALUES ${sql.join(valuesSql, sql`, `)}
+        ON DUPLICATE KEY UPDATE quantidade = VALUES(quantidade), updated_at = NOW()
+      `);
+      updated += batch.length;
+    } else {
+      const valuesSql = batch.map(t =>
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.quantidade})`
+      );
+      const result = await db.execute(sql`
+        INSERT IGNORE INTO pedidos_hub (tenant_id, mes, ano, quantidade)
+        VALUES ${sql.join(valuesSql, sql`, `)}
+      `);
+      const affectedRows = (result as any)[0]?.affectedRows || 0;
+      inserted += affectedRows;
+      skipped += batch.length - affectedRows;
     }
   }
 
