@@ -436,7 +436,7 @@ export default function Home() {
           <SelectContent>
             <SelectItem value="none">Sem filtro de inconsistência</SelectItem>
             <SelectItem value="semReceita">
-              Ativo sem receita contábil ({inconsistencyCounts?.semReceita ?? "..."})
+              Contrato ativo sem receita contábil ({inconsistencyCounts?.semReceita ?? "..."})
             </SelectItem>
             <SelectItem value="semPlanoPrincipal">
               Sem tipo contrato principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
@@ -449,6 +449,9 @@ export default function Home() {
             </SelectItem>
             <SelectItem value="receitaSemContrato">
               Receita sem contrato ativo ({inconsistencyCounts?.receitaSemContrato ?? "..."})
+            </SelectItem>
+            <SelectItem value="pedidosSemReceita">
+              Pedidos sem receita contábil ({inconsistencyCounts?.pedidosSemReceita ?? "..."})
             </SelectItem>
           </SelectContent>
         </Select>
@@ -776,6 +779,54 @@ function ClienteDetailRow({
                     </p>
                     <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
                       {formatCurrency(total)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Pedidos Hub */}
+          {data.pedidosHub && data.pedidosHub.length > 0 && (
+            <div>
+              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+                Pedidos Hub
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                {data.pedidosHub.map((p: any) => (
+                  <div
+                    key={`ped-${p.mes}-${p.ano}`}
+                    className="bg-card border rounded-md px-2.5 py-1.5 md:px-3 md:py-2 text-center min-w-[70px] md:min-w-[80px]"
+                  >
+                    <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase">
+                      {p.mes}/{p.ano}
+                    </p>
+                    <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
+                      {p.quantidade.toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* GMV Hub */}
+          {data.gmvHub && data.gmvHub.length > 0 && (
+            <div>
+              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+                GMV Hub
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                {data.gmvHub.map((g: any) => (
+                  <div
+                    key={`gmv-${g.mes}-${g.ano}`}
+                    className="bg-card border rounded-md px-2.5 py-1.5 md:px-3 md:py-2 text-center min-w-[70px] md:min-w-[80px]"
+                  >
+                    <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase">
+                      {g.mes}/{g.ano}
+                    </p>
+                    <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
+                      {formatCurrency(g.valor)}
                     </p>
                   </div>
                 ))}

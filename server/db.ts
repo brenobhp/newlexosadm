@@ -191,7 +191,7 @@ export async function getClientesList(params: ClienteListParams) {
   // Status filter: only active clients (have at least one active contract linked to a registered plan)
   // Skip the "ativos" filter when looking for receitaSemContrato inconsistency
   // (those clients by definition don't have active contracts with registered plans)
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita') {
     const ativosCondition = sql`EXISTS (
       SELECT 1 FROM contratos ct_a
       JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
@@ -287,6 +287,43 @@ export async function getClientesList(params: ClienteListParams) {
           ct_rsc.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
           OR ct_rsc.data_situacao > LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
         )
+      )`;
+    } else if (params.inconsistencia === 'pedidosSemReceita') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM organizacoes o_psr
+        WHERE o_psr.codigo_t = c.codigo_t AND o_psr.tenant_id IS NOT NULL
+      ) AND EXISTS (
+        SELECT 1 FROM organizacoes o_psr2
+        JOIN pedidos_hub ph_psr ON ph_psr.tenant_id = o_psr2.tenant_id
+        CROSS JOIN (
+          SELECT mes, ano,
+            LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+          FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_psr
+        WHERE o_psr2.codigo_t = c.codigo_t
+        AND CONCAT(ph_psr.ano, '-', LPAD(FIELD(ph_psr.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ult_psr.ultimo_dia), '-', LPAD(MONTH(ult_psr.ultimo_dia), 2, '0'))
+        AND ph_psr.quantidade > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc_psr
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_psr2 ON rc_psr.mes = ult_psr2.mes AND rc_psr.ano = ult_psr2.ano
+        WHERE rc_psr.codigo_t = c.codigo_t AND rc_psr.valor > 0
+      ) AND EXISTS (
+        SELECT 1 FROM contratos ct_psr
+        JOIN planos p_psr ON p_psr.codigo_produto = ct_psr.codigo_produto
+        CROSS JOIN (
+          SELECT LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+          FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_psr3
+        WHERE ct_psr.codigo_t = c.codigo_t
+        AND ct_psr.data_assinatura_item <= ult_psr3.ultimo_dia
       )`;
     }
   }
@@ -571,10 +608,36 @@ export async function getClienteDetail(codigoT: string) {
 
   const contratosAtivos = (contratosAtivosRaw as any)[0] || [];
 
+  // Get pedidos and GMV for HUB clients with tenant_id
+  let pedidosHub: { mes: string; ano: number; quantidade: number }[] = [];
+  let gmvHub: { mes: string; ano: number; valor: number }[] = [];
+  const orgData = org[0] || null;
+  if (orgData && orgData.tenantId) {
+    const pedidosResult = await db.execute(sql`
+      SELECT mes, ano, quantidade FROM pedidos_hub
+      WHERE tenant_id = ${orgData.tenantId}
+      ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+    `);
+    pedidosHub = ((pedidosResult as any)[0] || []).map((r: any) => ({
+      mes: r.mes, ano: r.ano, quantidade: Number(r.quantidade || 0),
+    }));
+
+    const gmvResult = await db.execute(sql`
+      SELECT mes, ano, valor FROM gmv_hub
+      WHERE tenant_id = ${orgData.tenantId}
+      ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+    `);
+    gmvHub = ((gmvResult as any)[0] || []).map((r: any) => ({
+      mes: r.mes, ano: r.ano, valor: Number(r.valor || 0),
+    }));
+  }
+
   return {
     receita,
-    organizacao: org[0] || null,
+    organizacao: orgData,
     contratos: contratosAtivos,
+    pedidosHub,
+    gmvHub,
   };
 }
 
@@ -872,12 +935,50 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
+  // 6. Pedidos sem receita contábil
+  // Clientes com pedidos a partir do último mês de receita disponível no sistema, mas sem receita contábil nesse período
+  // Exclui clientes cuja data de assinatura de TODOS os contratos é posterior ao último mês de receita disponível
+  const pedidosSemReceitaResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    CROSS JOIN (
+      SELECT mes, ano,
+        LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+      FROM receita_contabil
+      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+      LIMIT 1
+    ) ultimo
+    WHERE ${baseWhere}
+    AND EXISTS (
+      SELECT 1 FROM organizacoes o
+      WHERE o.codigo_t = c.codigo_t AND o.tenant_id IS NOT NULL
+    )
+    AND EXISTS (
+      SELECT 1 FROM organizacoes o2
+      JOIN pedidos_hub ph ON ph.tenant_id = o2.tenant_id
+      WHERE o2.codigo_t = c.codigo_t
+      AND CONCAT(ph.ano, '-', LPAD(FIELD(ph.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ultimo.ultimo_dia), '-', LPAD(MONTH(ultimo.ultimo_dia), 2, '0'))
+      AND ph.quantidade > 0
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM receita_contabil rc
+      WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
+    )
+    AND EXISTS (
+      SELECT 1 FROM contratos ct
+      JOIN planos p_ps ON p_ps.codigo_produto = ct.codigo_produto
+      WHERE ct.codigo_t = c.codigo_t
+      AND ct.data_assinatura_item <= ultimo.ultimo_dia
+    )
+  `);
+
   return {
     semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
     semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
     hubSemTenant: Number((hubSemTenantResult as any)[0]?.[0]?.total || 0),
     hubSemPedidoColeta: Number((hubSemPedidoColetaResult as any)[0]?.[0]?.total || 0),
     receitaSemContrato: Number((receitaSemContratoResult as any)[0]?.[0]?.total || 0),
+    pedidosSemReceita: Number((pedidosSemReceitaResult as any)[0]?.[0]?.total || 0),
   };
 }
 
@@ -1056,6 +1157,41 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
           ct.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
           OR ct.data_situacao > LAST_DAY(CONCAT(ultimo.ano, '-', LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
         )
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'pedidosSemReceita') {
+    // Clientes com pedidos a partir do último mês de receita, mas sem receita contábil
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      CROSS JOIN (
+        SELECT mes, ano,
+          LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+        FROM receita_contabil
+        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+        LIMIT 1
+      ) ultimo
+      WHERE EXISTS (
+        SELECT 1 FROM organizacoes o
+        WHERE o.codigo_t = c.codigo_t AND o.tenant_id IS NOT NULL
+      )
+      AND EXISTS (
+        SELECT 1 FROM organizacoes o2
+        JOIN pedidos_hub ph ON ph.tenant_id = o2.tenant_id
+        WHERE o2.codigo_t = c.codigo_t
+        AND CONCAT(ph.ano, '-', LPAD(FIELD(ph.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ultimo.ultimo_dia), '-', LPAD(MONTH(ultimo.ultimo_dia), 2, '0'))
+        AND ph.quantidade > 0
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc
+        WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
+      )
+      AND EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p_ps ON p_ps.codigo_produto = ct.codigo_produto
+        WHERE ct.codigo_t = c.codigo_t
+        AND ct.data_assinatura_item <= ultimo.ultimo_dia
       )
       ${extraClauses}
     `;
@@ -2072,7 +2208,7 @@ export async function getClientesExport(params: ClienteListParams) {
     )`;
     whereClause = sql`${whereClause} AND ${lexosCondition}`;
   }
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita') {
     const ativosCondition = sql`EXISTS (
       SELECT 1 FROM contratos ct_a
       JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
@@ -2164,6 +2300,43 @@ export async function getClientesExport(params: ClienteListParams) {
           ct_rsc.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
           OR ct_rsc.data_situacao > LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
         )
+      )`;
+    } else if (params.inconsistencia === 'pedidosSemReceita') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM organizacoes o_psr
+        WHERE o_psr.codigo_t = c.codigo_t AND o_psr.tenant_id IS NOT NULL
+      ) AND EXISTS (
+        SELECT 1 FROM organizacoes o_psr2
+        JOIN pedidos_hub ph_psr ON ph_psr.tenant_id = o_psr2.tenant_id
+        CROSS JOIN (
+          SELECT mes, ano,
+            LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+          FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_psr
+        WHERE o_psr2.codigo_t = c.codigo_t
+        AND CONCAT(ph_psr.ano, '-', LPAD(FIELD(ph_psr.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ult_psr.ultimo_dia), '-', LPAD(MONTH(ult_psr.ultimo_dia), 2, '0'))
+        AND ph_psr.quantidade > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc_psr
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_psr2 ON rc_psr.mes = ult_psr2.mes AND rc_psr.ano = ult_psr2.ano
+        WHERE rc_psr.codigo_t = c.codigo_t AND rc_psr.valor > 0
+      ) AND EXISTS (
+        SELECT 1 FROM contratos ct_psr
+        JOIN planos p_psr ON p_psr.codigo_produto = ct_psr.codigo_produto
+        CROSS JOIN (
+          SELECT LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+          FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_psr3
+        WHERE ct_psr.codigo_t = c.codigo_t
+        AND ct_psr.data_assinatura_item <= ult_psr3.ultimo_dia
       )`;
     }
   }

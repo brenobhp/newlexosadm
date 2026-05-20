@@ -146,3 +146,6 @@
 - [x] Frontend: tela de importação Pedidos Hub no admin
 - [x] Navegação: adicionar links para as novas telas no sidebar
 - [x] Fix: Importação GMV/Pedidos Hub com muitos registros causava timeout/erro JSON - otimizado com batch INSERT (500 por lote)
+- [x] Expansão cliente HUB: mostrar pedidos e GMV ao longo dos meses (quando tem tenantId vinculado)
+- [x] Renomear inconsistência "Ativo sem receita contábil" para "Contrato ativo sem receita contábil"
+- [x] Nova inconsistência: "Pedidos sem receita contábil" - clientes com pedidos a partir do último mês de receita disponível, mas sem receita, excluindo novos contratos posteriores ao último mês
