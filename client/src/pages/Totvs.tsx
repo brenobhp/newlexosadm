@@ -243,10 +243,38 @@ function TotvsContent() {
   const generateSingle = trpc.totvs.generateSingle.useMutation();
 
   // ========== Login Dialog ==========
+  const [extensionToken, setExtensionToken] = useState<string | null>(null);
+  const [showManualFallback, setShowManualFallback] = useState(false);
+
   const handleOpenConnect = () => {
     setConnectStep(1);
     setCookieInput("");
+    setShowManualFallback(false);
     setShowConnectDialog(true);
+    // Generate extension token
+    fetch("/api/totvs-extension/token", { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.token) setExtensionToken(data.token);
+      })
+      .catch(() => {});
+  };
+
+  const handleConfigureExtension = () => {
+    if (!extensionToken) {
+      toast.error("Erro ao gerar token. Recarregue a p\u00e1gina.");
+      return;
+    }
+    // Store the token in the extension via a custom event on the page
+    // The extension content script listens for this
+    const appUrl = window.location.origin;
+    window.postMessage(
+      { type: "BA360_SET_TOKEN", token: extensionToken, appUrl },
+      "*"
+    );
+    toast.success("Token enviado para a extens\u00e3o! Agora abra o portal TOTVS e clique no bot\u00e3o azul.");
+    // Also copy to clipboard for manual config
+    navigator.clipboard.writeText(extensionToken).catch(() => {});
   };
 
   const handleOpenTotvsPortal = () => {
@@ -1046,87 +1074,117 @@ function TotvsContent() {
               Conectar ao Portal TOTVS
             </DialogTitle>
             <DialogDescription>
-              Para acessar as fichas de faturamento, precisamos dos cookies de sessão do portal TOTVS.
+              Escolha o método de conexão. A extensão Chrome é a forma mais simples.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* Step 1 */}
-            <div className={`space-y-2 p-3 rounded-md border ${
-              connectStep === 1 ? "border-primary bg-primary/5" : "border-border"
-            }`}>
+            {/* Method 1: Extension */}
+            <div className="space-y-3 p-4 rounded-md border border-primary bg-primary/5">
               <div className="flex items-center gap-2">
-                <div className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
-                  connectStep >= 2 ? "bg-green-100 text-green-700" : "bg-primary text-primary-foreground"
-                }`}>
-                  {connectStep >= 2 ? "✓" : "1"}
+                <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">
+                  1
                 </div>
-                <span className="text-sm font-medium">Abrir o Portal TOTVS</span>
+                <span className="text-sm font-bold">Via Extensão Chrome (recomendado)</span>
               </div>
-              <p className="text-xs text-muted-foreground ml-8">
-                Clique abaixo para abrir o portal. Se já estiver logado, ele abrirá direto na página inicial.
-              </p>
-              <Button
-                size="sm"
-                variant={connectStep >= 2 ? "outline" : "default"}
-                className="ml-8"
-                onClick={handleOpenTotvsPortal}
-              >
-                <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
-                Abrir Portal TOTVS
-              </Button>
+              <div className="ml-8 space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  Instale a extensão uma vez. Depois, basta abrir o portal TOTVS e clicar no botão azul "Enviar para Base Ativa".
+                </p>
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 1:</span>
+                    <a
+                      href="/api/totvs-extension/download"
+                      className="text-xs text-primary underline hover:no-underline"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        toast.info("Baixe o arquivo .zip e instale em chrome://extensions com Modo Desenvolvedor ativado.");
+                        window.open("/api/totvs-extension/download", "_blank");
+                      }}
+                    >
+                      Baixar extensão (.zip)
+                    </a>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 2:</span>
+                    <span className="text-xs text-muted-foreground">Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 3:</span>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleConfigureExtension}>
+                      Configurar Token na Extensão
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground w-16">Passo 4:</span>
+                    <span className="text-xs text-muted-foreground">Abra o portal TOTVS e clique no botão azul "Enviar para Base Ativa"</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            {/* Step 2 */}
-            <div className={`space-y-2 p-3 rounded-md border ${
-              connectStep === 2 ? "border-primary bg-primary/5" : "border-border"
-            }`}>
-              <div className="flex items-center gap-2">
-                <div className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
-                  connectStep === 2 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                }`}>
-                  2
+            {/* Method 2: Manual fallback */}
+            <div className="space-y-2">
+              <button
+                onClick={() => setShowManualFallback(!showManualFallback)}
+                className="text-xs text-muted-foreground hover:text-foreground underline"
+              >
+                {showManualFallback ? "Ocultar método manual" : "Método alternativo (manual)"}
+              </button>
+              {showManualFallback && (
+                <div className="space-y-3 p-4 rounded-md border border-border">
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-center w-6 h-6 rounded-md text-xs font-bold bg-muted text-muted-foreground">
+                      2
+                    </div>
+                    <span className="text-sm font-medium">Colagem manual de cookies</span>
+                  </div>
+                  <div className="ml-8 space-y-2">
+                    <ol className="text-xs text-muted-foreground list-decimal list-inside space-y-1">
+                      <li>Abra o portal TOTVS (certifique-se de estar logado)</li>
+                      <li>Pressione <kbd className="px-1 py-0.5 text-xs bg-muted rounded border">F12</kbd> → aba <strong>Network</strong></li>
+                      <li>Clique em qualquer link no portal</li>
+                      <li>Clique em uma requisição para <code className="text-xs">suporte.totvs.com</code></li>
+                      <li><strong>Headers</strong> → <strong>Request Headers</strong> → <strong>Cookie</strong> → botão direito → Copy value</li>
+                    </ol>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-2"
+                      onClick={handleOpenTotvsPortal}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                      Abrir Portal TOTVS
+                    </Button>
+                    <Textarea
+                      placeholder="Cole os cookies aqui (formato: nome=valor; nome2=valor2)"
+                      className="text-xs font-mono min-h-[80px] mt-2"
+                      value={cookieInput}
+                      onChange={(e) => setCookieInput(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      onClick={handleSubmitCookies}
+                      disabled={!cookieInput.trim() || saveCookies.isPending}
+                      className="mt-2"
+                    >
+                      {saveCookies.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                      ) : (
+                        <Wifi className="h-3.5 w-3.5 mr-1.5" />
+                      )}
+                      Conectar Manualmente
+                    </Button>
+                  </div>
                 </div>
-                <span className="text-sm font-medium">Copiar os cookies</span>
-              </div>
-              <div className="ml-8 space-y-2">
-                <p className="text-xs text-muted-foreground">
-                  No popup do TOTVS, pressione <kbd className="px-1.5 py-0.5 text-xs bg-muted rounded border">F12</kbd> para abrir o DevTools.
-                </p>
-                <ol className="text-xs text-muted-foreground list-decimal list-inside space-y-1">
-                  <li>Vá na aba <strong>Network</strong></li>
-                  <li>Clique em qualquer link dentro do portal (para gerar uma requisição)</li>
-                  <li>Na lista, clique em qualquer requisição para <code className="text-xs">suporte.totvs.com</code></li>
-                  <li>Em <strong>Headers</strong> → <strong>Request Headers</strong> → encontre <strong>Cookie</strong></li>
-                  <li>Clique com botão direito no valor → <strong>Copy value</strong></li>
-                </ol>
-                <p className="text-xs text-amber-600 font-medium">
-                  ⚠️ Importante: use a aba Network (não Console/Application). Só ela mostra os cookies HttpOnly necessários para autenticação.
-                </p>
-                <Textarea
-                  placeholder="Cole os cookies aqui (formato: nome=valor; nome2=valor2)"
-                  className="text-xs font-mono min-h-[80px]"
-                  value={cookieInput}
-                  onChange={(e) => setCookieInput(e.target.value)}
-                />
-              </div>
+              )}
             </div>
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowConnectDialog(false)}>
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleSubmitCookies}
-              disabled={!cookieInput.trim() || saveCookies.isPending}
-            >
-              {saveCookies.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <Wifi className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              Conectar
+              Fechar
             </Button>
           </DialogFooter>
         </DialogContent>

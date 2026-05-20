@@ -174,3 +174,8 @@
 - [x] Frontend: adicionar filtro por período de vencimento na tabela de resultados TOTVS
 - [x] Frontend: implementar exportação Excel (.xlsx) da consolidação TOTVS
 - [x] UX: Melhorar fluxo de conexão TOTVS - eliminar prompt de colagem manual de cookies, usar página intermediária com instruções claras e campo de input
+- [x] Extensão Chrome: manifest.json, content script para suporte.totvs.com, captura cookies com chrome.cookies API
+- [x] Extensão Chrome: botão flutuante no portal TOTVS para enviar cookies com 1 clique
+- [x] Backend: endpoint REST para receber cookies da extensão com token de autenticação
+- [x] Frontend: atualizar dialog de conexão para mostrar instrução de instalar extensão + fallback manual
+- [x] Empacotar extensão como .zip para instalação local (chrome://extensions modo desenvolvedor)
