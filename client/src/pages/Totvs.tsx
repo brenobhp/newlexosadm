@@ -204,10 +204,20 @@ function TotvsContent() {
   const utils = trpc.useUtils();
 
   // ========== Mutations ==========
+  const testConnection = trpc.totvs.testConnection.useMutation();
   const saveCookies = trpc.totvs.saveCookies.useMutation({
     onSuccess: () => {
       sessionStatus.refetch();
-      toast.success("Sessão TOTVS salva com sucesso!");
+      // Auto-test connection after saving
+      testConnection.mutate(undefined, {
+        onSuccess: (result) => {
+          if (result.valid) {
+            toast.success(`Conexão validada: ${result.message}`);
+          } else {
+            toast.error(`Cookies inválidos: ${result.message}. Tente copiar pela aba Network do DevTools.`);
+          }
+        },
+      });
     },
   });
   const disconnect = trpc.totvs.disconnect.useMutation({
@@ -1084,13 +1094,14 @@ function TotvsContent() {
                   No popup do TOTVS, pressione <kbd className="px-1.5 py-0.5 text-xs bg-muted rounded border">F12</kbd> para abrir o DevTools.
                 </p>
                 <ol className="text-xs text-muted-foreground list-decimal list-inside space-y-1">
-                  <li>Vá na aba <strong>Console</strong></li>
-                  <li>Digite <code className="px-1 py-0.5 bg-muted rounded text-xs">document.cookie</code> e pressione Enter</li>
-                  <li>Clique no resultado (texto amarelo/verde) para selecionar</li>
-                  <li>Copie com <kbd className="px-1 py-0.5 text-xs bg-muted rounded border">Ctrl+C</kbd> e cole abaixo</li>
+                  <li>Vá na aba <strong>Network</strong></li>
+                  <li>Clique em qualquer link dentro do portal (para gerar uma requisição)</li>
+                  <li>Na lista, clique em qualquer requisição para <code className="text-xs">suporte.totvs.com</code></li>
+                  <li>Em <strong>Headers</strong> → <strong>Request Headers</strong> → encontre <strong>Cookie</strong></li>
+                  <li>Clique com botão direito no valor → <strong>Copy value</strong></li>
                 </ol>
                 <p className="text-xs text-amber-600 font-medium">
-                  ⚠️ Importante: copie o resultado do Console (que contém os cookies de sessão), não da aba Application.
+                  ⚠️ Importante: use a aba Network (não Console/Application). Só ela mostra os cookies HttpOnly necessários para autenticação.
                 </p>
                 <Textarea
                   placeholder="Cole os cookies aqui (formato: nome=valor; nome2=valor2)"

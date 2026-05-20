@@ -219,6 +219,56 @@ export const totvsRouter = router({
       return { success: true };
     }),
 
+  // Test connection with stored cookies
+  testConnection: totvsProcedure.mutation(async ({ ctx }) => {
+    const cookiesJson = await getTotvsSession(ctx.user!.id);
+    if (!cookiesJson) {
+      return { valid: false, message: "Nenhuma sessão salva" };
+    }
+
+    try {
+      // Try creating a session with a known test code
+      const result = await makeTotvsRequest(
+        "https://suporte.totvs.com/customer-portal-wdgt-self-service-business/api/rest/cstmenu/createCustomerSession",
+        {
+          method: "POST",
+          body: "customerCode=TDCL01",
+          contentType: "application/x-www-form-urlencoded",
+          cookies: cookiesJson,
+        }
+      );
+
+      // If we get "Cliente não localizado" it means the API is responding but cookies may not have proper auth
+      // If we get 200 with content:OK, cookies are valid
+      // If we get 401/403, session expired
+      if (result.status === 401 || result.status === 403) {
+        return { valid: false, message: "Sessão expirada (HTTP " + result.status + ")" };
+      }
+
+      // Check response body
+      try {
+        const json = JSON.parse(result.body);
+        if (json.content === "OK") {
+          return { valid: true, message: "Conexão válida!" };
+        }
+        if (json.content === "ERROR" && json.message?.message === "Cliente não localizado") {
+          // This means the API responded but the user doesn't have access to this specific client
+          // However, the session IS valid because the API processed the request
+          return { valid: true, message: "Conexão válida! (sessão autenticada)" };
+        }
+        return { valid: false, message: `Resposta inesperada: ${json.content} - ${json.message?.message || ''}` };
+      } catch {
+        // Non-JSON response
+        if (result.status === 200) {
+          return { valid: true, message: "Conexão válida!" };
+        }
+        return { valid: false, message: `HTTP ${result.status}: ${result.body.substring(0, 100)}` };
+      }
+    } catch (e: any) {
+      return { valid: false, message: e.message || "Erro de conexão" };
+    }
+  }),
+
   // Disconnect (expire session)
   disconnect: totvsProcedure.mutation(async ({ ctx }) => {
     const db = await getDb();
@@ -444,6 +494,29 @@ export const totvsRouter = router({
               .where(and(eq(totvsSessions.userId, ctx.user!.id), eq(totvsSessions.status, "active")));
           }
           return { success: false, error: "Sessão expirada", expired: true, records: [] };
+        }
+
+        // Check if createCustomerSession returned an error
+        if (sessionResult.status !== 200) {
+          // Parse error message if JSON
+          let errMsg = `createCustomerSession HTTP ${sessionResult.status}`;
+          try {
+            const errJson = JSON.parse(sessionResult.body);
+            if (errJson.message?.message) errMsg = errJson.message.message;
+            else if (errJson.message) errMsg = typeof errJson.message === 'string' ? errJson.message : JSON.stringify(errJson.message);
+          } catch {}
+          return { success: false, error: errMsg, expired: false, records: [] };
+        }
+
+        // Verify the session was created successfully
+        try {
+          const sessionJson = JSON.parse(sessionResult.body);
+          if (sessionJson.content === "ERROR") {
+            const errMsg = sessionJson.message?.message || "Erro ao criar sessão do cliente";
+            return { success: false, error: errMsg, expired: false, records: [] };
+          }
+        } catch {
+          // Not JSON, might be OK
         }
 
         // Update cookies if server sent new ones
