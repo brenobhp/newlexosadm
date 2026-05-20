@@ -246,6 +246,34 @@ function TotvsContent() {
   const [extensionToken, setExtensionToken] = useState<string | null>(null);
   const [showManualFallback, setShowManualFallback] = useState(false);
 
+  // Poll session status more frequently when connect dialog is open
+  useEffect(() => {
+    if (!showConnectDialog) return;
+    const interval = setInterval(() => {
+      sessionStatus.refetch();
+    }, 3000); // Check every 3s while dialog is open
+    return () => clearInterval(interval);
+  }, [showConnectDialog]);
+
+  // Auto-close dialog when connection is established
+  useEffect(() => {
+    if (showConnectDialog && sessionStatus.data?.connected) {
+      setShowConnectDialog(false);
+      toast.success("Conexão TOTVS estabelecida com sucesso!");
+    }
+  }, [sessionStatus.data?.connected, showConnectDialog]);
+
+  // Listen for extension success message (app-bridge posts BA360_TOKEN_SAVED)
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      if (event.data?.type === "BA360_TOKEN_SAVED" && event.data.success) {
+        toast.success("Token configurado na extensão!");
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
   const handleOpenConnect = () => {
     setConnectStep(1);
     setCookieInput("");
