@@ -2256,7 +2256,7 @@ export async function getClientesExport(params: ClienteListParams) {
   const agrupResult = await db.execute(sql`
     SELECT DISTINCT agrupador FROM planos WHERE agrupador IS NOT NULL AND agrupador != '' ORDER BY agrupador
   `);
-  const allAgrupadores: string[] = ((agrupResult as any)[0] || []).map((r: any) => r.agrupador);
+  const allAgrupadores: string[] = ((agrupResult as any)[0] || []).map((r: any) => r.agrupador).filter((a: string) => a !== 'Pedido Coleta' && a !== 'Pedido Full');
 
   // 3. Get all clients matching the filters (no pagination)
   const clientsResult = await db.execute(sql`
@@ -2324,7 +2324,10 @@ export async function getClientesExport(params: ClienteListParams) {
       ) as organizacao_id,
       (
         SELECT o.organizacao FROM organizacoes o WHERE o.codigo_t = c.codigo_t LIMIT 1
-      ) as organizacao_nome
+      ) as organizacao_nome,
+      (
+        SELECT o.tenant_id FROM organizacoes o WHERE o.codigo_t = c.codigo_t AND o.tenant_id IS NOT NULL LIMIT 1
+      ) as tenant_id
     FROM clientes c
     WHERE ${whereClause}
     ORDER BY c.nome ASC
@@ -2386,6 +2389,7 @@ export async function getClientesExport(params: ClienteListParams) {
     const row: Record<string, any> = {
       organizacao_id: c.organizacao_id || '',
       organizacao_nome: c.organizacao_nome || '',
+      tenant_id: c.tenant_id || '',
       codigo_t: c.codigo_t,
       nome: c.nome || '',
       cnpj: c.cnpj || '',

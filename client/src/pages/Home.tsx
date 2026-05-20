@@ -168,7 +168,7 @@ export default function Home() {
 
       // Build headers
       const headers = [
-        'OrganizacaoId', 'Nome Organização', 'Código', 'Nome', 'CNPJ',
+        'OrganizacaoId', 'Nome Organização', 'TenantId', 'Código', 'Nome', 'CNPJ',
         'Produto', 'Plano', 'MRR', 'Contratação', 'Status',
       ];
       // Add month headers
@@ -187,6 +187,7 @@ export default function Home() {
         const cells = [
           row.organizacao_id,
           row.organizacao_nome,
+          row.tenant_id || '',
           row.codigo_t,
           row.nome,
           row.cnpj,

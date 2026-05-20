@@ -136,3 +136,5 @@
 - [x] Lista clientes: mostrar CNPJ ao expandir linha do cliente
 - [x] Lista clientes: indicador de organização com contagem de outros clientes (+N)
 - [x] Lista clientes: botão exportar para clipboard (tab-separated) com colunas: OrganizacaoId, Nome Org, Código, Nome, CNPJ, Produto, Plano, MRR, Contratação, Status, meses receita contábil (últimos 13), receita por agrupador, Pedido Full, Pedido Coleta
+- [x] Exportação clientes: remover colunas duplicadas Receita Pedido Coleta e Receita Pedido Full dos agrupadores
+- [x] Exportação clientes: adicionar coluna TenantId da organização
