@@ -12,6 +12,8 @@ import AdminAgrupadores from "./pages/admin/Agrupadores";
 import AdminOrganizacoes from "./pages/admin/Organizacoes";
 import AdminPlanos from "./pages/admin/Planos";
 import Analytics from "./pages/Analytics";
+import AdminGmvHub from "./pages/admin/GmvHub";
+import AdminPedidosHub from "./pages/admin/PedidosHub";
 
 function Router() {
   return (
@@ -24,6 +26,8 @@ function Router() {
         <Route path="/admin/agrupadores" component={AdminAgrupadores} />
         <Route path="/admin/organizacoes" component={AdminOrganizacoes} />
         <Route path="/admin/planos" component={AdminPlanos} />
+        <Route path="/admin/gmv-hub" component={AdminGmvHub} />
+        <Route path="/admin/pedidos-hub" component={AdminPedidosHub} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>

@@ -138,3 +138,10 @@
 - [x] Lista clientes: botão exportar para clipboard (tab-separated) com colunas: OrganizacaoId, Nome Org, Código, Nome, CNPJ, Produto, Plano, MRR, Contratação, Status, meses receita contábil (últimos 13), receita por agrupador, Pedido Full, Pedido Coleta
 - [x] Exportação clientes: remover colunas duplicadas Receita Pedido Coleta e Receita Pedido Full dos agrupadores
 - [x] Exportação clientes: adicionar coluna TenantId da organização
+- [x] Criar tabela gmv_hub (tenant_id, mes, ano, valor decimal) no banco
+- [x] Criar tabela pedidos_hub (tenant_id, mes, ano, quantidade inteiro) no banco
+- [x] Backend: função de upsert GMV com opção sobrescrever ou apenas adicionar novos
+- [x] Backend: função de upsert Pedidos com opção sobrescrever ou apenas adicionar novos
+- [x] Frontend: tela de importação GMV Hub no admin
+- [x] Frontend: tela de importação Pedidos Hub no admin
+- [x] Navegação: adicionar links para as novas telas no sidebar

@@ -33,6 +33,8 @@ import {
   Shield,
   Package,
   BarChart3,
+  TrendingUp,
+  ShoppingCart,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -47,6 +49,8 @@ const mainMenuItems = [
 
 const adminMenuItems = [
   { icon: Upload, label: "Importação", path: "/admin/importacao" },
+  { icon: TrendingUp, label: "GMV Hub", path: "/admin/gmv-hub" },
+  { icon: ShoppingCart, label: "Pedidos Hub", path: "/admin/pedidos-hub" },
   { icon: Users, label: "Usuários", path: "/admin/usuarios" },
   { icon: Package, label: "Tipo Contrato", path: "/admin/planos" },
   { icon: Layers, label: "Agrupadores", path: "/admin/agrupadores" },

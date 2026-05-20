@@ -43,6 +43,10 @@ import {
   createPlano,
   getMRRByPlano,
   getClientesExport,
+  upsertGmvHub,
+  getGmvHubData,
+  upsertPedidosHub,
+  getPedidosHubData,
 } from "./db";
 
 // Admin-only procedure
@@ -196,6 +200,44 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         return upsertOrganizacoes(input.rows);
       }),
+
+    gmvHub: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          values: z.record(z.string(), z.number()),
+        })),
+        mode: z.enum(['overwrite', 'addNew']),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertGmvHub(input);
+      }),
+
+    pedidosHub: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          values: z.record(z.string(), z.number()),
+        })),
+        mode: z.enum(['overwrite', 'addNew']),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertPedidosHub(input);
+      }),
+  }),
+
+  // ========== GMV Hub Data ==========
+  gmvHub: router({
+    data: protectedProcedure.query(async () => {
+      return getGmvHubData();
+    }),
+  }),
+
+  // ========== Pedidos Hub Data ==========
+  pedidosHub: router({
+    data: protectedProcedure.query(async () => {
+      return getPedidosHubData();
+    }),
   }),
 
   // ========== AGRUPADORES ==========

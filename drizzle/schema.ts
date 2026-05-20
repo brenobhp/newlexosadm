@@ -164,3 +164,49 @@ export const agrupadores = mysqlTable("agrupadores", {
 
 export type Agrupador = typeof agrupadores.$inferSelect;
 export type InsertAgrupador = typeof agrupadores.$inferInsert;
+
+/**
+ * GMV Hub - GMV mensal por tenant. Upsert por tenant_id + mes + ano.
+ */
+export const gmvHub = mysqlTable(
+  "gmv_hub",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: int("tenant_id").notNull(),
+    mes: varchar("mes", { length: 3 }).notNull(),
+    ano: int("ano").notNull(),
+    valor: decimal("valor", { precision: 14, scale: 2 }).default("0"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_gmv_tenant_mes").on(table.tenantId, table.mes, table.ano),
+    index("idx_gmv_tenant").on(table.tenantId),
+  ]
+);
+
+export type GmvHub = typeof gmvHub.$inferSelect;
+export type InsertGmvHub = typeof gmvHub.$inferInsert;
+
+/**
+ * Pedidos Hub - Quantidade de pedidos mensal por tenant. Upsert por tenant_id + mes + ano.
+ */
+export const pedidosHub = mysqlTable(
+  "pedidos_hub",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: int("tenant_id").notNull(),
+    mes: varchar("mes", { length: 3 }).notNull(),
+    ano: int("ano").notNull(),
+    quantidade: int("quantidade").default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_pedidos_tenant_mes").on(table.tenantId, table.mes, table.ano),
+    index("idx_pedidos_tenant").on(table.tenantId),
+  ]
+);
+
+export type PedidosHub = typeof pedidosHub.$inferSelect;
+export type InsertPedidosHub = typeof pedidosHub.$inferInsert;

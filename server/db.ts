@@ -2420,3 +2420,177 @@ export async function getClientesExport(params: ClienteListParams) {
 
   return { rows, months, agrupadores: allAgrupadores };
 }
+
+// ===== GMV Hub =====
+
+/**
+ * Parse month header like "Jan/2025" or "Jan2025" into { mes: 'Jan', ano: 2025 }
+ */
+function parseMonthHeader(header: string): { mes: string; ano: number } | null {
+  // Formats: "Jan/2025", "Jan2025", "Fev/2025"
+  const match = header.match(/^([A-Za-z]{3})\/?(\d{4})$/);
+  if (!match) return null;
+  const mesRaw = match[1];
+  const ano = parseInt(match[2], 10);
+  // Normalize: first letter uppercase, rest lowercase, then map to 3-letter code
+  const mesMap: Record<string, string> = {
+    jan: 'Jan', fev: 'Fev', mar: 'Mar', abr: 'Abr', mai: 'Mai', jun: 'Jun',
+    jul: 'Jul', ago: 'Ago', set: 'Set', out: 'Out', nov: 'Nov', dez: 'Dez',
+  };
+  const mes = mesMap[mesRaw.toLowerCase()];
+  if (!mes || isNaN(ano)) return null;
+  return { mes, ano };
+}
+
+export interface UpsertGmvParams {
+  rows: { tenantId: number; values: Record<string, number> }[]; // key = "Jan/2025", value = decimal
+  mode: 'overwrite' | 'addNew'; // overwrite = replace all; addNew = only insert new month/tenant combos
+}
+
+export async function upsertGmvHub(params: UpsertGmvParams) {
+  const db = await getDb();
+  if (!db) return { inserted: 0, updated: 0, skipped: 0 };
+
+  let inserted = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const row of params.rows) {
+    for (const [monthKey, valor] of Object.entries(row.values)) {
+      const parsed = parseMonthHeader(monthKey);
+      if (!parsed) continue;
+
+      if (params.mode === 'overwrite') {
+        // Upsert: insert or update
+        await db.execute(sql`
+          INSERT INTO gmv_hub (tenant_id, mes, ano, valor)
+          VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${valor})
+          ON DUPLICATE KEY UPDATE valor = ${valor}, updated_at = NOW()
+        `);
+        updated++;
+      } else {
+        // addNew: only insert if not exists
+        const existing = await db.execute(sql`
+          SELECT id FROM gmv_hub WHERE tenant_id = ${row.tenantId} AND mes = ${parsed.mes} AND ano = ${parsed.ano} LIMIT 1
+        `);
+        const rows = (existing as any)[0] || [];
+        if (rows.length === 0) {
+          await db.execute(sql`
+            INSERT INTO gmv_hub (tenant_id, mes, ano, valor) VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${valor})
+          `);
+          inserted++;
+        } else {
+          skipped++;
+        }
+      }
+    }
+  }
+
+  return { inserted, updated, skipped };
+}
+
+export async function getGmvHubData() {
+  const db = await getDb();
+  if (!db) return { rows: [], months: [] };
+
+  const monthsResult = await db.execute(sql`
+    SELECT DISTINCT mes, ano FROM gmv_hub
+    ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+  `);
+  const months: { mes: string; ano: number }[] = ((monthsResult as any)[0] || []).map((r: any) => ({
+    mes: r.mes, ano: r.ano,
+  }));
+
+  const dataResult = await db.execute(sql`SELECT tenant_id, mes, ano, valor FROM gmv_hub ORDER BY tenant_id, ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez')`);
+  const dataRows = (dataResult as any)[0] || [];
+
+  // Group by tenant
+  const tenantMap: Record<number, Record<string, number>> = {};
+  for (const r of dataRows) {
+    if (!tenantMap[r.tenant_id]) tenantMap[r.tenant_id] = {};
+    tenantMap[r.tenant_id][`${r.mes}/${r.ano}`] = Number(r.valor || 0);
+  }
+
+  const rows = Object.entries(tenantMap).map(([tid, values]) => ({
+    tenantId: Number(tid),
+    values,
+  }));
+
+  return { rows, months };
+}
+
+// ===== Pedidos Hub =====
+
+export interface UpsertPedidosParams {
+  rows: { tenantId: number; values: Record<string, number> }[]; // key = "Jan/2025", value = integer
+  mode: 'overwrite' | 'addNew';
+}
+
+export async function upsertPedidosHub(params: UpsertPedidosParams) {
+  const db = await getDb();
+  if (!db) return { inserted: 0, updated: 0, skipped: 0 };
+
+  let inserted = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const row of params.rows) {
+    for (const [monthKey, quantidade] of Object.entries(row.values)) {
+      const parsed = parseMonthHeader(monthKey);
+      if (!parsed) continue;
+
+      if (params.mode === 'overwrite') {
+        await db.execute(sql`
+          INSERT INTO pedidos_hub (tenant_id, mes, ano, quantidade)
+          VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${quantidade})
+          ON DUPLICATE KEY UPDATE quantidade = ${quantidade}, updated_at = NOW()
+        `);
+        updated++;
+      } else {
+        const existing = await db.execute(sql`
+          SELECT id FROM pedidos_hub WHERE tenant_id = ${row.tenantId} AND mes = ${parsed.mes} AND ano = ${parsed.ano} LIMIT 1
+        `);
+        const rows = (existing as any)[0] || [];
+        if (rows.length === 0) {
+          await db.execute(sql`
+            INSERT INTO pedidos_hub (tenant_id, mes, ano, quantidade) VALUES (${row.tenantId}, ${parsed.mes}, ${parsed.ano}, ${quantidade})
+          `);
+          inserted++;
+        } else {
+          skipped++;
+        }
+      }
+    }
+  }
+
+  return { inserted, updated, skipped };
+}
+
+export async function getPedidosHubData() {
+  const db = await getDb();
+  if (!db) return { rows: [], months: [] };
+
+  const monthsResult = await db.execute(sql`
+    SELECT DISTINCT mes, ano FROM pedidos_hub
+    ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+  `);
+  const months: { mes: string; ano: number }[] = ((monthsResult as any)[0] || []).map((r: any) => ({
+    mes: r.mes, ano: r.ano,
+  }));
+
+  const dataResult = await db.execute(sql`SELECT tenant_id, mes, ano, quantidade FROM pedidos_hub ORDER BY tenant_id, ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez')`);
+  const dataRows = (dataResult as any)[0] || [];
+
+  const tenantMap: Record<number, Record<string, number>> = {};
+  for (const r of dataRows) {
+    if (!tenantMap[r.tenant_id]) tenantMap[r.tenant_id] = {};
+    tenantMap[r.tenant_id][`${r.mes}/${r.ano}`] = Number(r.quantidade || 0);
+  }
+
+  const rows = Object.entries(tenantMap).map(([tid, values]) => ({
+    tenantId: Number(tid),
+    values,
+  }));
+
+  return { rows, months };
+}
