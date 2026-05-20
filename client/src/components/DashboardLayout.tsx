@@ -35,6 +35,7 @@ import {
   BarChart3,
   TrendingUp,
   ShoppingCart,
+  FileSpreadsheet,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -223,6 +224,30 @@ function DashboardLayoutContent({
                 })}
               </SidebarMenu>
             </div>
+
+            {/* TOTVS - visible only for specific user */}
+            {user?.email === "breno.pinheiro@totvs.com.br" && (
+              <div className="px-3 py-2 mt-2">
+                {!isCollapsed && (
+                  <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/50 px-2 mb-1">
+                    TOTVS
+                  </p>
+                )}
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      isActive={location === "/totvs"}
+                      onClick={() => setLocation("/totvs")}
+                      tooltip="Ficha Faturamento"
+                      className="h-9 transition-all font-normal"
+                    >
+                      <FileSpreadsheet className={`h-4 w-4 ${location === "/totvs" ? "text-sidebar-primary" : ""}`} />
+                      <span>Ficha Faturamento</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </div>
+            )}
 
             {/* Admin navigation */}
             {isAdmin && (

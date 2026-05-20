@@ -48,6 +48,7 @@ import {
   upsertPedidosHub,
   getPedidosHubData,
 } from "./db";
+import { totvsRouter } from "./totvs";
 
 // Admin-only procedure
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -426,6 +427,9 @@ export const appRouter = router({
         }),
     }),
   }),
+
+  // ========== TOTVS FICHA DE FATURAMENTO ==========
+  totvs: totvsRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -36,6 +36,13 @@
       "when": 1779287686999,
       "tag": "0004_careless_doomsday",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1779298360382,
+      "tag": "0005_bright_magik",
+      "breakpoints": true
     }
   ]
 }

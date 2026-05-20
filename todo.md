@@ -153,3 +153,23 @@
 - [x] Fix: Meses duplicados na tabela expandida (normalizar formato de mês)
 - [x] Fix: Scroll horizontal da tabela deve iniciar à direita (meses recentes visíveis)
 - [x] Fix: Header "Mês" da tabela ficando por baixo das células ao scrolar (z-index)
+
+## Módulo TOTVS Ficha de Faturamento
+- [x] Schema: tabela totvs_clientes (id, user_id, customer_code, created_at) para lista de clientes TOTVS por usuário
+- [x] Schema: tabela totvs_sessions (id, user_id, cookies_json encrypted, status, expires_at, created_at) para armazenar cookies de sessão TOTVS
+- [x] Backend: rota proxy para autenticação TOTVS via popup (abrir popup, capturar cookies no backend)
+- [x] Backend: rota proxy createCustomerSession (POST com cookies armazenados)
+- [x] Backend: rota proxy generateBillingReportPlatDig (GET com cookies, retorna XML parsed)
+- [x] Backend: parser SpreadsheetML (XML) com suporte a ss:Index para células esparsas
+- [x] Backend: CRUD de clientes TOTVS (salvar lista, listar, remover)
+- [x] Backend: rota de geração em batch com rate limiting (800ms entre requests)
+- [x] Frontend: tela FichaFaturamento visível apenas para breno.pinheiro@totvs.com.br
+- [x] Frontend: popup de login TOTVS com detecção de redirecionamento pós-login
+- [x] Frontend: gestão de clientes (colar lista, selecionar/desselecionar, remover)
+- [x] Frontend: seleção de período com atalhos (mês atual, anterior, últimos 3, este ano)
+- [x] Frontend: geração com progresso em tempo real (barra, contador, estimativa, log)
+- [x] Frontend: tabela de resultados com filtros e totalizadores
+- [x] Frontend: exportação (copiar TSV, CSV, Excel)
+- [x] Navegação: link no sidebar visível apenas para o usuário autorizado
+- [x] Frontend: adicionar filtro por período de vencimento na tabela de resultados TOTVS
+- [x] Frontend: implementar exportação Excel (.xlsx) da consolidação TOTVS

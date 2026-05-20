@@ -210,3 +210,44 @@ export const pedidosHub = mysqlTable(
 
 export type PedidosHub = typeof pedidosHub.$inferSelect;
 export type InsertPedidosHub = typeof pedidosHub.$inferInsert;
+
+/**
+ * TOTVS Ficha de Faturamento — Clientes TOTVS por usuário
+ */
+export const totvsClientes = mysqlTable(
+  "totvs_clientes",
+  {
+    id: serial("id").primaryKey(),
+    userId: int("user_id").notNull(),
+    customerCode: varchar("customer_code", { length: 50 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_totvs_cliente_user").on(table.userId, table.customerCode),
+    index("idx_totvs_cliente_user").on(table.userId),
+  ]
+);
+
+export type TotvsCliente = typeof totvsClientes.$inferSelect;
+export type InsertTotvsCliente = typeof totvsClientes.$inferInsert;
+
+/**
+ * TOTVS Ficha de Faturamento — Sessões (cookies) armazenadas no servidor
+ */
+export const totvsSessions = mysqlTable(
+  "totvs_sessions",
+  {
+    id: serial("id").primaryKey(),
+    userId: int("user_id").notNull(),
+    cookiesJson: text("cookies_json").notNull(),
+    status: varchar("status", { length: 20 }).default("active").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("idx_totvs_session_user").on(table.userId),
+  ]
+);
+
+export type TotvsSession = typeof totvsSessions.$inferSelect;
+export type InsertTotvsSession = typeof totvsSessions.$inferInsert;
