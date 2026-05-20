@@ -1082,11 +1082,15 @@ function TotvsContent() {
               <div className="ml-8 space-y-2">
                 <p className="text-xs text-muted-foreground">
                   No popup do TOTVS, pressione <kbd className="px-1.5 py-0.5 text-xs bg-muted rounded border">F12</kbd> para abrir o DevTools.
-                  Vá em <strong>Application</strong> &rarr; <strong>Cookies</strong> &rarr; <strong>suporte.totvs.com</strong>.
-                  Selecione todos (Ctrl+A), copie e cole abaixo.
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  Ou na barra de endereço do popup, digite: <code className="px-1 py-0.5 bg-muted rounded text-xs">javascript:document.title=document.cookie</code> e copie o título da página.
+                <ol className="text-xs text-muted-foreground list-decimal list-inside space-y-1">
+                  <li>Vá na aba <strong>Console</strong></li>
+                  <li>Digite <code className="px-1 py-0.5 bg-muted rounded text-xs">document.cookie</code> e pressione Enter</li>
+                  <li>Clique no resultado (texto amarelo/verde) para selecionar</li>
+                  <li>Copie com <kbd className="px-1 py-0.5 text-xs bg-muted rounded border">Ctrl+C</kbd> e cole abaixo</li>
+                </ol>
+                <p className="text-xs text-amber-600 font-medium">
+                  ⚠️ Importante: copie o resultado do Console (que contém os cookies de sessão), não da aba Application.
                 </p>
                 <Textarea
                   placeholder="Cole os cookies aqui (formato: nome=valor; nome2=valor2)"

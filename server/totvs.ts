@@ -98,6 +98,31 @@ function parseCells(rowContent: string): string[] {
 
 // ========== TOTVS API Proxy Helpers ==========
 
+/**
+ * Merge new Set-Cookie values into existing cookie string.
+ * Existing cookies with same name are overwritten.
+ */
+function mergeCookies(existing: string, newParts: string[]): string {
+  const cookieMap = new Map<string, string>();
+  // Parse existing
+  existing.split(/;\s*/).forEach((part) => {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx > 0) {
+      cookieMap.set(part.substring(0, eqIdx).trim(), part.substring(eqIdx + 1));
+    }
+  });
+  // Merge new
+  newParts.forEach((part) => {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx > 0) {
+      cookieMap.set(part.substring(0, eqIdx).trim(), part.substring(eqIdx + 1));
+    }
+  });
+  return Array.from(cookieMap.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
+}
+
 async function getTotvsSession(userId: number): Promise<string | null> {
   const db = await getDb();
   if (!db) return null;
@@ -119,13 +144,17 @@ async function makeTotvsRequest(
     body?: string;
     contentType?: string;
     cookies: string;
+    referer?: string;
   }
 ): Promise<{ status: number; body: string; setCookies?: string[] }> {
   const headers: Record<string, string> = {
     Cookie: options.cookies,
     "X-Requested-With": "XMLHttpRequest",
-    Referer: "https://suporte.totvs.com/portal/p/10098/autoatendimento-interno",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    Referer: options.referer || "https://suporte.totvs.com/portal/p/10098/autoatendimento-interno",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    Accept: "*/*",
+    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+    Origin: "https://suporte.totvs.com",
   };
 
   if (options.contentType) {
@@ -163,34 +192,8 @@ export const totvsRouter = router({
     if (!cookiesJson) {
       return { connected: false, email: null };
     }
-
-    // Test the session by making a lightweight request
-    try {
-      const result = await makeTotvsRequest(
-        "https://suporte.totvs.com/customer-portal-wdgt-self-service-business/api/rest/cstmenu/createCustomerSession",
-        {
-          method: "POST",
-          body: "customerCode=TEST",
-          contentType: "application/x-www-form-urlencoded",
-          cookies: cookiesJson,
-        }
-      );
-      // If we get 401/403, session expired
-      if (result.status === 401 || result.status === 403) {
-        // Mark session as expired
-        const db = await getDb();
-        if (db) {
-          await db
-            .update(totvsSessions)
-            .set({ status: "expired" })
-            .where(and(eq(totvsSessions.userId, ctx.user!.id), eq(totvsSessions.status, "active")));
-        }
-        return { connected: false, email: null };
-      }
-      return { connected: true, email: ctx.user!.email };
-    } catch {
-      return { connected: false, email: null };
-    }
+    // If we have cookies stored, consider connected (we'll validate on actual use)
+    return { connected: true, email: ctx.user!.email };
   }),
 
   // Save cookies after login
@@ -344,23 +347,32 @@ export const totvsRouter = router({
             throw new Error("Sessão expirada");
           }
 
-          // 2. Get billing report
-          const reportResult = await makeTotvsRequest(
-            `https://suporte.totvs.com/customer-portal-wdgt-self-service-business/api/rest/cst/generateBillingReportPlatDig?ini=${input.dateFrom}&end=${input.dateTo}`,
-            {
-              method: "GET",
-              cookies: cookiesJson,
-            }
-          );
+        // Update cookies if server sent new ones
+        let activeCookies = cookiesJson;
+        if (sessionResult.setCookies && sessionResult.setCookies.length > 0) {
+          const newCookieParts = sessionResult.setCookies.map((sc) => sc.split(";")[0]);
+          activeCookies = mergeCookies(activeCookies, newCookieParts);
+        }
 
-          if (reportResult.status === 200 && reportResult.body.includes("<Workbook")) {
-            const records = parseSpreadsheetML(reportResult.body);
-            results.records.push(...records);
-          } else if (reportResult.status === 401 || reportResult.status === 403) {
-            throw new Error("Sessão expirada");
-          } else {
-            results.errors.push({ code, error: `HTTP ${reportResult.status}` });
+        // 2. Get billing report
+        const reportResult = await makeTotvsRequest(
+          `https://suporte.totvs.com/customer-portal-wdgt-self-service-business/api/rest/cst/generateBillingReportPlatDig?ini=${input.dateFrom}&end=${input.dateTo}`,
+          {
+            method: "GET",
+            cookies: activeCookies,
+            referer: "https://suporte.totvs.com/portal/p/10098/autoatendimento_nf_ficha-fat",
           }
+        );
+
+        if (reportResult.status === 200 && reportResult.body.includes("<Workbook")) {
+          const records = parseSpreadsheetML(reportResult.body);
+          results.records.push(...records);
+        } else if (reportResult.status === 401 || reportResult.status === 403) {
+          throw new Error("Sessão expirada");
+        } else {
+          const snippet = reportResult.body.substring(0, 200);
+          results.errors.push({ code, error: `HTTP ${reportResult.status}: ${snippet}` });
+        }
         } catch (e: any) {
           if (e.message === "Sessão expirada") {
             // Mark session as expired and stop
@@ -410,6 +422,7 @@ export const totvsRouter = router({
 
       try {
         // 1. Create customer session
+        console.log(`[TOTVS] createCustomerSession for ${input.customerCode}`);
         const sessionResult = await makeTotvsRequest(
           "https://suporte.totvs.com/customer-portal-wdgt-self-service-business/api/rest/cstmenu/createCustomerSession",
           {
@@ -419,6 +432,7 @@ export const totvsRouter = router({
             cookies: cookiesJson,
           }
         );
+        console.log(`[TOTVS] createCustomerSession response: ${sessionResult.status} - ${sessionResult.body.substring(0, 100)}`);
 
         if (sessionResult.status === 401 || sessionResult.status === 403) {
           // Mark expired
@@ -432,14 +446,24 @@ export const totvsRouter = router({
           return { success: false, error: "Sessão expirada", expired: true, records: [] };
         }
 
+        // Update cookies if server sent new ones
+        let activeCookies2 = cookiesJson;
+        if (sessionResult.setCookies && sessionResult.setCookies.length > 0) {
+          const newCookieParts = sessionResult.setCookies.map((sc) => sc.split(";")[0]);
+          activeCookies2 = mergeCookies(cookiesJson, newCookieParts);
+        }
+
         // 2. Get billing report
+        console.log(`[TOTVS] generateBillingReport for ${input.customerCode} (${input.dateFrom} - ${input.dateTo})`);
         const reportResult = await makeTotvsRequest(
           `https://suporte.totvs.com/customer-portal-wdgt-self-service-business/api/rest/cst/generateBillingReportPlatDig?ini=${input.dateFrom}&end=${input.dateTo}`,
           {
             method: "GET",
-            cookies: cookiesJson,
+            cookies: activeCookies2,
+            referer: "https://suporte.totvs.com/portal/p/10098/autoatendimento_nf_ficha-fat",
           }
         );
+        console.log(`[TOTVS] generateBillingReport response: ${reportResult.status} - ${reportResult.body.substring(0, 150)}`);
 
         if (reportResult.status === 200 && reportResult.body.includes("<Workbook")) {
           const records = parseSpreadsheetML(reportResult.body);
@@ -454,7 +478,8 @@ export const totvsRouter = router({
           }
           return { success: false, error: "Sessão expirada", expired: true, records: [] };
         } else {
-          return { success: false, error: `HTTP ${reportResult.status}`, expired: false, records: [] };
+          const snippet = reportResult.body.substring(0, 200);
+          return { success: false, error: `HTTP ${reportResult.status}: ${snippet}`, expired: false, records: [] };
         }
       } catch (e: any) {
         return { success: false, error: e.message || "Erro desconhecido", expired: false, records: [] };
