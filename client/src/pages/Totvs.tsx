@@ -293,16 +293,11 @@ function TotvsContent() {
       toast.error("Erro ao gerar token. Recarregue a p\u00e1gina.");
       return;
     }
-    // Store the token in the extension via a custom event on the page
-    // The extension content script listens for this
-    const appUrl = window.location.origin;
-    window.postMessage(
-      { type: "BA360_SET_TOKEN", token: extensionToken, appUrl },
-      "*"
-    );
-    toast.success("Token enviado para a extens\u00e3o! Agora abra o portal TOTVS e clique no bot\u00e3o azul.");
-    // Also copy to clipboard for manual config
-    navigator.clipboard.writeText(extensionToken).catch(() => {});
+    // Open a new tab with the token in the URL - the extension's app-bridge.js
+    // will detect it and save it to chrome.storage.local
+    const configUrl = `${window.location.origin}/totvs?ext-token=${extensionToken}`;
+    window.open(configUrl, "_blank");
+    toast.success("Uma nova aba foi aberta para configurar a extens\u00e3o. Ap\u00f3s confirma\u00e7\u00e3o, abra o portal TOTVS.");
   };
 
   const handleOpenTotvsPortal = () => {
