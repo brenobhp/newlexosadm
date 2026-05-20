@@ -738,141 +738,171 @@ function ClienteDetailRow({
             </div>
           )}
 
-          {/* Receita Contábil */}
-          {sortedReceita.length > 0 && (
-            <div>
-              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                Receita Contábil
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {sortedReceita.map((r: any) => (
-                  <div
-                    key={`${r.mes}-${r.ano}`}
-                    className="bg-card border rounded-md px-2.5 py-1.5 md:px-3 md:py-2 text-center min-w-[70px] md:min-w-[80px]"
+          {/* Info rápida + Receita Contábil + Composição MRR */}
+          <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-4">
+            {/* Coluna esquerda: dados complementares */}
+            <div className="space-y-2 min-w-[180px]">
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
+                <div>
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider">CNPJ</p>
+                  <p className="text-xs font-medium font-mono">{cliente.cnpj || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Contratação</p>
+                  <p className="text-xs font-medium">{cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Pedido Full</p>
+                  <p className="text-xs font-medium tabular-nums">{formatCurrency(cliente.pedido_full)}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Empodera</p>
+                  <a
+                    href={`https://empodera.totvs.com/a/vtex/v2/customer/${codigoT}/financial/contracts`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-primary hover:underline inline-flex items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase">
-                      {formatMonthYear(r.mes, r.ano)}
-                    </p>
-                    <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
-                      {formatCurrency(r.valor)}
-                    </p>
-                  </div>
-                ))}
+                    Abrir <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
               </div>
-            </div>
-          )}
-
-          {/* Valor por Agrupador */}
-          {agrupadorTotals.length > 0 && (
-            <div>
-              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                Composição MRR por Agrupador
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {agrupadorTotals.map(([agr, total]) => (
-                  <div
-                    key={agr}
-                    className="bg-card border rounded-md px-2.5 py-1.5 md:px-3 md:py-2 text-center min-w-[100px] md:min-w-[120px]"
-                  >
-                    <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase truncate max-w-[120px] md:max-w-[140px]">
-                      {agr}
-                    </p>
-                    <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
-                      {formatCurrency(total)}
-                    </p>
+              {/* Composição MRR */}
+              {agrupadorTotals.length > 0 && (
+                <div className="pt-1">
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Composição MRR</p>
+                  <div className="space-y-0.5">
+                    {agrupadorTotals.map(([agr, total]) => (
+                      <div key={agr} className="flex items-center justify-between text-xs gap-2">
+                        <span className="text-muted-foreground truncate max-w-[130px]">{agr}</span>
+                        <span className="font-medium tabular-nums">{formatCurrency(total)}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
             </div>
-          )}
 
-          {/* Pedidos Hub */}
-          {data.pedidosHub && data.pedidosHub.length > 0 && (
-            <div>
-              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                Pedidos Hub
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {data.pedidosHub.map((p: any) => (
-                  <div
-                    key={`ped-${p.mes}-${p.ano}`}
-                    className="bg-card border rounded-md px-2.5 py-1.5 md:px-3 md:py-2 text-center min-w-[70px] md:min-w-[80px]"
-                  >
-                    <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase">
-                      {p.mes}/{p.ano}
-                    </p>
-                    <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
-                      {p.quantidade.toLocaleString('pt-BR')}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* GMV Hub */}
-          {data.gmvHub && data.gmvHub.length > 0 && (
-            <div>
-              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                GMV Hub
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {data.gmvHub.map((g: any) => (
-                  <div
-                    key={`gmv-${g.mes}-${g.ano}`}
-                    className="bg-card border rounded-md px-2.5 py-1.5 md:px-3 md:py-2 text-center min-w-[70px] md:min-w-[80px]"
-                  >
-                    <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase">
-                      {g.mes}/{g.ano}
-                    </p>
-                    <p className="text-xs md:text-sm font-medium tabular-nums mt-0.5">
-                      {formatCurrency(g.valor)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Dados Complementares */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-            <div className="space-y-0.5">
-              <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
-                CNPJ
-              </p>
-              <p className="text-xs md:text-sm font-medium font-mono">
-                {cliente.cnpj || '—'}
-              </p>
-            </div>
-            <div className="space-y-0.5">
-              <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
-                Data Contratação
-              </p>
-              <p className="text-xs md:text-sm font-medium">
-                {cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}
-              </p>
-            </div>
-            <div className="space-y-0.5">
-              <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
-                Pedido Full
-              </p>
-              <p className="text-xs md:text-sm font-medium tabular-nums">
-                {formatCurrency(cliente.pedido_full)}
-              </p>
-            </div>
-            <div className="space-y-0.5">
-              <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
-                Link Empodera
-              </p>
-              <a
-                href={`https://empodera.totvs.com/a/vtex/v2/customer/${codigoT}/financial/contracts`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs md:text-sm text-primary hover:underline inline-flex items-center gap-1"
-                onClick={(e) => e.stopPropagation()}
-              >
-                Abrir <ExternalLink className="h-3 w-3" />
-              </a>
+            {/* Coluna direita: tabela de receita/pedidos/gmv */}
+            <div className="overflow-x-auto">
+              {(sortedReceita.length > 0 || (data.pedidosHub && data.pedidosHub.length > 0) || (data.gmvHub && data.gmvHub.length > 0)) && (
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b">
+                      <th className="text-left text-[9px] text-muted-foreground uppercase tracking-wider py-1 pr-3 whitespace-nowrap sticky left-0 bg-muted/30">Mês</th>
+                      {(() => {
+                        // Collect all unique months from all sources
+                        const monthSet = new Map<string, {mes: string, ano: number, sortKey: number}>();
+                        const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                        sortedReceita.forEach((r: any) => {
+                          const key = `${r.mes}/${r.ano}`;
+                          const idx = monthNames.indexOf(r.mes.charAt(0).toUpperCase() + r.mes.slice(1,3).toLowerCase());
+                          monthSet.set(key, {mes: r.mes, ano: r.ano, sortKey: r.ano * 100 + idx});
+                        });
+                        data.pedidosHub?.forEach((p: any) => {
+                          const key = `${p.mes}/${p.ano}`;
+                          if (!monthSet.has(key)) {
+                            const idx = monthNames.findIndex(m => m.toLowerCase() === p.mes.substring(0,3).toLowerCase());
+                            monthSet.set(key, {mes: p.mes, ano: p.ano, sortKey: p.ano * 100 + idx});
+                          }
+                        });
+                        data.gmvHub?.forEach((g: any) => {
+                          const key = `${g.mes}/${g.ano}`;
+                          if (!monthSet.has(key)) {
+                            const idx = monthNames.findIndex(m => m.toLowerCase() === g.mes.substring(0,3).toLowerCase());
+                            monthSet.set(key, {mes: g.mes, ano: g.ano, sortKey: g.ano * 100 + idx});
+                          }
+                        });
+                        const sorted = Array.from(monthSet.entries()).sort((a, b) => a[1].sortKey - b[1].sortKey);
+                        return sorted.map(([key]) => (
+                          <th key={key} className="text-center text-[9px] text-muted-foreground uppercase py-1 px-1.5 whitespace-nowrap min-w-[60px]">{key}</th>
+                        ));
+                      })()}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {/* Receita row */}
+                    {sortedReceita.length > 0 && (
+                      <tr className="border-b border-border/30">
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 bg-muted/30">Receita</td>
+                        {(() => {
+                          const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                          const monthSet = new Map<string, any>();
+                          sortedReceita.forEach((r: any) => { monthSet.set(`${r.mes}/${r.ano}`, r); });
+                          data.pedidosHub?.forEach((p: any) => { if (!monthSet.has(`${p.mes}/${p.ano}`)) monthSet.set(`${p.mes}/${p.ano}`, null); });
+                          data.gmvHub?.forEach((g: any) => { if (!monthSet.has(`${g.mes}/${g.ano}`)) monthSet.set(`${g.mes}/${g.ano}`, null); });
+                          const sorted = Array.from(monthSet.entries()).sort((a, b) => {
+                            const [mA, yA] = a[0].split('/'); const [mB, yB] = b[0].split('/');
+                            const iA = monthNames.findIndex(m => m.toLowerCase() === mA.substring(0,3).toLowerCase());
+                            const iB = monthNames.findIndex(m => m.toLowerCase() === mB.substring(0,3).toLowerCase());
+                            return (Number(yA) * 100 + iA) - (Number(yB) * 100 + iB);
+                          });
+                          const receitaMap = new Map<string, number>();
+                          sortedReceita.forEach((r: any) => receitaMap.set(`${r.mes}/${r.ano}`, r.valor));
+                          return sorted.map(([key]) => (
+                            <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
+                              {receitaMap.has(key) ? formatCurrency(receitaMap.get(key)!) : <span className="text-muted-foreground/40">—</span>}
+                            </td>
+                          ));
+                        })()}
+                      </tr>
+                    )}
+                    {/* Pedidos row */}
+                    {data.pedidosHub && data.pedidosHub.length > 0 && (
+                      <tr className="border-b border-border/30">
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 bg-muted/30">Pedidos</td>
+                        {(() => {
+                          const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                          const monthSet = new Map<string, any>();
+                          sortedReceita.forEach((r: any) => { monthSet.set(`${r.mes}/${r.ano}`, null); });
+                          data.pedidosHub?.forEach((p: any) => { monthSet.set(`${p.mes}/${p.ano}`, p); });
+                          data.gmvHub?.forEach((g: any) => { if (!monthSet.has(`${g.mes}/${g.ano}`)) monthSet.set(`${g.mes}/${g.ano}`, null); });
+                          const sorted = Array.from(monthSet.entries()).sort((a, b) => {
+                            const [mA, yA] = a[0].split('/'); const [mB, yB] = b[0].split('/');
+                            const iA = monthNames.findIndex(m => m.toLowerCase() === mA.substring(0,3).toLowerCase());
+                            const iB = monthNames.findIndex(m => m.toLowerCase() === mB.substring(0,3).toLowerCase());
+                            return (Number(yA) * 100 + iA) - (Number(yB) * 100 + iB);
+                          });
+                          const pedMap = new Map<string, number>();
+                          data.pedidosHub.forEach((p: any) => pedMap.set(`${p.mes}/${p.ano}`, p.quantidade));
+                          return sorted.map(([key]) => (
+                            <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
+                              {pedMap.has(key) ? pedMap.get(key)!.toLocaleString('pt-BR') : <span className="text-muted-foreground/40">—</span>}
+                            </td>
+                          ));
+                        })()}
+                      </tr>
+                    )}
+                    {/* GMV row */}
+                    {data.gmvHub && data.gmvHub.length > 0 && (
+                      <tr>
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 bg-muted/30">GMV</td>
+                        {(() => {
+                          const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                          const monthSet = new Map<string, any>();
+                          sortedReceita.forEach((r: any) => { monthSet.set(`${r.mes}/${r.ano}`, null); });
+                          data.pedidosHub?.forEach((p: any) => { if (!monthSet.has(`${p.mes}/${p.ano}`)) monthSet.set(`${p.mes}/${p.ano}`, null); });
+                          data.gmvHub?.forEach((g: any) => { monthSet.set(`${g.mes}/${g.ano}`, g); });
+                          const sorted = Array.from(monthSet.entries()).sort((a, b) => {
+                            const [mA, yA] = a[0].split('/'); const [mB, yB] = b[0].split('/');
+                            const iA = monthNames.findIndex(m => m.toLowerCase() === mA.substring(0,3).toLowerCase());
+                            const iB = monthNames.findIndex(m => m.toLowerCase() === mB.substring(0,3).toLowerCase());
+                            return (Number(yA) * 100 + iA) - (Number(yB) * 100 + iB);
+                          });
+                          const gmvMap = new Map<string, number>();
+                          data.gmvHub.forEach((g: any) => gmvMap.set(`${g.mes}/${g.ano}`, g.valor));
+                          return sorted.map(([key]) => (
+                            <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
+                              {gmvMap.has(key) ? formatCurrency(gmvMap.get(key)!) : <span className="text-muted-foreground/40">—</span>}
+                            </td>
+                          ));
+                        })()}
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
 
