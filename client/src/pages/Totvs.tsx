@@ -1120,6 +1120,16 @@ function TotvsContent() {
                     <span className="text-xs font-medium text-muted-foreground w-16">Passo 4:</span>
                     <span className="text-xs text-muted-foreground">Abra o portal TOTVS e clique no botão azul "Enviar para Base Ativa"</span>
                   </div>
+                  <div className="flex items-center gap-2 ml-[4.5rem]">
+                    <a
+                      href="https://suporte.totvs.com/portal/p/10098/autoatendimento-interno"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-primary underline hover:text-primary/80"
+                    >
+                      Abrir Portal TOTVS →
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
