@@ -150,3 +150,6 @@
 - [x] Renomear inconsistência "Ativo sem receita contábil" para "Contrato ativo sem receita contábil"
 - [x] Nova inconsistência: "Pedidos sem receita contábil" - clientes com pedidos a partir do último mês de receita disponível, mas sem receita, excluindo novos contratos posteriores ao último mês
 - [x] UI: Reorganizar seção expandida do cliente - juntar Pedidos e GMV em tabela única, reduzir poluição visual
+- [x] Fix: Meses duplicados na tabela expandida (normalizar formato de mês)
+- [x] Fix: Scroll horizontal da tabela deve iniciar à direita (meses recentes visíveis)
+- [x] Fix: Header "Mês" da tabela ficando por baixo das células ao scrolar (z-index)

@@ -1,6 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { formatCurrency, formatMonthYear, sortReceitaChronologically } from "@/lib/format";
+import { formatCurrency, formatMonthYear, sortReceitaChronologically, MONTH_ORDER } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,7 +41,7 @@ import {
   Copy,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { MultiSelect } from "@/components/MultiSelect";
 
 export default function Home() {
@@ -676,6 +676,18 @@ function ClienteDetailRow({
 }) {
   const { data, isLoading } = trpc.clientes.detail.useQuery({ codigoT });
   const [showContratos, setShowContratos] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to rightmost (most recent months) when data loads
+  useEffect(() => {
+    if (data && scrollRef.current) {
+      requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
+        }
+      });
+    }
+  }, [data]);
 
   // Sort receita chronologically
   const sortedReceita = useMemo(() => {
@@ -785,32 +797,35 @@ function ClienteDetailRow({
             </div>
 
             {/* Coluna direita: tabela de receita/pedidos/gmv */}
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto" ref={scrollRef}>
               {(sortedReceita.length > 0 || (data.pedidosHub && data.pedidosHub.length > 0) || (data.gmvHub && data.gmvHub.length > 0)) && (
                 <table className="w-full text-xs border-collapse">
                   <thead>
                     <tr className="border-b">
-                      <th className="text-left text-[9px] text-muted-foreground uppercase tracking-wider py-1 pr-3 whitespace-nowrap sticky left-0 bg-muted/30">Mês</th>
+                      <th className="text-left text-[9px] text-muted-foreground uppercase tracking-wider py-1 pr-3 whitespace-nowrap sticky left-0 z-10 bg-background">Mês</th>
                       {(() => {
-                        // Collect all unique months from all sources
+                        // Normalize month key: always use uppercase 3-letter + /ano
+                        const normalizeKey = (mes: string, ano: number) => {
+                          const norm = mes.substring(0, 3).toUpperCase();
+                          return `${norm}/${ano}`;
+                        };
                         const monthSet = new Map<string, {mes: string, ano: number, sortKey: number}>();
-                        const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
                         sortedReceita.forEach((r: any) => {
-                          const key = `${r.mes}/${r.ano}`;
-                          const idx = monthNames.indexOf(r.mes.charAt(0).toUpperCase() + r.mes.slice(1,3).toLowerCase());
+                          const key = normalizeKey(r.mes, r.ano);
+                          const idx = MONTH_ORDER[r.mes.substring(0,3).toUpperCase()] || 0;
                           monthSet.set(key, {mes: r.mes, ano: r.ano, sortKey: r.ano * 100 + idx});
                         });
                         data.pedidosHub?.forEach((p: any) => {
-                          const key = `${p.mes}/${p.ano}`;
+                          const key = normalizeKey(p.mes, p.ano);
                           if (!monthSet.has(key)) {
-                            const idx = monthNames.findIndex(m => m.toLowerCase() === p.mes.substring(0,3).toLowerCase());
+                            const idx = MONTH_ORDER[p.mes.substring(0,3).toUpperCase()] || 0;
                             monthSet.set(key, {mes: p.mes, ano: p.ano, sortKey: p.ano * 100 + idx});
                           }
                         });
                         data.gmvHub?.forEach((g: any) => {
-                          const key = `${g.mes}/${g.ano}`;
+                          const key = normalizeKey(g.mes, g.ano);
                           if (!monthSet.has(key)) {
-                            const idx = monthNames.findIndex(m => m.toLowerCase() === g.mes.substring(0,3).toLowerCase());
+                            const idx = MONTH_ORDER[g.mes.substring(0,3).toUpperCase()] || 0;
                             monthSet.set(key, {mes: g.mes, ano: g.ano, sortKey: g.ano * 100 + idx});
                           }
                         });
@@ -825,21 +840,26 @@ function ClienteDetailRow({
                     {/* Receita row */}
                     {sortedReceita.length > 0 && (
                       <tr className="border-b border-border/30">
-                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 bg-muted/30">Receita</td>
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background">Receita</td>
                         {(() => {
-                          const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-                          const monthSet = new Map<string, any>();
-                          sortedReceita.forEach((r: any) => { monthSet.set(`${r.mes}/${r.ano}`, r); });
-                          data.pedidosHub?.forEach((p: any) => { if (!monthSet.has(`${p.mes}/${p.ano}`)) monthSet.set(`${p.mes}/${p.ano}`, null); });
-                          data.gmvHub?.forEach((g: any) => { if (!monthSet.has(`${g.mes}/${g.ano}`)) monthSet.set(`${g.mes}/${g.ano}`, null); });
-                          const sorted = Array.from(monthSet.entries()).sort((a, b) => {
-                            const [mA, yA] = a[0].split('/'); const [mB, yB] = b[0].split('/');
-                            const iA = monthNames.findIndex(m => m.toLowerCase() === mA.substring(0,3).toLowerCase());
-                            const iB = monthNames.findIndex(m => m.toLowerCase() === mB.substring(0,3).toLowerCase());
-                            return (Number(yA) * 100 + iA) - (Number(yB) * 100 + iB);
+                          const normalizeKey = (mes: string, ano: number) => `${mes.substring(0,3).toUpperCase()}/${ano}`;
+                          const allKeys = new Map<string, number>();
+                          sortedReceita.forEach((r: any) => {
+                            const key = normalizeKey(r.mes, r.ano);
+                            const idx = MONTH_ORDER[r.mes.substring(0,3).toUpperCase()] || 0;
+                            allKeys.set(key, r.ano * 100 + idx);
                           });
+                          data.pedidosHub?.forEach((p: any) => {
+                            const key = normalizeKey(p.mes, p.ano);
+                            if (!allKeys.has(key)) allKeys.set(key, p.ano * 100 + (MONTH_ORDER[p.mes.substring(0,3).toUpperCase()] || 0));
+                          });
+                          data.gmvHub?.forEach((g: any) => {
+                            const key = normalizeKey(g.mes, g.ano);
+                            if (!allKeys.has(key)) allKeys.set(key, g.ano * 100 + (MONTH_ORDER[g.mes.substring(0,3).toUpperCase()] || 0));
+                          });
+                          const sorted = Array.from(allKeys.entries()).sort((a, b) => a[1] - b[1]);
                           const receitaMap = new Map<string, number>();
-                          sortedReceita.forEach((r: any) => receitaMap.set(`${r.mes}/${r.ano}`, r.valor));
+                          sortedReceita.forEach((r: any) => receitaMap.set(normalizeKey(r.mes, r.ano), Number(r.valor)));
                           return sorted.map(([key]) => (
                             <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
                               {receitaMap.has(key) ? formatCurrency(receitaMap.get(key)!) : <span className="text-muted-foreground/40">—</span>}
@@ -851,21 +871,25 @@ function ClienteDetailRow({
                     {/* Pedidos row */}
                     {data.pedidosHub && data.pedidosHub.length > 0 && (
                       <tr className="border-b border-border/30">
-                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 bg-muted/30">Pedidos</td>
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background">Pedidos</td>
                         {(() => {
-                          const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-                          const monthSet = new Map<string, any>();
-                          sortedReceita.forEach((r: any) => { monthSet.set(`${r.mes}/${r.ano}`, null); });
-                          data.pedidosHub?.forEach((p: any) => { monthSet.set(`${p.mes}/${p.ano}`, p); });
-                          data.gmvHub?.forEach((g: any) => { if (!monthSet.has(`${g.mes}/${g.ano}`)) monthSet.set(`${g.mes}/${g.ano}`, null); });
-                          const sorted = Array.from(monthSet.entries()).sort((a, b) => {
-                            const [mA, yA] = a[0].split('/'); const [mB, yB] = b[0].split('/');
-                            const iA = monthNames.findIndex(m => m.toLowerCase() === mA.substring(0,3).toLowerCase());
-                            const iB = monthNames.findIndex(m => m.toLowerCase() === mB.substring(0,3).toLowerCase());
-                            return (Number(yA) * 100 + iA) - (Number(yB) * 100 + iB);
+                          const normalizeKey = (mes: string, ano: number) => `${mes.substring(0,3).toUpperCase()}/${ano}`;
+                          const allKeys = new Map<string, number>();
+                          sortedReceita.forEach((r: any) => {
+                            const key = normalizeKey(r.mes, r.ano);
+                            allKeys.set(key, r.ano * 100 + (MONTH_ORDER[r.mes.substring(0,3).toUpperCase()] || 0));
                           });
+                          data.pedidosHub?.forEach((p: any) => {
+                            const key = normalizeKey(p.mes, p.ano);
+                            allKeys.set(key, p.ano * 100 + (MONTH_ORDER[p.mes.substring(0,3).toUpperCase()] || 0));
+                          });
+                          data.gmvHub?.forEach((g: any) => {
+                            const key = normalizeKey(g.mes, g.ano);
+                            if (!allKeys.has(key)) allKeys.set(key, g.ano * 100 + (MONTH_ORDER[g.mes.substring(0,3).toUpperCase()] || 0));
+                          });
+                          const sorted = Array.from(allKeys.entries()).sort((a, b) => a[1] - b[1]);
                           const pedMap = new Map<string, number>();
-                          data.pedidosHub.forEach((p: any) => pedMap.set(`${p.mes}/${p.ano}`, p.quantidade));
+                          data.pedidosHub.forEach((p: any) => pedMap.set(normalizeKey(p.mes, p.ano), Number(p.quantidade)));
                           return sorted.map(([key]) => (
                             <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
                               {pedMap.has(key) ? pedMap.get(key)!.toLocaleString('pt-BR') : <span className="text-muted-foreground/40">—</span>}
@@ -877,21 +901,25 @@ function ClienteDetailRow({
                     {/* GMV row */}
                     {data.gmvHub && data.gmvHub.length > 0 && (
                       <tr>
-                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 bg-muted/30">GMV</td>
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background">GMV</td>
                         {(() => {
-                          const monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-                          const monthSet = new Map<string, any>();
-                          sortedReceita.forEach((r: any) => { monthSet.set(`${r.mes}/${r.ano}`, null); });
-                          data.pedidosHub?.forEach((p: any) => { if (!monthSet.has(`${p.mes}/${p.ano}`)) monthSet.set(`${p.mes}/${p.ano}`, null); });
-                          data.gmvHub?.forEach((g: any) => { monthSet.set(`${g.mes}/${g.ano}`, g); });
-                          const sorted = Array.from(monthSet.entries()).sort((a, b) => {
-                            const [mA, yA] = a[0].split('/'); const [mB, yB] = b[0].split('/');
-                            const iA = monthNames.findIndex(m => m.toLowerCase() === mA.substring(0,3).toLowerCase());
-                            const iB = monthNames.findIndex(m => m.toLowerCase() === mB.substring(0,3).toLowerCase());
-                            return (Number(yA) * 100 + iA) - (Number(yB) * 100 + iB);
+                          const normalizeKey = (mes: string, ano: number) => `${mes.substring(0,3).toUpperCase()}/${ano}`;
+                          const allKeys = new Map<string, number>();
+                          sortedReceita.forEach((r: any) => {
+                            const key = normalizeKey(r.mes, r.ano);
+                            allKeys.set(key, r.ano * 100 + (MONTH_ORDER[r.mes.substring(0,3).toUpperCase()] || 0));
                           });
+                          data.pedidosHub?.forEach((p: any) => {
+                            const key = normalizeKey(p.mes, p.ano);
+                            if (!allKeys.has(key)) allKeys.set(key, p.ano * 100 + (MONTH_ORDER[p.mes.substring(0,3).toUpperCase()] || 0));
+                          });
+                          data.gmvHub?.forEach((g: any) => {
+                            const key = normalizeKey(g.mes, g.ano);
+                            allKeys.set(key, g.ano * 100 + (MONTH_ORDER[g.mes.substring(0,3).toUpperCase()] || 0));
+                          });
+                          const sorted = Array.from(allKeys.entries()).sort((a, b) => a[1] - b[1]);
                           const gmvMap = new Map<string, number>();
-                          data.gmvHub.forEach((g: any) => gmvMap.set(`${g.mes}/${g.ano}`, g.valor));
+                          data.gmvHub.forEach((g: any) => gmvMap.set(normalizeKey(g.mes, g.ano), Number(g.valor)));
                           return sorted.map(([key]) => (
                             <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
                               {gmvMap.has(key) ? formatCurrency(gmvMap.get(key)!) : <span className="text-muted-foreground/40">—</span>}
