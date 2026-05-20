@@ -173,3 +173,4 @@
 - [x] Navegação: link no sidebar visível apenas para o usuário autorizado
 - [x] Frontend: adicionar filtro por período de vencimento na tabela de resultados TOTVS
 - [x] Frontend: implementar exportação Excel (.xlsx) da consolidação TOTVS
+- [x] UX: Melhorar fluxo de conexão TOTVS - eliminar prompt de colagem manual de cookies, usar página intermediária com instruções claras e campo de input

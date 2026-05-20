@@ -24,6 +24,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import {
   Wifi,
   WifiOff,
   Plus,
@@ -36,6 +45,8 @@ import {
   Loader2,
   Search,
   RotateCcw,
+  ExternalLink,
+  KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -180,6 +191,9 @@ function TotvsContent() {
   const [vencimentoFrom, setVencimentoFrom] = useState("");
   const [vencimentoTo, setVencimentoTo] = useState("");
   const [startTime, setStartTime] = useState<number | null>(null);
+  const [showConnectDialog, setShowConnectDialog] = useState(false);
+  const [cookieInput, setCookieInput] = useState("");
+  const [connectStep, setConnectStep] = useState<1 | 2>(1);
   const abortRef = useRef(false);
 
   // ========== Queries ==========
@@ -218,36 +232,30 @@ function TotvsContent() {
   });
   const generateSingle = trpc.totvs.generateSingle.useMutation();
 
-  // ========== Login Popup ==========
-  const handleLogin = () => {
-    const popup = window.open(
-      "https://suporte.totvs.com/portal/p/10098/autoatendimento-interno",
-      "totvs_login",
-      "width=800,height=700,scrollbars=yes,resizable=yes"
-    );
-
-    if (!popup) {
-      toast.error("Popup bloqueado! Permita popups para este site.");
-      return;
-    }
-
-    toast.info(
-      "Faça login no portal TOTVS. Após concluir, clique em 'Confirmar Conexão'.",
-      { duration: 10000 }
-    );
+  // ========== Login Dialog ==========
+  const handleOpenConnect = () => {
+    setConnectStep(1);
+    setCookieInput("");
+    setShowConnectDialog(true);
   };
 
-  const handleConfirmConnection = () => {
-    // Ask user to paste cookies from browser DevTools
-    const cookies = prompt(
-      "Cole os cookies do portal TOTVS aqui.\n\n" +
-        "Para obter: abra DevTools (F12) no popup do TOTVS > Application > Cookies > suporte.totvs.com\n" +
-        "Copie todos os cookies no formato: nome=valor; nome2=valor2"
+  const handleOpenTotvsPortal = () => {
+    window.open(
+      "https://suporte.totvs.com/portal/p/10098/autoatendimento-interno",
+      "totvs_login",
+      "width=900,height=700,scrollbars=yes,resizable=yes"
     );
+    setConnectStep(2);
+  };
 
-    if (cookies && cookies.trim()) {
-      saveCookies.mutate({ cookies: cookies.trim() });
+  const handleSubmitCookies = () => {
+    if (!cookieInput.trim()) {
+      toast.error("Cole os cookies antes de confirmar");
+      return;
     }
+    saveCookies.mutate({ cookies: cookieInput.trim() });
+    setShowConnectDialog(false);
+    setCookieInput("");
   };
 
   // ========== Client Management ==========
@@ -590,11 +598,9 @@ function TotvsContent() {
                 <WifiOff className="h-3 w-3" />
                 Desconectado
               </Badge>
-              <Button size="sm" onClick={handleLogin}>
+              <Button size="sm" onClick={handleOpenConnect}>
+                <KeyRound className="h-3.5 w-3.5 mr-1.5" />
                 Conectar ao TOTVS
-              </Button>
-              <Button size="sm" variant="outline" onClick={handleConfirmConnection}>
-                Confirmar Conexão
               </Button>
             </div>
           )}
@@ -1020,6 +1026,96 @@ function TotvsContent() {
           )}
         </div>
       )}
+
+      {/* Connection Dialog */}
+      <Dialog open={showConnectDialog} onOpenChange={setShowConnectDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5" />
+              Conectar ao Portal TOTVS
+            </DialogTitle>
+            <DialogDescription>
+              Para acessar as fichas de faturamento, precisamos dos cookies de sessão do portal TOTVS.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {/* Step 1 */}
+            <div className={`space-y-2 p-3 rounded-md border ${
+              connectStep === 1 ? "border-primary bg-primary/5" : "border-border"
+            }`}>
+              <div className="flex items-center gap-2">
+                <div className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
+                  connectStep >= 2 ? "bg-green-100 text-green-700" : "bg-primary text-primary-foreground"
+                }`}>
+                  {connectStep >= 2 ? "✓" : "1"}
+                </div>
+                <span className="text-sm font-medium">Abrir o Portal TOTVS</span>
+              </div>
+              <p className="text-xs text-muted-foreground ml-8">
+                Clique abaixo para abrir o portal. Se já estiver logado, ele abrirá direto na página inicial.
+              </p>
+              <Button
+                size="sm"
+                variant={connectStep >= 2 ? "outline" : "default"}
+                className="ml-8"
+                onClick={handleOpenTotvsPortal}
+              >
+                <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                Abrir Portal TOTVS
+              </Button>
+            </div>
+
+            {/* Step 2 */}
+            <div className={`space-y-2 p-3 rounded-md border ${
+              connectStep === 2 ? "border-primary bg-primary/5" : "border-border"
+            }`}>
+              <div className="flex items-center gap-2">
+                <div className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
+                  connectStep === 2 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                }`}>
+                  2
+                </div>
+                <span className="text-sm font-medium">Copiar os cookies</span>
+              </div>
+              <div className="ml-8 space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  No popup do TOTVS, pressione <kbd className="px-1.5 py-0.5 text-xs bg-muted rounded border">F12</kbd> para abrir o DevTools.
+                  Vá em <strong>Application</strong> &rarr; <strong>Cookies</strong> &rarr; <strong>suporte.totvs.com</strong>.
+                  Selecione todos (Ctrl+A), copie e cole abaixo.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Ou na barra de endereço do popup, digite: <code className="px-1 py-0.5 bg-muted rounded text-xs">javascript:document.title=document.cookie</code> e copie o título da página.
+                </p>
+                <Textarea
+                  placeholder="Cole os cookies aqui (formato: nome=valor; nome2=valor2)"
+                  className="text-xs font-mono min-h-[80px]"
+                  value={cookieInput}
+                  onChange={(e) => setCookieInput(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowConnectDialog(false)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSubmitCookies}
+              disabled={!cookieInput.trim() || saveCookies.isPending}
+            >
+              {saveCookies.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <Wifi className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Conectar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
