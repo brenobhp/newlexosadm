@@ -133,3 +133,6 @@
 - [x] Organizações: ajustar lógica de upsert para usar chave composta (organizacaoId + codigoT) corretamente
 - [x] Organizações: garantir que importação sem codigoT/tenantId/nome não sobrescreva valores já preenchidos
 - [x] Organizações: botão exportar que copia registros em formato tab-separated para área de transferência (compatível Google Sheets)
+- [x] Lista clientes: mostrar CNPJ ao expandir linha do cliente
+- [x] Lista clientes: indicador de organização com contagem de outros clientes (+N)
+- [x] Lista clientes: botão exportar para clipboard (tab-separated) com colunas: OrganizacaoId, Nome Org, Código, Nome, CNPJ, Produto, Plano, MRR, Contratação, Status, meses receita contábil (últimos 13), receita por agrupador, Pedido Full, Pedido Coleta

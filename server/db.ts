@@ -504,7 +504,22 @@ export async function getClientesList(params: ClienteListParams) {
         AND p6.plano IS NOT NULL AND p6.plano != ''
         ORDER BY FIELD(ct6.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct6.data_assinatura_item DESC
         LIMIT 1
-      ) as plano
+      ) as plano,
+      (
+        SELECT COALESCE(SUM(ct7.valor_total_contrato), 0)
+        FROM contratos ct7
+        JOIN planos p7 ON p7.codigo_produto = ct7.codigo_produto
+        WHERE ct7.codigo_t = c.codigo_t
+        AND ct7.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p7.agrupador = 'Pedido Coleta'
+      ) as pedido_coleta,
+      (
+        SELECT COUNT(DISTINCT o2.codigo_t) - 1
+        FROM organizacoes o1
+        JOIN organizacoes o2 ON o2.organizacao_id = o1.organizacao_id
+        WHERE o1.codigo_t = c.codigo_t
+        AND o2.codigo_t IS NOT NULL
+      ) as org_outros_clientes
     FROM clientes c
     WHERE ${whereClause}
     ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
@@ -2030,4 +2045,374 @@ export async function getMRRMovementDetail(
     dataSituacao: r.plano ? (r.plano_data_situacao || null) : null,
     statusContrato: r.plano ? (r.plano_status || '') : '',
   }));
+}
+
+
+// ========== EXPORT HELPERS ==========
+
+export async function getClientesExport(params: ClienteListParams) {
+  const db = await getDb();
+  if (!db) return { rows: [], months: [], agrupadores: [] };
+
+  // Reuse the same WHERE clause logic from getClientesList
+  let whereClause = sql`1=1`;
+  if (params.search) {
+    const searchPattern = `%${params.search}%`;
+    whereClause = sql`(c.codigo_t LIKE ${searchPattern} OR c.nome LIKE ${searchPattern} OR c.nome_fantasia LIKE ${searchPattern})`;
+  }
+  if (params.filter === "lexos" || params.filter === undefined) {
+    const lexosCondition = sql`(
+      EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
+      OR EXISTS (SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t)
+      OR EXISTS (
+        SELECT 1 FROM contratos ct_f
+        JOIN planos p_f ON p_f.codigo_produto = ct_f.codigo_produto
+        WHERE ct_f.codigo_t = c.codigo_t
+      )
+    )`;
+    whereClause = sql`${whereClause} AND ${lexosCondition}`;
+  }
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato') {
+    const ativosCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_a
+      JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
+      WHERE ct_a.codigo_t = c.codigo_t AND ct_a.status_contrato IN ('ATIVO', 'TROCADO')
+    )`;
+    whereClause = sql`${whereClause} AND ${ativosCondition}`;
+  }
+  if (params.organizacaoId) {
+    const orgCondition = sql`EXISTS (
+      SELECT 1 FROM organizacoes o_f WHERE o_f.codigo_t = c.codigo_t AND o_f.organizacao_id = ${params.organizacaoId}
+    )`;
+    whereClause = sql`${whereClause} AND ${orgCondition}`;
+  }
+  // Inconsistency filter
+  if (params.inconsistencia && params.inconsistencia !== 'none') {
+    if (params.inconsistencia === 'semReceita') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_ir
+        JOIN planos p_ir ON p_ir.codigo_produto = ct_ir.codigo_produto
+        WHERE ct_ir.codigo_t = c.codigo_t AND ct_ir.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc_ir WHERE rc_ir.codigo_t = c.codigo_t
+      )`;
+    } else if (params.inconsistencia === 'semPlanoPrincipal') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_ip
+        JOIN planos p_ip2 ON p_ip2.codigo_produto = ct_ip.codigo_produto
+        WHERE ct_ip.codigo_t = c.codigo_t AND ct_ip.status_contrato IN ('ATIVO', 'TROCADO')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct2_ip
+        JOIN planos p_ip ON p_ip.codigo_produto = ct2_ip.codigo_produto
+        WHERE ct2_ip.codigo_t = c.codigo_t
+        AND ct2_ip.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p_ip.tipo_contrato LIKE '%Lexos RP%' OR p_ip.tipo_contrato LIKE '%Lexos HUB Principal%' OR p_ip.tipo_contrato = 'Lexos ERP' OR p_ip.tipo_contrato LIKE '%Lexus RP%' OR p_ip.tipo_contrato LIKE '%Lexus HUB Principal%' OR p_ip.tipo_contrato LIKE '%Lexus Hub Principal%')
+      ) AND EXISTS (
+        SELECT 1 FROM contratos ct3_ip
+        JOIN planos p3_ip ON p3_ip.codigo_produto = ct3_ip.codigo_produto
+        WHERE ct3_ip.codigo_t = c.codigo_t
+        AND ct3_ip.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p3_ip.agrupador != 'CNPJ Adicional' AND p3_ip.agrupador NOT LIKE '%CNPJ Adicional%'
+      )`;
+    } else if (params.inconsistencia === 'hubSemTenant') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_it
+        JOIN planos p_it ON p_it.codigo_produto = ct_it.codigo_produto
+        WHERE ct_it.codigo_t = c.codigo_t
+        AND ct_it.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p_it.produto LIKE '%HUB%' OR p_it.produto LIKE '%Hub%')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o_it
+        WHERE o_it.codigo_t = c.codigo_t
+        AND o_it.tenant_id IS NOT NULL
+      )`;
+    } else if (params.inconsistencia === 'hubSemPedidoColeta') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_ic
+        JOIN planos p_ic ON p_ic.codigo_produto = ct_ic.codigo_produto
+        WHERE ct_ic.codigo_t = c.codigo_t
+        AND ct_ic.status_contrato IN ('ATIVO', 'TROCADO')
+        AND (p_ic.produto LIKE '%HUB%' OR p_ic.produto LIKE '%Hub%')
+        AND p_ic.agrupador != 'CNPJ Adicional' AND p_ic.agrupador NOT LIKE '%CNPJ Adicional%'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct2_ic
+        JOIN planos p2_ic ON p2_ic.codigo_produto = ct2_ic.codigo_produto
+        WHERE ct2_ic.codigo_t = c.codigo_t
+        AND ct2_ic.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p2_ic.agrupador = 'Pedido Coleta'
+      )`;
+    } else if (params.inconsistencia === 'receitaSemContrato') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM receita_contabil rc_rsc
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult ON rc_rsc.mes = ult.mes AND rc_rsc.ano = ult.ano
+        WHERE rc_rsc.codigo_t = c.codigo_t AND rc_rsc.valor > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM contratos ct_rsc
+        JOIN planos p_rsc ON p_rsc.codigo_produto = ct_rsc.codigo_produto
+        CROSS JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult2
+        WHERE ct_rsc.codigo_t = c.codigo_t
+        AND ct_rsc.data_assinatura_item <= LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        AND (
+          ct_rsc.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
+          OR ct_rsc.data_situacao > LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        )
+      )`;
+    }
+  }
+  if (params.produtoFilter) {
+    const prodCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_pf
+      JOIN planos p_pf ON p_pf.codigo_produto = ct_pf.codigo_produto
+      WHERE ct_pf.codigo_t = c.codigo_t
+      AND ct_pf.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_pf.produto = ${params.produtoFilter}
+    )`;
+    whereClause = sql`${whereClause} AND ${prodCondition}`;
+  }
+  if (params.tipoPlanoFilter && params.tipoPlanoFilter.length > 0) {
+    let tipoInClause = sql`(`;
+    params.tipoPlanoFilter.forEach((val, idx) => {
+      tipoInClause = idx === 0 ? sql`${tipoInClause}${val}` : sql`${tipoInClause}, ${val}`;
+    });
+    tipoInClause = sql`${tipoInClause})`;
+    const tipoCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_tp
+      JOIN planos p_tp ON p_tp.codigo_produto = ct_tp.codigo_produto
+      WHERE ct_tp.codigo_t = c.codigo_t
+      AND ct_tp.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_tp.tipo_contrato IN ${tipoInClause}
+    )`;
+    whereClause = sql`${whereClause} AND ${tipoCondition}`;
+  }
+  if (params.agrupadorFilter && params.agrupadorFilter.length > 0) {
+    let agrupInClause = sql`(`;
+    params.agrupadorFilter.forEach((val, idx) => {
+      agrupInClause = idx === 0 ? sql`${agrupInClause}${val}` : sql`${agrupInClause}, ${val}`;
+    });
+    agrupInClause = sql`${agrupInClause})`;
+    const agrupCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_ag
+      JOIN planos p_ag ON p_ag.codigo_produto = ct_ag.codigo_produto
+      WHERE ct_ag.codigo_t = c.codigo_t
+      AND ct_ag.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_ag.agrupador IN ${agrupInClause}
+    )`;
+    whereClause = sql`${whereClause} AND ${agrupCondition}`;
+  }
+  if (params.planoFilter && params.planoFilter.length > 0) {
+    let planoInClause = sql`(`;
+    params.planoFilter.forEach((val, idx) => {
+      planoInClause = idx === 0 ? sql`${planoInClause}${val}` : sql`${planoInClause}, ${val}`;
+    });
+    planoInClause = sql`${planoInClause})`;
+    const planoCondition = sql`EXISTS (
+      SELECT 1 FROM contratos ct_pl
+      JOIN planos p_pl ON p_pl.codigo_produto = ct_pl.codigo_produto
+      WHERE ct_pl.codigo_t = c.codigo_t
+      AND ct_pl.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p_pl.plano IN ${planoInClause}
+    )`;
+    whereClause = sql`${whereClause} AND ${planoCondition}`;
+  }
+  if (params.dataContratacaoDe) {
+    const dataContratacaoDeCondition = sql`(
+      SELECT MIN(ct_dc.data_assinatura_item)
+      FROM contratos ct_dc
+      JOIN planos p_dc ON p_dc.codigo_produto = ct_dc.codigo_produto
+      WHERE ct_dc.codigo_t = c.codigo_t
+    ) >= ${params.dataContratacaoDe}`;
+    whereClause = sql`${whereClause} AND ${dataContratacaoDeCondition}`;
+  }
+  if (params.dataContratacaoAte) {
+    const dataContratacaoAteCondition = sql`(
+      SELECT MIN(ct_dca.data_assinatura_item)
+      FROM contratos ct_dca
+      JOIN planos p_dca ON p_dca.codigo_produto = ct_dca.codigo_produto
+      WHERE ct_dca.codigo_t = c.codigo_t
+    ) <= ${params.dataContratacaoAte}`;
+    whereClause = sql`${whereClause} AND ${dataContratacaoAteCondition}`;
+  }
+
+  // 1. Get the last 13 months available in receita_contabil
+  const monthsResult = await db.execute(sql`
+    SELECT DISTINCT mes, ano FROM receita_contabil
+    ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+    LIMIT 13
+  `);
+  const months: { mes: string; ano: number }[] = ((monthsResult as any)[0] || []).map((r: any) => ({
+    mes: r.mes,
+    ano: r.ano,
+  })).reverse(); // chronological order
+
+  // 2. Get all distinct agrupadores from planos
+  const agrupResult = await db.execute(sql`
+    SELECT DISTINCT agrupador FROM planos WHERE agrupador IS NOT NULL AND agrupador != '' ORDER BY agrupador
+  `);
+  const allAgrupadores: string[] = ((agrupResult as any)[0] || []).map((r: any) => r.agrupador);
+
+  // 3. Get all clients matching the filters (no pagination)
+  const clientsResult = await db.execute(sql`
+    SELECT 
+      c.codigo_t,
+      c.nome,
+      c.cnpj,
+      (
+        SELECT GROUP_CONCAT(DISTINCT p.produto SEPARATOR ' / ')
+        FROM contratos ct2
+        JOIN planos p ON p.codigo_produto = ct2.codigo_produto
+        WHERE ct2.codigo_t = c.codigo_t
+        AND ct2.status_contrato IN ('ATIVO', 'TROCADO')
+      ) as produtos,
+      (
+        SELECT p6.plano
+        FROM contratos ct6
+        JOIN planos p6 ON p6.codigo_produto = ct6.codigo_produto
+        WHERE ct6.codigo_t = c.codigo_t
+        AND p6.plano IS NOT NULL AND p6.plano != ''
+        ORDER BY FIELD(ct6.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct6.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano,
+      (
+        SELECT COALESCE(SUM(ct3.valor_total_contrato), 0)
+        FROM contratos ct3
+        JOIN planos p3 ON p3.codigo_produto = ct3.codigo_produto
+        WHERE ct3.codigo_t = c.codigo_t
+        AND ct3.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p3.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      ) as valor_contrato,
+      (
+        SELECT MIN(ct4.data_assinatura_item)
+        FROM contratos ct4
+        JOIN planos p4 ON p4.codigo_produto = ct4.codigo_produto
+        WHERE ct4.codigo_t = c.codigo_t
+      ) as data_contratacao,
+      CASE 
+        WHEN EXISTS (
+          SELECT 1 FROM contratos ct
+          JOIN planos p_sc ON p_sc.codigo_produto = ct.codigo_produto
+          WHERE ct.codigo_t = c.codigo_t 
+          AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+        ) THEN 'Ativo'
+        ELSE 'Inativo'
+      END as status_calculado,
+      (
+        SELECT COALESCE(SUM(ct5.valor_total_contrato), 0)
+        FROM contratos ct5
+        JOIN planos p5 ON p5.codigo_produto = ct5.codigo_produto
+        WHERE ct5.codigo_t = c.codigo_t
+        AND ct5.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p5.agrupador = 'Pedido Full'
+      ) as pedido_full,
+      (
+        SELECT COALESCE(SUM(ct7.valor_total_contrato), 0)
+        FROM contratos ct7
+        JOIN planos p7 ON p7.codigo_produto = ct7.codigo_produto
+        WHERE ct7.codigo_t = c.codigo_t
+        AND ct7.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p7.agrupador = 'Pedido Coleta'
+      ) as pedido_coleta,
+      (
+        SELECT o.organizacao_id FROM organizacoes o WHERE o.codigo_t = c.codigo_t LIMIT 1
+      ) as organizacao_id,
+      (
+        SELECT o.organizacao FROM organizacoes o WHERE o.codigo_t = c.codigo_t LIMIT 1
+      ) as organizacao_nome
+    FROM clientes c
+    WHERE ${whereClause}
+    ORDER BY c.nome ASC
+  `);
+
+  const clientRows = (clientsResult as any)[0] || [];
+  const codigoTs = clientRows.map((r: any) => r.codigo_t);
+
+  if (codigoTs.length === 0) {
+    return { rows: [], months, agrupadores: allAgrupadores };
+  }
+
+  // 4. Get receita contabil for all clients in the last 13 months
+  let receitaMap: Record<string, Record<string, number>> = {};
+  if (months.length > 0) {
+    // Build month conditions
+    let monthConditions = sql`(`;
+    months.forEach((m, idx) => {
+      const cond = sql`(rc.mes = ${m.mes} AND rc.ano = ${m.ano})`;
+      monthConditions = idx === 0 ? sql`${monthConditions}${cond}` : sql`${monthConditions} OR ${cond}`;
+    });
+    monthConditions = sql`${monthConditions})`;
+
+    const receitaResult = await db.execute(sql`
+      SELECT rc.codigo_t, rc.mes, rc.ano, rc.valor
+      FROM receita_contabil rc
+      WHERE rc.codigo_t IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
+      AND ${monthConditions}
+    `);
+    const receitaRows = (receitaResult as any)[0] || [];
+    for (const r of receitaRows) {
+      const key = `${r.mes}-${r.ano}`;
+      if (!receitaMap[r.codigo_t]) receitaMap[r.codigo_t] = {};
+      receitaMap[r.codigo_t][key] = Number(r.valor || 0);
+    }
+  }
+
+  // 5. Get receita by agrupador for all clients
+  let agrupadorMap: Record<string, Record<string, number>> = {};
+  if (allAgrupadores.length > 0) {
+    const agrupReceitaResult = await db.execute(sql`
+      SELECT ct.codigo_t, p.agrupador, COALESCE(SUM(ct.valor_total_contrato), 0) as total
+      FROM contratos ct
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE ct.codigo_t IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
+      AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      AND p.agrupador IS NOT NULL AND p.agrupador != ''
+      GROUP BY ct.codigo_t, p.agrupador
+    `);
+    const agrupRows = (agrupReceitaResult as any)[0] || [];
+    for (const r of agrupRows) {
+      if (!agrupadorMap[r.codigo_t]) agrupadorMap[r.codigo_t] = {};
+      agrupadorMap[r.codigo_t][r.agrupador] = Number(r.total || 0);
+    }
+  }
+
+  // 6. Build export rows
+  const rows = clientRows.map((c: any) => {
+    const row: Record<string, any> = {
+      organizacao_id: c.organizacao_id || '',
+      organizacao_nome: c.organizacao_nome || '',
+      codigo_t: c.codigo_t,
+      nome: c.nome || '',
+      cnpj: c.cnpj || '',
+      produto: c.produtos || '',
+      plano: c.plano || '',
+      mrr: Number(c.valor_contrato || 0),
+      data_contratacao: c.data_contratacao || '',
+      status: c.status_calculado || '',
+    };
+
+    // Add monthly receita
+    for (const m of months) {
+      const key = `${m.mes}-${m.ano}`;
+      row[`receita_${key}`] = receitaMap[c.codigo_t]?.[key] || 0;
+    }
+
+    // Add agrupador receita
+    for (const agr of allAgrupadores) {
+      row[`agrup_${agr}`] = agrupadorMap[c.codigo_t]?.[agr] || 0;
+    }
+
+    // Add pedido full and coleta
+    row.pedido_full = Number(c.pedido_full || 0);
+    row.pedido_coleta = Number(c.pedido_coleta || 0);
+
+    return row;
+  });
+
+  return { rows, months, agrupadores: allAgrupadores };
 }

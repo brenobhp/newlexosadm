@@ -38,7 +38,9 @@ import {
   Building2,
   FileText,
   X,
+  Copy,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useState, useMemo, useEffect } from "react";
 import { MultiSelect } from "@/components/MultiSelect";
 
@@ -58,6 +60,7 @@ export default function Home() {
   const [planoFilter, setPlanoFilter] = useState<string[]>([]);
   const [dataContratacaoDe, setDataContratacaoDe] = useState<string>("");
   const [dataContratacaoAte, setDataContratacaoAte] = useState<string>("");
+  const [isExporting, setIsExporting] = useState(false);
 
   // Handle URL params for deep linking from Analytics drill-down
   useEffect(() => {
@@ -137,6 +140,90 @@ export default function Home() {
     return <span className="ml-1 text-primary">{sortDir === "asc" ? "↑" : "↓"}</span>;
   };
 
+  const exportUtils = trpc.useUtils();
+
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      const exportData = await exportUtils.clientes.export.fetch({
+        search: search || undefined,
+        filter,
+        statusFilter,
+        organizacaoId: orgFilter?.id || undefined,
+        inconsistencia: inconsistencia !== "none" ? inconsistencia : undefined,
+        produtoFilter: produtoFilter !== "todos" ? produtoFilter : undefined,
+        tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
+        agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
+        planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
+        dataContratacaoDe: dataContratacaoDe || undefined,
+        dataContratacaoAte: dataContratacaoAte || undefined,
+      });
+
+      if (!exportData || exportData.rows.length === 0) {
+        toast.error("Nenhum dado para exportar");
+        return;
+      }
+
+      const { rows, months, agrupadores } = exportData;
+
+      // Build headers
+      const headers = [
+        'OrganizacaoId', 'Nome Organização', 'Código', 'Nome', 'CNPJ',
+        'Produto', 'Plano', 'MRR', 'Contratação', 'Status',
+      ];
+      // Add month headers
+      for (const m of months) {
+        headers.push(`${m.mes}/${m.ano}`);
+      }
+      // Add agrupador headers
+      for (const agr of agrupadores) {
+        headers.push(`Receita ${agr}`);
+      }
+      headers.push('Pedido Full', 'Pedido Coleta');
+
+      // Build rows
+      const lines = [headers.join('\t')];
+      for (const row of rows) {
+        const cells = [
+          row.organizacao_id,
+          row.organizacao_nome,
+          row.codigo_t,
+          row.nome,
+          row.cnpj,
+          row.produto,
+          row.plano,
+          Number(row.mrr).toFixed(2).replace('.', ','),
+          row.data_contratacao ? new Date(row.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : '',
+          row.status,
+        ];
+        // Add month values
+        for (const m of months) {
+          const key = `receita_${m.mes}-${m.ano}`;
+          const val = Number(row[key] || 0);
+          cells.push(val ? val.toFixed(2).replace('.', ',') : '');
+        }
+        // Add agrupador values
+        for (const agr of agrupadores) {
+          const val = Number(row[`agrup_${agr}`] || 0);
+          cells.push(val ? val.toFixed(2).replace('.', ',') : '');
+        }
+        cells.push(
+          Number(row.pedido_full || 0) ? Number(row.pedido_full).toFixed(2).replace('.', ',') : '',
+          Number(row.pedido_coleta || 0) ? Number(row.pedido_coleta).toFixed(2).replace('.', ',') : '',
+        );
+        lines.push(cells.join('\t'));
+      }
+
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success(`${rows.length} clientes copiados para a área de transferência`);
+    } catch (err) {
+      toast.error("Erro ao exportar dados");
+      console.error(err);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-4 md:space-y-6">
       {/* Header */}
@@ -165,6 +252,16 @@ export default function Home() {
               Receita Contábil{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
             </Badge>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs gap-1.5"
+            onClick={handleExport}
+            disabled={isExporting}
+          >
+            <Copy className="h-3.5 w-3.5" />
+            {isExporting ? 'Exportando...' : 'Exportar'}
+          </Button>
         </div>
       </div>
 
@@ -501,7 +598,15 @@ function ClienteRow({
           )}
         </TableCell>
         <TableCell className="font-mono text-xs text-muted-foreground whitespace-nowrap">
-          {cliente.codigo_t}
+          <span className="inline-flex items-center gap-1">
+            {cliente.codigo_t}
+            {Number(cliente.org_outros_clientes) > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-[9px] font-medium text-blue-600 bg-blue-50 rounded px-1 py-0.5" title={`Organização com mais ${cliente.org_outros_clientes} cliente(s)`}>
+                <Building2 className="h-2.5 w-2.5" />
+                +{cliente.org_outros_clientes}
+              </span>
+            )}
+          </span>
         </TableCell>
         <TableCell className="font-medium text-sm max-w-[150px] md:max-w-[250px] truncate">
           {cliente.nome || "—"}
@@ -679,6 +784,14 @@ function ClienteDetailRow({
 
           {/* Dados Complementares */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+            <div className="space-y-0.5">
+              <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
+                CNPJ
+              </p>
+              <p className="text-xs md:text-sm font-medium font-mono">
+                {cliente.cnpj || '—'}
+              </p>
+            </div>
             <div className="space-y-0.5">
               <p className="text-[9px] md:text-[10px] text-muted-foreground uppercase tracking-wider">
                 Data Contratação

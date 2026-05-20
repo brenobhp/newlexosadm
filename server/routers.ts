@@ -42,6 +42,7 @@ import {
   getDistinctPlanos,
   createPlano,
   getMRRByPlano,
+  getClientesExport,
 } from "./db";
 
 // Admin-only procedure
@@ -141,6 +142,26 @@ export const appRouter = router({
     planos: protectedProcedure
       .query(async () => {
         return getDistinctPlanos();
+      }),
+
+    export: protectedProcedure
+      .input(
+        z.object({
+          search: z.string().optional(),
+          filter: z.enum(["lexos", "todos"]).optional(),
+          statusFilter: z.enum(["ativos", "todos"]).optional(),
+          organizacaoId: z.string().optional(),
+          inconsistencia: z.string().optional(),
+          produtoFilter: z.string().optional(),
+          tipoPlanoFilter: z.array(z.string()).optional(),
+          agrupadorFilter: z.array(z.string()).optional(),
+          planoFilter: z.array(z.string()).optional(),
+          dataContratacaoDe: z.string().optional(),
+          dataContratacaoAte: z.string().optional(),
+        })
+      )
+      .query(async ({ input }) => {
+        return getClientesExport(input);
       }),
   }),
 
