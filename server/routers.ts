@@ -47,6 +47,8 @@ import {
   getGmvHubData,
   upsertPedidosHub,
   getPedidosHubData,
+  getOrganizacoesHub,
+  getOrganizacaoHubDetail,
 } from "./db";
 import { totvsRouter } from "./totvs";
 
@@ -426,6 +428,19 @@ export const appRouter = router({
           return { success: true };
         }),
     }),
+  }),
+
+  // ========== ORGANIZAÇÕES HUB ==========
+  organizacoesHub: router({
+    list: protectedProcedure.query(async () => {
+      return getOrganizacoesHub();
+    }),
+
+    detail: protectedProcedure
+      .input(z.object({ organizacaoId: z.string() }))
+      .query(async ({ input }) => {
+        return getOrganizacaoHubDetail(input.organizacaoId);
+      }),
   }),
 
   // ========== TOTVS FICHA DE FATURAMENTO ==========

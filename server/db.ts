@@ -2791,3 +2791,115 @@ export async function getPedidosHubData() {
 
   return { rows, months };
 }
+
+// ===== Organizações Hub =====
+
+/**
+ * List organizations that have a tenant_id filled.
+ * For each org, compute:
+ * - MRR: sum of valor_total_contrato from active contracts of all linked clients,
+ *   joined with planos (excluding Pedido Coleta / Pedido Full agrupadores)
+ * - Plano: identified from the contract linked to a tipo_contrato with plano column filled
+ */
+export async function getOrganizacoesHub() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const result = await db.execute(sql`
+    SELECT 
+      o.organizacao_id,
+      o.organizacao as nome,
+      o.tenant_id,
+      (
+        SELECT COALESCE(SUM(ct.valor_total_contrato), 0)
+        FROM organizacoes o2
+        JOIN contratos ct ON ct.codigo_t = o2.codigo_t
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto
+        WHERE o2.organizacao_id = o.organizacao_id
+        AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+        AND p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      ) as mrr,
+      (
+        SELECT p2.plano
+        FROM organizacoes o3
+        JOIN contratos ct2 ON ct2.codigo_t = o3.codigo_t
+        JOIN planos p2 ON p2.codigo_produto = ct2.codigo_produto
+        WHERE o3.organizacao_id = o.organizacao_id
+        AND p2.plano IS NOT NULL AND p2.plano != ''
+        ORDER BY FIELD(ct2.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct2.data_assinatura_item DESC
+        LIMIT 1
+      ) as plano,
+      (
+        SELECT COUNT(DISTINCT o4.codigo_t)
+        FROM organizacoes o4
+        WHERE o4.organizacao_id = o.organizacao_id
+        AND o4.codigo_t IS NOT NULL
+      ) as total_clientes
+    FROM organizacoes o
+    WHERE o.tenant_id IS NOT NULL
+    GROUP BY o.organizacao_id, o.organizacao, o.tenant_id
+    ORDER BY nome ASC
+  `);
+
+  return (result as any)[0] || [];
+}
+
+/**
+ * Get detail for an organization (expanded row):
+ * - Linked clients (codigo_t, nome)
+ * - Pedidos and GMV by month
+ */
+export async function getOrganizacaoHubDetail(organizacaoId: string) {
+  const db = await getDb();
+  if (!db) return null;
+
+  // Get the org info including tenant_id
+  const orgResult = await db.execute(sql`
+    SELECT organizacao_id, organizacao, tenant_id
+    FROM organizacoes
+    WHERE organizacao_id = ${organizacaoId} AND tenant_id IS NOT NULL
+    LIMIT 1
+  `);
+  const org = (orgResult as any)[0]?.[0];
+  if (!org) return null;
+
+  // Get linked clients
+  const clientsResult = await db.execute(sql`
+    SELECT o.codigo_t, c.nome, c.nome_fantasia
+    FROM organizacoes o
+    LEFT JOIN clientes c ON c.codigo_t = o.codigo_t
+    WHERE o.organizacao_id = ${organizacaoId}
+    AND o.codigo_t IS NOT NULL
+    ORDER BY c.nome ASC
+  `);
+  const clientes = (clientsResult as any)[0] || [];
+
+  // Get pedidos
+  const pedidosResult = await db.execute(sql`
+    SELECT mes, ano, quantidade FROM pedidos_hub
+    WHERE tenant_id = ${org.tenant_id}
+    ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+  `);
+  const pedidos = ((pedidosResult as any)[0] || []).map((r: any) => ({
+    mes: r.mes, ano: r.ano, quantidade: Number(r.quantidade || 0),
+  }));
+
+  // Get GMV
+  const gmvResult = await db.execute(sql`
+    SELECT mes, ano, valor FROM gmv_hub
+    WHERE tenant_id = ${org.tenant_id}
+    ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+  `);
+  const gmv = ((gmvResult as any)[0] || []).map((r: any) => ({
+    mes: r.mes, ano: r.ano, valor: Number(r.valor || 0),
+  }));
+
+  return {
+    organizacaoId: org.organizacao_id,
+    nome: org.organizacao,
+    tenantId: org.tenant_id,
+    clientes,
+    pedidos,
+    gmv,
+  };
+}

@@ -45,6 +45,7 @@ import { Badge } from "./ui/badge";
 
 const mainMenuItems = [
   { icon: LayoutDashboard, label: "Clientes", path: "/" },
+  { icon: Building2, label: "Organizações Hub", path: "/organizacoes-hub" },
   { icon: BarChart3, label: "Analytics", path: "/analytics" },
 ];
 

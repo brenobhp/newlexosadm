@@ -191,3 +191,10 @@
 - [x] Frontend: polling de progresso em tempo real mostrando "10/1000" com estimativa de tempo
 - [x] Frontend: remover exportação para Sheets (dados ficam no banco)
 - [x] Frontend: exibir resultados salvos no banco (não mais transientes em memória)
+
+## Tela Organizações Hub
+- [x] Backend: procedure listagem organizações com tenant_id preenchido (nome, MRR agregado, plano)
+- [x] Backend: procedure detalhes expandidos (tenant_id, clientes vinculados, pedidos, GMV)
+- [x] Frontend: página OrganizacoesHub com tabela e linha expansível
+- [x] Frontend: mostrar tenant_id, códigos de cliente, tabela pedidos/GMV na expansão
+- [x] Navegação: link no sidebar abaixo de Clientes
