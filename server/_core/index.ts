@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/totvs-extension_f8aefa7a.zip");
+    res.redirect("/manus-storage/totvs-extension_4c8bcfd7.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension

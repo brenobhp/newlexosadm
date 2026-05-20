@@ -504,19 +504,33 @@ export const totvsRouter = router({
             const errJson = JSON.parse(sessionResult.body);
             if (errJson.message?.message) errMsg = errJson.message.message;
             else if (errJson.message) errMsg = typeof errJson.message === 'string' ? errJson.message : JSON.stringify(errJson.message);
-          } catch {}
+            else if (errJson.content) errMsg = `${errJson.content}: ${JSON.stringify(errJson)}`;
+          } catch {
+            // Not JSON - include raw body snippet
+            errMsg += ` - ${sessionResult.body.substring(0, 200)}`;
+          }
           return { success: false, error: errMsg, expired: false, records: [] };
         }
 
-        // Verify the session was created successfully
+        // Verify the session was created successfully (200 but content=ERROR)
         try {
           const sessionJson = JSON.parse(sessionResult.body);
           if (sessionJson.content === "ERROR") {
-            const errMsg = sessionJson.message?.message || "Erro ao criar sessão do cliente";
+            let errMsg = "Erro ao criar sess\u00e3o do cliente";
+            if (sessionJson.message?.message) errMsg = sessionJson.message.message;
+            else if (typeof sessionJson.message === 'string') errMsg = sessionJson.message;
+            else if (sessionJson.message) errMsg = JSON.stringify(sessionJson.message);
+            console.log(`[TOTVS] createCustomerSession ERROR response: ${JSON.stringify(sessionJson)}`);
             return { success: false, error: errMsg, expired: false, records: [] };
           }
+          if (sessionJson.content !== "OK") {
+            return { success: false, error: `Resposta inesperada: ${sessionResult.body.substring(0, 200)}`, expired: false, records: [] };
+          }
         } catch {
-          // Not JSON, might be OK
+          // Not JSON - check if it's an HTML error page
+          if (sessionResult.body.includes("<html") || sessionResult.body.includes("<!DOCTYPE")) {
+            return { success: false, error: "Sess\u00e3o expirada (redirecionado para login)", expired: true, records: [] };
+          }
         }
 
         // Update cookies if server sent new ones
