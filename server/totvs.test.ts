@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 
-// We need to test the parser independently. Since it's not exported, we'll replicate it here
-// or test via the router. For now, let's test the parser logic directly.
+// ========== SpreadsheetML Parser Tests ==========
+// Replicate the parser logic locally for unit testing (same as in background.js)
 
 function parseCells(rowContent: string): string[] {
   const cells: string[] = [];
@@ -168,57 +168,46 @@ describe("parseCells", () => {
   });
 });
 
-// ========== Extension Results Store Tests ==========
-import {
-  storeExtensionResults,
-  appendExtensionResults,
-  clearExtensionResults,
-} from "./totvs";
+// ========== Customer Code Cleanup Tests ==========
+describe("cleanCustomerCode", () => {
+  // Replicate the function from server/totvs.ts
+  function cleanCustomerCode(code: string): string {
+    if (!code) return code;
+    return code.replace(/\.0+$/, "");
+  }
 
-describe("TOTVS Extension Results Store", () => {
-  const testUserId = 999;
-
-  it("should store and clear results for a user", () => {
-    const data = {
-      records: [{ CLIEN_FATU: "ABC", NOME_CLIEN: "Test Client" }],
-      errors: [] as { code: string; error: string }[],
-      dateFrom: "20250101",
-      dateTo: "20250131",
-      generatedAt: Date.now(),
-    };
-
-    storeExtensionResults(testUserId, data);
-    clearExtensionResults(testUserId);
-    // Should not throw
+  it("should remove .00 suffix", () => {
+    expect(cleanCustomerCode("TDCL01.00")).toBe("TDCL01");
   });
 
-  it("should append records incrementally", () => {
-    clearExtensionResults(testUserId);
-    appendExtensionResults(testUserId, "CLIENT1", [{ CLIEN_FATU: "CLIENT1", VAL_TOTAL: "100,00" }], null, "20250101", "20250131");
-    appendExtensionResults(testUserId, "CLIENT2", [{ CLIEN_FATU: "CLIENT2", VAL_TOTAL: "200,00" }], null, "20250101", "20250131");
-    // Should not throw
-    clearExtensionResults(testUserId);
+  it("should remove .0 suffix", () => {
+    expect(cleanCustomerCode("ABC123.0")).toBe("ABC123");
   });
 
-  it("should handle errors in append", () => {
-    clearExtensionResults(testUserId);
-    appendExtensionResults(testUserId, "FAIL1", [], "Erro de conexão", "20250101", "20250131");
-    appendExtensionResults(testUserId, "FAIL2", [], "Timeout", "20250101", "20250131");
-    // Should not throw
-    clearExtensionResults(testUserId);
+  it("should remove .000 suffix", () => {
+    expect(cleanCustomerCode("XYZ.000")).toBe("XYZ");
   });
 
-  it("should not affect other users when clearing", () => {
-    const otherUserId = 888;
-    clearExtensionResults(testUserId);
-    clearExtensionResults(otherUserId);
+  it("should not modify codes without .00", () => {
+    expect(cleanCustomerCode("TDCL01")).toBe("TDCL01");
+  });
 
-    appendExtensionResults(testUserId, "CLIENT1", [{ CLIEN_FATU: "CLIENT1" }], null, "20250101", "20250131");
-    appendExtensionResults(otherUserId, "CLIENT2", [{ CLIEN_FATU: "CLIENT2" }], null, "20250101", "20250131");
+  it("should not modify codes with .01 (not all zeros)", () => {
+    expect(cleanCustomerCode("TDCL01.01")).toBe("TDCL01.01");
+  });
 
-    clearExtensionResults(testUserId);
-    // Other user's data should still be there — no error
-    appendExtensionResults(otherUserId, "CLIENT3", [{ CLIEN_FATU: "CLIENT3" }], null, "20250101", "20250131");
-    clearExtensionResults(otherUserId);
+  it("should handle empty string", () => {
+    expect(cleanCustomerCode("")).toBe("");
+  });
+});
+
+// ========== Backend module exports test ==========
+describe("TOTVS module exports", () => {
+  it("should export createJob, appendJobResults, completeJob, totvsRouter", async () => {
+    const mod = await import("./totvs");
+    expect(typeof mod.createJob).toBe("function");
+    expect(typeof mod.appendJobResults).toBe("function");
+    expect(typeof mod.completeJob).toBe("function");
+    expect(typeof mod.totvsRouter).toBe("object");
   });
 });

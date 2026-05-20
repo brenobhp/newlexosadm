@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/totvs-extension_7678ea7b.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension_8f445eb1.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -65,48 +65,60 @@ async function startServer() {
     }
   });
 
-  // TOTVS Extension - receive parsed billing results from the extension
-  // The extension makes TOTVS API calls directly (with credentials:include)
-  // and sends the parsed results here for storage/display
-  app.post("/api/totvs-extension/receive-results", async (req, res) => {
+  // Helper: validate extension JWT token
+  async function validateExtensionToken(req: express.Request): Promise<{ userId: number; email: string } | null> {
+    const { jwtVerify } = await import("jose");
+    const { ENV } = await import("./env");
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+    const token = authHeader.slice(7);
+    const secret = new TextEncoder().encode(ENV.cookieSecret);
     try {
-      const { jwtVerify } = await import("jose");
-      const { ENV } = await import("./env");
-      // Validate Bearer token
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return res.status(401).json({ error: "Token ausente" });
-      }
-      const token = authHeader.slice(7);
-      const secret = new TextEncoder().encode(ENV.cookieSecret);
-      let payload: any;
-      try {
-        const result = await jwtVerify(token, secret);
-        payload = result.payload;
-      } catch {
-        return res.status(401).json({ error: "Token inválido ou expirado" });
-      }
-      if (payload.purpose !== "totvs-extension" || payload.email !== "breno.pinheiro@totvs.com.br") {
-        return res.status(403).json({ error: "Acesso restrito" });
+      const result = await jwtVerify(token, secret);
+      const payload = result.payload as any;
+      if (payload.purpose !== "totvs-extension" || payload.email !== "breno.pinheiro@totvs.com.br") return null;
+      return { userId: payload.userId, email: payload.email };
+    } catch {
+      return null;
+    }
+  }
+
+  // TOTVS Extension - create a new generation job
+  app.post("/api/totvs-extension/create-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, totalClients, dateFrom, dateTo } = req.body;
+      if (!jobId || !totalClients) {
+        return res.status(400).json({ error: "jobId e totalClients são obrigatórios" });
       }
 
-      const { clientCode, records, error, dateFrom, dateTo } = req.body;
+      const { createJob } = await import("../totvs");
+      await createJob(user.userId, jobId, totalClients, dateFrom || "", dateTo || "");
+      return res.json({ success: true, jobId });
+    } catch (err: any) {
+      console.error("[TOTVS Extension create-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  // TOTVS Extension - receive parsed billing results (per client)
+  app.post("/api/totvs-extension/receive-results", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, clientCode, records, error, dateFrom, dateTo } = req.body;
       if (!clientCode || typeof clientCode !== "string") {
         return res.status(400).json({ error: "clientCode é obrigatório" });
       }
+      if (!jobId) {
+        return res.status(400).json({ error: "jobId é obrigatório" });
+      }
 
-      const { appendExtensionResults } = await import("../totvs");
-      const userId = payload.userId as number;
-
-      appendExtensionResults(
-        userId,
-        clientCode,
-        records || [],
-        error || null,
-        dateFrom || "",
-        dateTo || ""
-      );
-
+      const { appendJobResults } = await import("../totvs");
+      await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "");
       return res.json({ success: true, message: `Resultados recebidos para ${clientCode}` });
     } catch (err: any) {
       console.error("[TOTVS Extension receive-results]", err);
@@ -114,33 +126,20 @@ async function startServer() {
     }
   });
 
-  // TOTVS Extension - clear stored results (called before starting a new batch)
-  app.post("/api/totvs-extension/clear-results", async (req, res) => {
+  // TOTVS Extension - mark job as completed
+  app.post("/api/totvs-extension/complete-job", async (req, res) => {
     try {
-      const { jwtVerify } = await import("jose");
-      const { ENV } = await import("./env");
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return res.status(401).json({ error: "Token ausente" });
-      }
-      const token = authHeader.slice(7);
-      const secret = new TextEncoder().encode(ENV.cookieSecret);
-      let payload: any;
-      try {
-        const result = await jwtVerify(token, secret);
-        payload = result.payload;
-      } catch {
-        return res.status(401).json({ error: "Token inválido ou expirado" });
-      }
-      if (payload.purpose !== "totvs-extension" || payload.email !== "breno.pinheiro@totvs.com.br") {
-        return res.status(403).json({ error: "Acesso restrito" });
-      }
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
 
-      const { clearExtensionResults } = await import("../totvs");
-      clearExtensionResults(payload.userId as number);
+      const { jobId } = req.body;
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { completeJob } = await import("../totvs");
+      await completeJob(user.userId, jobId);
       return res.json({ success: true });
     } catch (err: any) {
-      console.error("[TOTVS Extension clear-results]", err);
+      console.error("[TOTVS Extension complete-job]", err);
       return res.status(500).json({ error: "Erro interno" });
     }
   });

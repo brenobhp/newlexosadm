@@ -184,3 +184,10 @@
 - [x] Redesign: Backend recebe resultados da extensão via endpoint REST
 - [x] Redesign: Frontend comunica com extensão via window.postMessage para disparar geração
 - [x] Redesign: Remover lógica de proxy TOTVS do backend (não funciona sem cookies do browser)
+- [x] Schema: tabela totvs_faturamento para persistir registros de ficha de faturamento no banco
+- [x] Backend: salvar resultados da extensão na tabela totvs_faturamento (não mais em memória)
+- [x] Backend: limpar ".00" do código do cliente (CLIEN_FATU) antes de salvar
+- [x] Backend: endpoint de progresso que retorna current/total/estimativa durante geração
+- [x] Frontend: polling de progresso em tempo real mostrando "10/1000" com estimativa de tempo
+- [x] Frontend: remover exportação para Sheets (dados ficam no banco)
+- [x] Frontend: exibir resultados salvos no banco (não mais transientes em memória)

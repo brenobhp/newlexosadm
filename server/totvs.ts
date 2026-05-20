@@ -1,21 +1,22 @@
 /**
- * TOTVS Ficha de Faturamento — Backend module (Redesigned)
+ * TOTVS Ficha de Faturamento — Backend module (v3 - DB persistence + progress)
  * 
  * Architecture: The Chrome extension makes TOTVS API calls directly (using
  * credentials:include which sends HttpOnly cookies automatically), parses the
- * SpreadsheetML response, and sends the parsed results to this backend via REST.
+ * SpreadsheetML response, and sends the parsed results here for storage/display.
  * 
  * This module handles:
  * - Client list CRUD (which TOTVS customer codes to generate for)
- * - Receiving and storing parsed billing results from the extension
- * - Serving stored results to the frontend
+ * - Receiving and storing parsed billing results from the extension into DB
+ * - Job progress tracking (current/total/estimated time)
+ * - Serving stored results from the database
  */
 import { protectedProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getDb } from "./db";
-import { totvsClientes } from "../drizzle/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { totvsClientes, totvsFaturamento, totvsJobs } from "../drizzle/schema";
+import { eq, and, sql, desc } from "drizzle-orm";
 
 // Allowed user email for this module
 const ALLOWED_EMAIL = "breno.pinheiro@totvs.com.br";
@@ -28,48 +29,115 @@ const totvsProcedure = protectedProcedure.use(({ ctx, next }) => {
   return next({ ctx });
 });
 
-// ========== In-memory results store ==========
-// Results are stored in memory per user session (they're transient — generated on demand)
-interface StoredResults {
-  records: Record<string, any>[];
-  errors: { code: string; error: string }[];
-  dateFrom: string;
-  dateTo: string;
-  generatedAt: number;
+// ========== Helper: Clean customer code (remove .00 suffix) ==========
+function cleanCustomerCode(code: string): string {
+  if (!code) return code;
+  // Remove trailing .00, .0, etc. (e.g., "TDCL01.00" -> "TDCL01")
+  return code.replace(/\.0+$/, "");
 }
 
-const resultsStore = new Map<number, StoredResults>();
+// ========== Job management (called from REST endpoints) ==========
 
-// Public function to store results from the REST endpoint
-export function storeExtensionResults(userId: number, data: StoredResults) {
-  resultsStore.set(userId, data);
+export async function createJob(userId: number, jobId: string, totalClients: number, dateFrom: string, dateTo: string) {
+  const db = await getDb();
+  if (!db) return;
+  await db.insert(totvsJobs).values({
+    id: jobId,
+    userId,
+    status: "running",
+    totalClients,
+    processedClients: 0,
+    successCount: 0,
+    errorCount: 0,
+    totalRecords: 0,
+    dateFrom,
+    dateTo,
+  });
 }
 
-// Public function to append results incrementally (extension sends per-client)
-export function appendExtensionResults(
+export async function appendJobResults(
   userId: number,
+  jobId: string,
   clientCode: string,
   records: Record<string, any>[],
   error: string | null,
   dateFrom: string,
   dateTo: string
 ) {
-  let existing = resultsStore.get(userId);
-  if (!existing) {
-    existing = { records: [], errors: [], dateFrom, dateTo, generatedAt: Date.now() };
-    resultsStore.set(userId, existing);
-  }
+  const db = await getDb();
+  if (!db) return;
+
+  const cleanCode = cleanCustomerCode(clientCode);
+
   if (error) {
-    existing.errors.push({ code: clientCode, error });
+    // Update job progress with error
+    await db.execute(sql`
+      UPDATE totvs_jobs 
+      SET processed_clients = processed_clients + 1,
+          error_count = error_count + 1,
+          errors_json = CASE 
+            WHEN errors_json IS NULL THEN ${JSON.stringify([{ code: cleanCode, error }])}
+            ELSE JSON_ARRAY_APPEND(errors_json, '$', JSON_OBJECT('code', ${cleanCode}, 'error', ${error}))
+          END
+      WHERE id = ${jobId} AND user_id = ${userId}
+    `);
   } else {
-    existing.records.push(...records);
+    // Insert records into totvs_faturamento
+    if (records.length > 0) {
+      const BATCH_SIZE = 100;
+      for (let i = 0; i < records.length; i += BATCH_SIZE) {
+        const batch = records.slice(i, i + BATCH_SIZE);
+        const values = batch.map((r) => ({
+          userId,
+          jobId,
+          clienteFatu: cleanCustomerCode(r.CLIEN_FATU || r.clienteFatu || clientCode),
+          nomeClien: r.NOME_CLIEN || r.nomeClien || null,
+          contrato: r.CONTRATO || r.contrato || null,
+          proposta: r.PROPOSTA || r.proposta || null,
+          condPagto: r.COND_PAGTO || r.condPagto || null,
+          produto: r.PRODUTO || r.produto || null,
+          descpro: r.DESCPRO || r.descpro || null,
+          quant: r.QUANT || r.quant || null,
+          un: r.UN || r.un || null,
+          valUnit: r.VAL_UNIT || r.valUnit || null,
+          valTotal: r.VAL_TOTAL || r.valTotal || null,
+          perRateio: r.PER_RATEIO || r.perRateio || null,
+          qtdRateio: r.QTD_RATEIO || r.qtdRateio || null,
+          compet: r.COMPET || r.compet || null,
+          rps: r.RPS || r.rps || null,
+          nfEletr: r.NF_ELETR || r.nfEletr || null,
+          emissao: r.EMISSAO || r.emissao || null,
+          vencto: r.VENCTO || r.vencto || null,
+          parcela: r.PARCELA || r.parcela || null,
+          valLiqd: r.VAL_LIQD || r.valLiqd || null,
+          mennota: r.MENNOTA || r.mennota || null,
+          dateFrom,
+          dateTo,
+        }));
+
+        await db.insert(totvsFaturamento).values(values);
+      }
+    }
+
+    // Update job progress with success
+    await db.execute(sql`
+      UPDATE totvs_jobs 
+      SET processed_clients = processed_clients + 1,
+          success_count = success_count + 1,
+          total_records = total_records + ${records.length}
+      WHERE id = ${jobId} AND user_id = ${userId}
+    `);
   }
-  existing.generatedAt = Date.now();
 }
 
-// Clear results for a user
-export function clearExtensionResults(userId: number) {
-  resultsStore.delete(userId);
+export async function completeJob(userId: number, jobId: string) {
+  const db = await getDb();
+  if (!db) return;
+  await db.execute(sql`
+    UPDATE totvs_jobs 
+    SET status = 'completed', completed_at = NOW()
+    WHERE id = ${jobId} AND user_id = ${userId}
+  `);
 }
 
 // ========== Router ==========
@@ -80,28 +148,113 @@ export const totvsRouter = router({
     return { hasAccess: ctx.user?.email === ALLOWED_EMAIL };
   }),
 
-  // Get extension connection status (checks if extension has been configured)
+  // Get extension connection status
   extensionStatus: totvsProcedure.query(({ ctx }) => {
-    // The extension is considered "connected" if it has a valid token
-    // This is checked client-side via postMessage to the extension
-    // Here we just confirm the module is accessible
     return { moduleEnabled: true };
   }),
 
-  // Get stored results from the last extension generation
-  getResults: totvsProcedure.query(({ ctx }) => {
-    const stored = resultsStore.get(ctx.user!.id);
-    if (!stored) {
-      return { hasResults: false, records: [], errors: [], dateFrom: "", dateTo: "", generatedAt: 0 };
-    }
-    return { hasResults: true, ...stored };
+  // Get job progress (for polling during generation)
+  jobProgress: totvsProcedure
+    .input(z.object({ jobId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) return null;
+
+      const [job] = await db
+        .select()
+        .from(totvsJobs)
+        .where(and(eq(totvsJobs.id, input.jobId), eq(totvsJobs.userId, ctx.user!.id)));
+
+      if (!job) return null;
+
+      // Calculate estimated time remaining
+      const elapsed = Date.now() - new Date(job.startedAt).getTime();
+      const processed = job.processedClients;
+      const total = job.totalClients;
+      let estimatedRemaining = 0;
+
+      if (processed > 0 && processed < total) {
+        const avgTimePerClient = elapsed / processed;
+        estimatedRemaining = Math.round(avgTimePerClient * (total - processed));
+      }
+
+      return {
+        jobId: job.id,
+        status: job.status,
+        totalClients: job.totalClients,
+        processedClients: job.processedClients,
+        successCount: job.successCount,
+        errorCount: job.errorCount,
+        totalRecords: job.totalRecords,
+        estimatedRemainingMs: estimatedRemaining,
+        errors: job.errorsJson ? JSON.parse(job.errorsJson) : [],
+      };
+    }),
+
+  // Get the latest job for the user
+  latestJob: totvsProcedure.query(async ({ ctx }) => {
+    const db = await getDb();
+    if (!db) return null;
+
+    const [job] = await db
+      .select()
+      .from(totvsJobs)
+      .where(eq(totvsJobs.userId, ctx.user!.id))
+      .orderBy(desc(totvsJobs.startedAt))
+      .limit(1);
+
+    return job || null;
   }),
 
-  // Clear stored results
-  clearResults: totvsProcedure.mutation(({ ctx }) => {
-    clearExtensionResults(ctx.user!.id);
-    return { success: true };
+  // Get results from a specific job
+  getResults: totvsProcedure
+    .input(z.object({ jobId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) return { records: [], total: 0 };
+
+      const records = await db
+        .select()
+        .from(totvsFaturamento)
+        .where(and(
+          eq(totvsFaturamento.userId, ctx.user!.id),
+          eq(totvsFaturamento.jobId, input.jobId)
+        ));
+
+      return { records, total: records.length };
+    }),
+
+  // List all jobs for the user (history)
+  listJobs: totvsProcedure.query(async ({ ctx }) => {
+    const db = await getDb();
+    if (!db) return [];
+
+    return db
+      .select()
+      .from(totvsJobs)
+      .where(eq(totvsJobs.userId, ctx.user!.id))
+      .orderBy(desc(totvsJobs.startedAt))
+      .limit(20);
   }),
+
+  // Delete a job and its records
+  deleteJob: totvsProcedure
+    .input(z.object({ jobId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+
+      await db.delete(totvsFaturamento).where(and(
+        eq(totvsFaturamento.userId, ctx.user!.id),
+        eq(totvsFaturamento.jobId, input.jobId)
+      ));
+      await db.delete(totvsJobs).where(and(
+        eq(totvsJobs.id, input.jobId),
+        eq(totvsJobs.userId, ctx.user!.id)
+      ));
+
+      return { success: true };
+    }),
 
   // ========== Client Management ==========
   clientes: router({

@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -47,39 +47,35 @@ import {
   ExternalLink,
   KeyRound,
   Plug,
+  Clock,
+  History,
 } from "lucide-react";
 import { toast } from "sonner";
 
 // ========== Types ==========
 interface BillingRecord {
-  CLIEN_FATU: string;
-  NOME_CLIEN: string;
-  CONTRATO: string;
-  PROPOSTA: string;
-  COND_PAGTO: string;
-  PRODUTO: string;
-  DESCPRO: string;
-  QUANT: string;
-  UN: string;
-  VAL_UNIT: string;
-  VAL_TOTAL: string;
-  PER_RATEIO: string;
-  QTD_RATEIO: string;
-  COMPET: string;
-  RPS: string;
-  NF_ELETR: string;
-  EMISSAO: string;
-  VENCTO: string;
-  PARCELA: string;
-  VAL_LIQD: string;
-  MENNOTA: string;
-}
-
-interface LogEntry {
-  code: string;
-  status: "success" | "error" | "pending";
-  message?: string;
-  recordCount?: number;
+  id: number;
+  clienteFatu: string;
+  nomeClien: string | null;
+  contrato: string | null;
+  proposta: string | null;
+  condPagto: string | null;
+  produto: string | null;
+  descpro: string | null;
+  quant: string | null;
+  un: string | null;
+  valUnit: string | null;
+  valTotal: string | null;
+  perRateio: string | null;
+  qtdRateio: string | null;
+  compet: string | null;
+  rps: string | null;
+  nfEletr: string | null;
+  emissao: string | null;
+  vencto: string | null;
+  parcela: string | null;
+  valLiqd: string | null;
+  mennota: string | null;
 }
 
 // ========== Helper Functions ==========
@@ -89,7 +85,7 @@ function formatDateBR(dateStr: string): string {
   return `${dateStr.substring(6, 8)}/${dateStr.substring(4, 6)}/${dateStr.substring(0, 4)}`;
 }
 
-function parseDecimalBR(val: string): number {
+function parseDecimalBR(val: string | null): number {
   if (!val) return 0;
   const cleaned = val.replace(/\./g, "").replace(",", ".");
   return parseFloat(cleaned) || 0;
@@ -101,6 +97,14 @@ function formatCurrencyBR(val: number): string {
     currency: "BRL",
     minimumFractionDigits: 2,
   });
+}
+
+function formatDuration(ms: number): string {
+  if (ms <= 0) return "";
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.floor((ms % 60000) / 1000);
+  if (minutes > 0) return `~${minutes}min ${seconds}s`;
+  return `~${seconds}s`;
 }
 
 function getDateShortcut(type: string): { from: string; to: string } {
@@ -119,18 +123,18 @@ function getDateShortcut(type: string): { from: string; to: string } {
       };
     }
     case "previous": {
-      const pm = month === 1 ? 12 : month - 1;
-      const py = month === 1 ? year - 1 : year;
+      const prevMonth = month === 1 ? 12 : month - 1;
+      const prevYear = month === 1 ? year - 1 : year;
       return {
-        from: `${py}${pad(pm)}01`,
-        to: `${py}${pad(pm)}${pad(lastDay(py, pm))}`,
+        from: `${prevYear}${pad(prevMonth)}01`,
+        to: `${prevYear}${pad(prevMonth)}${pad(lastDay(prevYear, prevMonth))}`,
       };
     }
     case "last3": {
-      const startMonth = month - 2 <= 0 ? month - 2 + 12 : month - 2;
-      const startYear = month - 2 <= 0 ? year - 1 : year;
+      const startMonth = month <= 3 ? month + 9 : month - 3;
+      const startYear = month <= 3 ? year - 1 : year;
       return {
-        from: `${startYear}${pad(startMonth)}01`,
+        from: `${startYear}${pad(startMonth + 1)}01`,
         to: `${year}${pad(month)}${pad(lastDay(year, month))}`,
       };
     }
@@ -178,17 +182,13 @@ function TotvsContent() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
-  const [progress, setProgress] = useState({ current: 0, total: 0 });
-  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [currentJobId, setCurrentJobId] = useState<string | null>(null);
   const [results, setResults] = useState<BillingRecord[]>([]);
-  const [errors, setErrors] = useState<{ code: string; error: string }[]>([]);
   const [searchFilter, setSearchFilter] = useState("");
   const [clienteFilter, setClienteFilter] = useState("all");
   const [vencimentoFrom, setVencimentoFrom] = useState("");
   const [vencimentoTo, setVencimentoTo] = useState("");
-  const [startTime, setStartTime] = useState<number | null>(null);
   const [showSetupDialog, setShowSetupDialog] = useState(false);
-  const abortRef = useRef(false);
 
   // Extension state
   const [extensionInstalled, setExtensionInstalled] = useState(false);
@@ -198,7 +198,24 @@ function TotvsContent() {
 
   // ========== Queries ==========
   const clientesList = trpc.totvs.clientes.list.useQuery();
-  const utils = trpc.useUtils();
+  const jobsList = trpc.totvs.listJobs.useQuery();
+
+  // Job progress polling (only when generating)
+  const jobProgress = trpc.totvs.jobProgress.useQuery(
+    { jobId: currentJobId || "" },
+    {
+      enabled: !!currentJobId && isGenerating,
+      refetchInterval: isGenerating ? 2000 : false,
+    }
+  );
+
+  // Job results (after generation completes)
+  const jobResults = trpc.totvs.getResults.useQuery(
+    { jobId: currentJobId || "" },
+    {
+      enabled: !!currentJobId && !isGenerating,
+    }
+  );
 
   // ========== Mutations ==========
   const addClientes = trpc.totvs.clientes.add.useMutation({
@@ -213,6 +230,12 @@ function TotvsContent() {
       clientesList.refetch();
       setSelectedIds(new Set());
       toast.success("Clientes removidos");
+    },
+  });
+  const deleteJob = trpc.totvs.deleteJob.useMutation({
+    onSuccess: () => {
+      jobsList.refetch();
+      toast.success("Job removido");
     },
   });
 
@@ -247,8 +270,15 @@ function TotvsContent() {
           }
           break;
 
+        case "BA360_JOB_STARTED":
+          // Extension created the job — start polling immediately
+          if (event.data.jobId) {
+            setCurrentJobId(event.data.jobId);
+          }
+          break;
+
         case "BA360_GENERATE_RESULT":
-          handleBatchResult(event.data);
+          handleBatchComplete(event.data);
           break;
       }
     };
@@ -259,13 +289,11 @@ function TotvsContent() {
 
   // Check extension status on mount and periodically
   useEffect(() => {
-    // Initial check with small delay to let extension content script load
     const timer = setTimeout(() => {
       checkExtensionStatus();
       checkTotvsSession();
     }, 500);
 
-    // Periodic check every 10s
     const interval = setInterval(() => {
       checkExtensionStatus();
       checkTotvsSession();
@@ -277,59 +305,50 @@ function TotvsContent() {
     };
   }, [checkExtensionStatus, checkTotvsSession]);
 
-  // Handle batch generation result from extension
-  const handleBatchResult = (data: any) => {
-    setIsGenerating(false);
+  // When job progress shows completed, stop generating
+  useEffect(() => {
+    if (jobProgress.data?.status === "completed" && isGenerating) {
+      setIsGenerating(false);
+      toast.success(
+        `Concluído! ${jobProgress.data.successCount} clientes ok, ${jobProgress.data.errorCount} com erro, ${jobProgress.data.totalRecords} registros`
+      );
+      setActiveTab("resultados");
+      jobsList.refetch();
+    }
+  }, [jobProgress.data?.status]);
 
-    if (!data.success && data.error) {
+  // Load results when jobResults data arrives
+  useEffect(() => {
+    if (jobResults.data?.records) {
+      setResults(jobResults.data.records as BillingRecord[]);
+    }
+  }, [jobResults.data]);
+
+  // Handle batch generation complete message from extension
+  const handleBatchComplete = (data: any) => {
+    if (!data.success && data.error && !data.jobId) {
+      // Error before job was created
+      setIsGenerating(false);
       toast.error(data.error);
       return;
     }
 
-    if (data.results) {
-      const newLogs: LogEntry[] = [];
-      const allErrors: { code: string; error: string }[] = [];
-
-      for (const r of data.results) {
-        if (r.success) {
-          newLogs.push({ code: r.clientCode, status: "success", recordCount: r.rowCount });
-        } else {
-          newLogs.push({ code: r.clientCode, status: "error", message: r.error });
-          allErrors.push({ code: r.clientCode, error: r.error });
-        }
-      }
-
-      setLogs(newLogs);
-      setErrors(allErrors);
-      setProgress({ current: data.totalClients, total: data.totalClients });
-
-      // Fetch results from backend (extension sent them there)
-      fetchResultsFromBackend();
-
-      toast.success(
-        `Concluído! ${data.successCount} clientes ok, ${data.errorCount} com erro`
-      );
-      setActiveTab("resultados");
+    if (data.jobId) {
+      setCurrentJobId(data.jobId);
     }
-  };
 
-  // Fetch stored results from backend
-  const storedResults = trpc.totvs.getResults.useQuery(undefined, {
-    enabled: false, // Manual fetch only
-  });
-
-  const fetchResultsFromBackend = async () => {
-    const result = await storedResults.refetch();
-    if (result.data?.hasResults) {
-      setResults(result.data.records as BillingRecord[]);
-      setErrors(result.data.errors);
+    // The polling will detect completion via job status
+    // But if extension reports session expired, show error immediately
+    if (!data.success && data.error) {
+      setIsGenerating(false);
+      toast.error(data.error);
+      jobsList.refetch();
     }
   };
 
   // ========== Setup Dialog ==========
   const handleOpenSetup = () => {
     setShowSetupDialog(true);
-    // Generate extension token
     fetch("/api/totvs-extension/token", { credentials: "include" })
       .then((r) => r.json())
       .then((data) => {
@@ -406,12 +425,8 @@ function TotvsContent() {
 
     setIsGenerating(true);
     setActiveTab("gerar");
-    setProgress({ current: 0, total: selectedCodes.length });
-    setLogs(selectedCodes.map((code) => ({ code, status: "pending" as const })));
     setResults([]);
-    setErrors([]);
-    setStartTime(Date.now());
-    abortRef.current = false;
+    setCurrentJobId(null);
 
     // Send generation request to extension via postMessage
     window.postMessage({
@@ -423,43 +438,49 @@ function TotvsContent() {
   };
 
   const handleAbort = () => {
-    abortRef.current = true;
     setIsGenerating(false);
-    toast.info("Geração interrompida (a extensão pode continuar em background)");
+    toast.info("Geração interrompida no frontend (extensão pode continuar em background)");
   };
 
-  // ========== Export ==========
+  // ========== Load previous job results ==========
+  const handleLoadJob = (jobId: string) => {
+    setCurrentJobId(jobId);
+    setIsGenerating(false);
+    setActiveTab("resultados");
+  };
+
+  // ========== Filtered results ==========
   const filteredResults = useMemo(() => {
     let filtered = results;
     if (clienteFilter !== "all") {
-      filtered = filtered.filter((r) => r.CLIEN_FATU === clienteFilter);
+      filtered = filtered.filter((r) => r.clienteFatu === clienteFilter);
     }
     if (searchFilter) {
       const search = searchFilter.toLowerCase();
       filtered = filtered.filter(
         (r) =>
-          r.PRODUTO?.toLowerCase().includes(search) ||
-          r.DESCPRO?.toLowerCase().includes(search) ||
-          r.NF_ELETR?.toLowerCase().includes(search) ||
-          r.NOME_CLIEN?.toLowerCase().includes(search) ||
-          r.CONTRATO?.toLowerCase().includes(search)
+          r.produto?.toLowerCase().includes(search) ||
+          r.descpro?.toLowerCase().includes(search) ||
+          r.nfEletr?.toLowerCase().includes(search) ||
+          r.nomeClien?.toLowerCase().includes(search) ||
+          r.contrato?.toLowerCase().includes(search)
       );
     }
     if (vencimentoFrom) {
       filtered = filtered.filter((r) => {
-        if (!r.VENCTO) return false;
-        const normalized = r.VENCTO.includes("/")
-          ? r.VENCTO.split("/").reverse().join("")
-          : r.VENCTO.replace(/-/g, "");
+        if (!r.vencto) return false;
+        const normalized = r.vencto.includes("/")
+          ? r.vencto.split("/").reverse().join("")
+          : r.vencto.replace(/-/g, "");
         return normalized >= vencimentoFrom;
       });
     }
     if (vencimentoTo) {
       filtered = filtered.filter((r) => {
-        if (!r.VENCTO) return false;
-        const normalized = r.VENCTO.includes("/")
-          ? r.VENCTO.split("/").reverse().join("")
-          : r.VENCTO.replace(/-/g, "");
+        if (!r.vencto) return false;
+        const normalized = r.vencto.includes("/")
+          ? r.vencto.split("/").reverse().join("")
+          : r.vencto.replace(/-/g, "");
         return normalized <= vencimentoTo;
       });
     }
@@ -467,41 +488,22 @@ function TotvsContent() {
   }, [results, clienteFilter, searchFilter, vencimentoFrom, vencimentoTo]);
 
   const totals = useMemo(() => {
-    const valTotal = filteredResults.reduce((sum, r) => sum + parseDecimalBR(r.VAL_TOTAL), 0);
-    const valLiqd = filteredResults.reduce((sum, r) => sum + parseDecimalBR(r.VAL_LIQD), 0);
+    const valTotal = filteredResults.reduce((sum, r) => sum + parseDecimalBR(r.valTotal), 0);
+    const valLiqd = filteredResults.reduce((sum, r) => sum + parseDecimalBR(r.valLiqd), 0);
     return { count: filteredResults.length, valTotal, valLiqd };
   }, [filteredResults]);
 
   const uniqueClients = useMemo(() => {
     const set = new Map<string, string>();
     results.forEach((r) => {
-      if (r.CLIEN_FATU && !set.has(r.CLIEN_FATU)) {
-        set.set(r.CLIEN_FATU, r.NOME_CLIEN || r.CLIEN_FATU);
+      if (r.clienteFatu && !set.has(r.clienteFatu)) {
+        set.set(r.clienteFatu, r.nomeClien || r.clienteFatu);
       }
     });
     return Array.from(set.entries());
   }, [results]);
 
-  const handleCopyTSV = () => {
-    const headers = [
-      "Cliente", "Nome", "Contrato", "Proposta", "Produto", "Descrição",
-      "Qtd", "Vl Unit", "Vl Total", "Competência", "NF", "Emissão",
-      "Vencimento", "Parcela", "Vl Líquido",
-    ];
-    const rows = filteredResults.map((r) =>
-      [
-        r.CLIEN_FATU, r.NOME_CLIEN, r.CONTRATO, r.PROPOSTA, r.PRODUTO,
-        r.DESCPRO, r.QUANT, r.VAL_UNIT, r.VAL_TOTAL, r.COMPET,
-        r.NF_ELETR, r.EMISSAO, r.VENCTO, r.PARCELA, r.VAL_LIQD,
-      ].join("\t")
-    );
-    const tsv = [headers.join("\t"), ...rows].join("\n");
-    navigator.clipboard.writeText(tsv).then(
-      () => toast.success(`${filteredResults.length} registros copiados para a área de transferência`),
-      () => toast.error("Erro ao copiar")
-    );
-  };
-
+  // ========== Export ==========
   const handleExportCSV = () => {
     const headers = [
       "CLIEN_FATU", "NOME_CLIEN", "CONTRATO", "PROPOSTA", "COND_PAGTO",
@@ -509,9 +511,17 @@ function TotvsContent() {
       "PER_RATEIO", "QTD_RATEIO", "COMPET", "RPS", "NF_ELETR",
       "EMISSAO", "VENCTO", "PARCELA", "VAL_LIQD", "MENNOTA",
     ];
+    const fieldMap: Record<string, keyof BillingRecord> = {
+      CLIEN_FATU: "clienteFatu", NOME_CLIEN: "nomeClien", CONTRATO: "contrato",
+      PROPOSTA: "proposta", COND_PAGTO: "condPagto", PRODUTO: "produto",
+      DESCPRO: "descpro", QUANT: "quant", UN: "un", VAL_UNIT: "valUnit",
+      VAL_TOTAL: "valTotal", PER_RATEIO: "perRateio", QTD_RATEIO: "qtdRateio",
+      COMPET: "compet", RPS: "rps", NF_ELETR: "nfEletr", EMISSAO: "emissao",
+      VENCTO: "vencto", PARCELA: "parcela", VAL_LIQD: "valLiqd", MENNOTA: "mennota",
+    };
     const rows = filteredResults.map((r) =>
       headers.map((h) => {
-        const val = (r as any)[h] || "";
+        const val = (r[fieldMap[h]] as string) || "";
         if (val.includes(",") || val.includes('"') || val.includes("\n")) {
           return `"${val.replace(/"/g, '""')}"`;
         }
@@ -537,8 +547,16 @@ function TotvsContent() {
       "PER_RATEIO", "QTD_RATEIO", "COMPET", "RPS", "NF_ELETR",
       "EMISSAO", "VENCTO", "PARCELA", "VAL_LIQD", "MENNOTA",
     ];
+    const fieldMap: Record<string, keyof BillingRecord> = {
+      CLIEN_FATU: "clienteFatu", NOME_CLIEN: "nomeClien", CONTRATO: "contrato",
+      PROPOSTA: "proposta", COND_PAGTO: "condPagto", PRODUTO: "produto",
+      DESCPRO: "descpro", QUANT: "quant", UN: "un", VAL_UNIT: "valUnit",
+      VAL_TOTAL: "valTotal", PER_RATEIO: "perRateio", QTD_RATEIO: "qtdRateio",
+      COMPET: "compet", RPS: "rps", NF_ELETR: "nfEletr", EMISSAO: "emissao",
+      VENCTO: "vencto", PARCELA: "parcela", VAL_LIQD: "valLiqd", MENNOTA: "mennota",
+    };
     const data = filteredResults.map((r) =>
-      headers.reduce((obj, h) => ({ ...obj, [h]: (r as any)[h] || "" }), {})
+      headers.reduce((obj, h) => ({ ...obj, [h]: (r[fieldMap[h]] as string) || "" }), {})
     );
     const ws = XLSX.utils.json_to_sheet(data, { header: headers });
     const wb = XLSX.utils.book_new();
@@ -547,20 +565,11 @@ function TotvsContent() {
     toast.success("Excel exportado");
   };
 
-  // ========== Time Estimate ==========
-  const timeEstimate = useMemo(() => {
-    if (!startTime || progress.current === 0) return "";
-    const elapsed = Date.now() - startTime;
-    const avgPerItem = elapsed / progress.current;
-    const remaining = (progress.total - progress.current) * avgPerItem;
-    const minutes = Math.floor(remaining / 60000);
-    const seconds = Math.floor((remaining % 60000) / 1000);
-    if (minutes > 0) return `~${minutes}min ${seconds}s restantes`;
-    return `~${seconds}s restantes`;
-  }, [startTime, progress]);
-
   // Connection status derived from extension state
   const isConnected = extensionInstalled && extensionConfigured && totvsSessionActive;
+
+  // Progress data from polling
+  const progressData = jobProgress.data;
 
   // ========== Render ==========
   return (
@@ -844,96 +853,126 @@ function TotvsContent() {
               </div>
             )}
 
-            {/* Progress */}
-            {(isGenerating || progress.current > 0) && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium">
-                    {isGenerating ? (
-                      <span className="flex items-center gap-2">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Gerando via extensão...
-                      </span>
-                    ) : (
-                      `${progress.current} / ${progress.total} clientes`
-                    )}
+            {/* Progress (real-time from DB polling) */}
+            {isGenerating && progressData && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-semibold flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {progressData.processedClients} / {progressData.totalClients}
                   </span>
-                  <span className="text-muted-foreground">{timeEstimate}</span>
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5" />
+                    {progressData.estimatedRemainingMs > 0
+                      ? `${formatDuration(progressData.estimatedRemainingMs)} restantes`
+                      : "Calculando..."}
+                  </span>
                 </div>
-                {!isGenerating && progress.total > 0 && (
-                  <Progress value={(progress.current / progress.total) * 100} />
-                )}
-                {isGenerating && (
-                  <Progress value={undefined} className="animate-pulse" />
-                )}
+                <Progress
+                  value={(progressData.processedClients / progressData.totalClients) * 100}
+                />
                 <div className="flex gap-4 text-xs text-muted-foreground">
                   <span className="text-green-600">
-                    ✓ {logs.filter((l) => l.status === "success").length} sucesso
+                    ✓ {progressData.successCount} sucesso
                   </span>
                   <span className="text-red-600">
-                    ✗ {logs.filter((l) => l.status === "error").length} erros
+                    ✗ {progressData.errorCount} erros
                   </span>
-                  <span>{results.length} registros</span>
+                  <span>{progressData.totalRecords} registros</span>
                 </div>
               </div>
             )}
 
-            {/* Log */}
-            {logs.length > 0 && !isGenerating && (
-              <div className="max-h-[200px] overflow-y-auto border rounded-md p-2 bg-muted/30 space-y-0.5">
-                {logs.map((log, i) => (
-                  <div key={i} className="flex items-center gap-2 text-xs font-mono">
-                    {log.status === "success" ? (
-                      <CheckCircle2 className="h-3 w-3 text-green-600 shrink-0" />
-                    ) : log.status === "error" ? (
-                      <XCircle className="h-3 w-3 text-red-600 shrink-0" />
-                    ) : (
-                      <Loader2 className="h-3 w-3 text-muted-foreground shrink-0 animate-spin" />
-                    )}
-                    <span className="font-medium">{log.code}</span>
-                    {log.status === "success" ? (
-                      <span className="text-muted-foreground">
-                        {log.recordCount} registros
-                      </span>
-                    ) : log.status === "error" ? (
-                      <span className="text-red-600">{log.message}</span>
-                    ) : null}
+            {/* Generating but no progress data yet */}
+            {isGenerating && !progressData && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Iniciando geração...
+              </div>
+            )}
+
+            {/* Completed job summary */}
+            {!isGenerating && progressData && progressData.status === "completed" && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-sm font-medium text-green-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  Geração concluída
+                </div>
+                <div className="flex gap-4 text-xs text-muted-foreground">
+                  <span className="text-green-600">✓ {progressData.successCount} clientes ok</span>
+                  <span className="text-red-600">✗ {progressData.errorCount} com erro</span>
+                  <span>{progressData.totalRecords} registros salvos</span>
+                </div>
+                {progressData.errors && progressData.errors.length > 0 && (
+                  <div className="max-h-[150px] overflow-y-auto border rounded-md p-2 bg-red-50/50 space-y-0.5 mt-2">
+                    {progressData.errors.map((e: any, i: number) => (
+                      <div key={i} className="text-xs font-mono flex gap-2">
+                        <span className="font-medium">{e.code}</span>
+                        <span className="text-red-600">{e.error}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             )}
           </Card>
 
-          {/* Errors summary */}
-          {errors.length > 0 && !isGenerating && (
-            <Card className="p-4 border-red-200 bg-red-50/50">
-              <h4 className="text-sm font-medium text-red-700 mb-2">
-                {errors.length} clientes com erro
-              </h4>
-              <div className="max-h-[150px] overflow-y-auto space-y-1">
-                {errors.map((e, i) => (
-                  <div key={i} className="text-xs font-mono flex gap-2">
-                    <span className="font-medium">{e.code}</span>
-                    <span className="text-red-600">{e.error}</span>
+          {/* Job History */}
+          {jobsList.data && jobsList.data.length > 0 && (
+            <Card className="p-4 space-y-3">
+              <h3 className="text-sm font-medium flex items-center gap-2">
+                <History className="h-4 w-4" />
+                Histórico de Gerações
+              </h3>
+              <div className="space-y-2">
+                {jobsList.data.slice(0, 10).map((job) => (
+                  <div
+                    key={job.id}
+                    className="flex items-center justify-between p-3 border rounded-md hover:bg-muted/30 transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Badge
+                        variant="outline"
+                        className={
+                          job.status === "completed"
+                            ? "text-green-600 border-green-200 bg-green-50"
+                            : "text-amber-600 border-amber-200 bg-amber-50"
+                        }
+                      >
+                        {job.status === "completed" ? "Concluído" : "Em andamento"}
+                      </Badge>
+                      <div className="text-xs text-muted-foreground">
+                        <span className="font-medium">{job.totalRecords} registros</span>
+                        {" • "}
+                        {job.successCount} clientes ok
+                        {job.errorCount > 0 && `, ${job.errorCount} erros`}
+                        {" • "}
+                        {job.dateFrom && job.dateTo && `${formatDateBR(job.dateFrom)} a ${formatDateBR(job.dateTo)}`}
+                        {" • "}
+                        {new Date(job.startedAt).toLocaleString("pt-BR")}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => handleLoadJob(job.id)}
+                      >
+                        Ver Resultados
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs text-red-600 hover:text-red-700"
+                        onClick={() => deleteJob.mutate({ jobId: job.id })}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => {
-                  const failedCodes = errors.map((e) => e.code);
-                  const failedIds = clientesList.data
-                    ?.filter((c) => failedCodes.includes(c.customerCode))
-                    .map((c) => c.id) || [];
-                  setSelectedIds(new Set(failedIds));
-                  toast.info("Clientes com erro selecionados. Clique em Gerar novamente.");
-                }}
-              >
-                <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-                Selecionar apenas os que falharam
-              </Button>
             </Card>
           )}
         </div>
@@ -942,9 +981,14 @@ function TotvsContent() {
       {/* Tab: Resultados */}
       {activeTab === "resultados" && (
         <div className="space-y-4">
-          {results.length === 0 ? (
+          {results.length === 0 && !jobResults.isLoading ? (
             <div className="text-center py-12 text-muted-foreground">
-              <p>Nenhum resultado ainda. Gere as fichas primeiro.</p>
+              <p>Nenhum resultado carregado. Gere as fichas ou selecione um job do histórico.</p>
+            </div>
+          ) : jobResults.isLoading ? (
+            <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Carregando resultados...
             </div>
           ) : (
             <>
@@ -989,17 +1033,13 @@ function TotvsContent() {
                   />
                 </div>
                 <div className="flex gap-2 ml-auto">
-                  <Button variant="outline" size="sm" onClick={handleCopyTSV}>
-                    <Copy className="h-3.5 w-3.5 mr-1.5" />
-                    Copiar para Sheets
-                  </Button>
                   <Button variant="outline" size="sm" onClick={handleExportCSV}>
                     <Download className="h-3.5 w-3.5 mr-1.5" />
-                    Exportar CSV
+                    CSV
                   </Button>
                   <Button variant="outline" size="sm" onClick={handleExportExcel}>
                     <Download className="h-3.5 w-3.5 mr-1.5" />
-                    Exportar Excel
+                    Excel
                   </Button>
                 </div>
               </div>
@@ -1025,20 +1065,20 @@ function TotvsContent() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredResults.slice(0, 500).map((r, i) => (
-                        <TableRow key={i} className="text-xs">
-                          <TableCell className="font-mono">{r.CLIEN_FATU}</TableCell>
-                          <TableCell className="max-w-[150px] truncate">{r.NOME_CLIEN}</TableCell>
-                          <TableCell className="font-mono">{r.CONTRATO}</TableCell>
-                          <TableCell className="font-mono">{r.PRODUTO}</TableCell>
-                          <TableCell className="max-w-[200px] truncate">{r.DESCPRO}</TableCell>
-                          <TableCell className="text-right tabular-nums">{r.QUANT}</TableCell>
-                          <TableCell className="text-right tabular-nums">{r.VAL_UNIT}</TableCell>
-                          <TableCell className="text-right tabular-nums font-medium">{r.VAL_TOTAL}</TableCell>
-                          <TableCell className="font-mono">{r.NF_ELETR}</TableCell>
-                          <TableCell>{r.EMISSAO}</TableCell>
-                          <TableCell>{r.VENCTO}</TableCell>
-                          <TableCell className="text-right tabular-nums font-medium">{r.VAL_LIQD}</TableCell>
+                      {filteredResults.slice(0, 500).map((r) => (
+                        <TableRow key={r.id} className="text-xs">
+                          <TableCell className="font-mono">{r.clienteFatu}</TableCell>
+                          <TableCell className="max-w-[150px] truncate">{r.nomeClien}</TableCell>
+                          <TableCell className="font-mono">{r.contrato}</TableCell>
+                          <TableCell className="font-mono">{r.produto}</TableCell>
+                          <TableCell className="max-w-[200px] truncate">{r.descpro}</TableCell>
+                          <TableCell className="text-right tabular-nums">{r.quant}</TableCell>
+                          <TableCell className="text-right tabular-nums">{r.valUnit}</TableCell>
+                          <TableCell className="text-right tabular-nums font-medium">{r.valTotal}</TableCell>
+                          <TableCell className="font-mono">{r.nfEletr}</TableCell>
+                          <TableCell>{r.emissao}</TableCell>
+                          <TableCell>{r.vencto}</TableCell>
+                          <TableCell className="text-right tabular-nums font-medium">{r.valLiqd}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

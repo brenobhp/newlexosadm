@@ -251,3 +251,74 @@ export const totvsSessions = mysqlTable(
 
 export type TotvsSession = typeof totvsSessions.$inferSelect;
 export type InsertTotvsSession = typeof totvsSessions.$inferInsert;
+
+/**
+ * TOTVS Ficha de Faturamento — Registros de faturamento persistidos no banco
+ */
+export const totvsFaturamento = mysqlTable(
+  "totvs_faturamento",
+  {
+    id: serial("id").primaryKey(),
+    userId: int("user_id").notNull(),
+    jobId: varchar("job_id", { length: 50 }).notNull(),
+    clienteFatu: varchar("cliente_fatu", { length: 50 }).notNull(),
+    nomeClien: text("nome_clien"),
+    contrato: varchar("contrato", { length: 50 }),
+    proposta: varchar("proposta", { length: 50 }),
+    condPagto: varchar("cond_pagto", { length: 50 }),
+    produto: varchar("produto", { length: 100 }),
+    descpro: text("descpro"),
+    quant: varchar("quant", { length: 30 }),
+    un: varchar("un", { length: 10 }),
+    valUnit: varchar("val_unit", { length: 30 }),
+    valTotal: varchar("val_total", { length: 30 }),
+    perRateio: varchar("per_rateio", { length: 30 }),
+    qtdRateio: varchar("qtd_rateio", { length: 30 }),
+    compet: varchar("compet", { length: 20 }),
+    rps: varchar("rps", { length: 30 }),
+    nfEletr: varchar("nf_eletr", { length: 30 }),
+    emissao: varchar("emissao", { length: 20 }),
+    vencto: varchar("vencto", { length: 20 }),
+    parcela: varchar("parcela", { length: 20 }),
+    valLiqd: varchar("val_liqd", { length: 30 }),
+    mennota: text("mennota"),
+    dateFrom: varchar("date_from", { length: 10 }),
+    dateTo: varchar("date_to", { length: 10 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_totvs_fat_user_job").on(table.userId, table.jobId),
+    index("idx_totvs_fat_cliente").on(table.clienteFatu),
+  ]
+);
+
+export type TotvsFaturamento = typeof totvsFaturamento.$inferSelect;
+export type InsertTotvsFaturamento = typeof totvsFaturamento.$inferInsert;
+
+/**
+ * TOTVS Ficha de Faturamento — Jobs de geração (para tracking de progresso)
+ */
+export const totvsJobs = mysqlTable(
+  "totvs_jobs",
+  {
+    id: varchar("id", { length: 50 }).primaryKey(),
+    userId: int("user_id").notNull(),
+    status: varchar("status", { length: 20 }).default("running").notNull(),
+    totalClients: int("total_clients").notNull(),
+    processedClients: int("processed_clients").default(0).notNull(),
+    successCount: int("success_count").default(0).notNull(),
+    errorCount: int("error_count").default(0).notNull(),
+    totalRecords: int("total_records").default(0).notNull(),
+    errorsJson: text("errors_json"),
+    dateFrom: varchar("date_from", { length: 10 }),
+    dateTo: varchar("date_to", { length: 10 }),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    completedAt: timestamp("completed_at"),
+  },
+  (table) => [
+    index("idx_totvs_jobs_user").on(table.userId),
+  ]
+);
+
+export type TotvsJob = typeof totvsJobs.$inferSelect;
+export type InsertTotvsJob = typeof totvsJobs.$inferInsert;

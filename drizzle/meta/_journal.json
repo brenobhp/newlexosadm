@@ -43,6 +43,13 @@
       "when": 1779298360382,
       "tag": "0005_bright_magik",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1779311985375,
+      "tag": "0006_hard_bloodscream",
+      "breakpoints": true
     }
   ]
 }
