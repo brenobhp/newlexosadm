@@ -127,31 +127,21 @@ export async function appendJobResults(
         }));
 
         try {
-          await db.insert(totvsFaturamento).values(values).onDuplicateKeyUpdate({
-            set: {
-              jobId: sql`VALUES(job_id)`,
-              userId: sql`VALUES(user_id)`,
-              nomeClien: sql`VALUES(nome_clien)`,
-              proposta: sql`VALUES(proposta)`,
-              condPagto: sql`VALUES(cond_pagto)`,
-              descpro: sql`VALUES(descpro)`,
-              quant: sql`VALUES(quant)`,
-              un: sql`VALUES(un)`,
-              valUnit: sql`VALUES(val_unit)`,
-              valTotal: sql`VALUES(val_total)`,
-              perRateio: sql`VALUES(per_rateio)`,
-              qtdRateio: sql`VALUES(qtd_rateio)`,
-              rps: sql`VALUES(rps)`,
-              nfEletr: sql`VALUES(nf_eletr)`,
-              emissao: sql`VALUES(emissao)`,
-              vencto: sql`VALUES(vencto)`,
-              parcela: sql`VALUES(parcela)`,
-              valLiqd: sql`VALUES(val_liqd)`,
-              mennota: sql`VALUES(mennota)`,
-              dateFrom: sql`VALUES(date_from)`,
-              dateTo: sql`VALUES(date_to)`,
-            },
-          });
+          // Delete existing records that match the unique key before inserting
+          // This avoids TiDB issues with VALUES() in ON DUPLICATE KEY UPDATE
+          for (const v of values) {
+            if (v.clienteFatu && v.compet && v.contrato && v.produto) {
+              await db.execute(sql`
+                DELETE FROM totvs_faturamento 
+                WHERE cliente_fatu = ${v.clienteFatu} 
+                  AND compet = ${v.compet} 
+                  AND contrato = ${v.contrato} 
+                  AND produto = ${v.produto}
+              `);
+            }
+          }
+          // Now insert fresh records
+          await db.insert(totvsFaturamento).values(values);
         } catch (batchErr: any) {
           console.error(`[TOTVS] Batch insert failed for ${clientCode}, batch ${i}/${records.length}:`, batchErr?.message);
           console.error(`[TOTVS] First value in failed batch:`, JSON.stringify(values[0]));
