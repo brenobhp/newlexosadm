@@ -3087,3 +3087,74 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
     faturamentoByAgrupador,
   };
 }
+
+
+// ========== GMV DISTRIBUTION BY RANGE ==========
+export interface GmvRangeItem {
+  faixa: string;
+  min: number;
+  max: number;
+  quantidade: number;
+  gmvTotal: number;
+}
+
+export async function getGmvDistribution(): Promise<{ ranges: GmvRangeItem[]; meReferencia: string | null }> {
+  const db = await getDb();
+  if (!db) return { ranges: [], meReferencia: null };
+
+  // Find the latest month/year available in gmv_hub
+  const latestResult = await db.execute(sql`
+    SELECT mes, ano FROM gmv_hub
+    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
+    LIMIT 1
+  `);
+  const latest = (latestResult as any)[0]?.[0];
+  if (!latest) return { ranges: [], meReferencia: null };
+
+  const { mes, ano } = latest;
+  const meReferencia = `${mes}/${ano}`;
+
+  // Get all GMV values for the latest month, only for tenants that have data in that month
+  const gmvResult = await db.execute(sql`
+    SELECT g.tenant_id, g.valor
+    FROM gmv_hub g
+    INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
+    WHERE g.mes = ${mes} AND g.ano = ${ano} AND g.valor > 0
+    GROUP BY g.tenant_id, g.valor
+  `);
+  const rows = (gmvResult as any)[0] || [];
+
+  // Define ranges (in R$ thousands)
+  const rangesDef = [
+    { faixa: "1K - 100K", min: 1000, max: 100000 },
+    { faixa: "100K - 200K", min: 100000, max: 200000 },
+    { faixa: "200K - 300K", min: 200000, max: 300000 },
+    { faixa: "300K - 500K", min: 300000, max: 500000 },
+    { faixa: "500K - 700K", min: 500000, max: 700000 },
+    { faixa: "700K - 1M", min: 700000, max: 1000000 },
+    { faixa: "1M - 3M", min: 1000000, max: 3000000 },
+    { faixa: "3M - 5M", min: 3000000, max: 5000000 },
+    { faixa: "5M - 10M", min: 5000000, max: 10000000 },
+    { faixa: "10M+", min: 10000000, max: Infinity },
+  ];
+
+  const ranges: GmvRangeItem[] = rangesDef.map(r => ({
+    ...r,
+    quantidade: 0,
+    gmvTotal: 0,
+  }));
+
+  for (const row of rows) {
+    const valor = Number(row.valor || 0);
+    if (valor < 1000) continue; // Below minimum range
+    for (const range of ranges) {
+      if (valor >= range.min && valor < range.max) {
+        range.quantidade++;
+        range.gmvTotal += valor;
+        break;
+      }
+    }
+  }
+
+  return { ranges, meReferencia };
+}

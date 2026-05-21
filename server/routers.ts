@@ -49,6 +49,7 @@ import {
   getPedidosHubData,
   getOrganizacoesHub,
   getOrganizacaoHubDetail,
+  getGmvDistribution,
 } from "./db";
 import { totvsRouter } from "./totvs";
 
@@ -394,6 +395,9 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return getMRRMovementDetail(input.tipo, input.mes);
       }),
+    gmvDistribution: protectedProcedure.query(async () => {
+      return getGmvDistribution();
+    }),
   }),
 
   // ========== ADMIN - USERS ==========

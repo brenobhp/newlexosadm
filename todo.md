@@ -231,3 +231,4 @@
 - [x] Limpeza dos 66 registros com campos NULL importados pelo parser bugado
 - [x] Extensão v3.3.0 empacotada e upload atualizado
 - [x] Upsert totvs_faturamento: usar chave composta (cliente_fatu + compet + contrato + produto) para atualizar registros existentes em vez de duplicar
+- [x] Analytics: Tabela de distribuição de organizações Hub por faixa de GMV (último mês disponível)

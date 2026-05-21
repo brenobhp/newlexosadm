@@ -159,6 +159,8 @@ export default function Analytics() {
       { tipo: drillDown?.tipo || 'newMRR', mes: drillDown?.mes || '2026-01' },
       { enabled: !!drillDown }
     );
+  const { data: gmvDistribution, isLoading: loadingGmvDist } =
+    trpc.analytics.gmvDistribution.useQuery();
 
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
   const receitaChartData = receitaMensal?.map((item) => ({
@@ -764,6 +766,64 @@ export default function Analytics() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Distribuição de Organizações Hub por Faixa de GMV */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
+          {gmvDistribution?.meReferencia && (
+            <p className="text-sm text-muted-foreground mt-1">
+              Referência: {gmvDistribution.meReferencia}
+            </p>
+          )}
+        </CardHeader>
+        <CardContent>
+          {loadingGmvDist ? (
+            <Skeleton className="h-[300px] w-full" />
+          ) : gmvDistribution && gmvDistribution.ranges.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b">
+                    <th className="text-left py-2 font-medium">Faixa de GMV</th>
+                    <th className="text-right py-2 font-medium">Organizações</th>
+                    <th className="text-right py-2 font-medium">GMV Total</th>
+                    <th className="text-right py-2 font-medium">% Orgs</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {gmvDistribution.ranges.map((item: any, idx: number) => {
+                    const totalOrgs = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0) || 1;
+                    return (
+                      <tr key={idx} className="border-b last:border-0">
+                        <td className="py-2 flex items-center gap-2">
+                          <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                          {item.faixa}
+                        </td>
+                        <td className="text-right py-2 font-medium">{item.quantidade}</td>
+                        <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
+                        <td className="text-right py-2">{((item.quantidade / totalOrgs) * 100).toFixed(1)}%</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t font-medium">
+                    <td className="py-2">Total</td>
+                    <td className="text-right py-2">{gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0)}</td>
+                    <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0))}</td>
+                    <td className="text-right py-2">100%</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-center py-8">
+              Nenhum dado de GMV disponível
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
