@@ -73,6 +73,16 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
     "Status do Contrato": "status_contrato",
     "Data de Situação": "data_situacao",
   },
+  erpIntegracoes: {
+    "TenantId": "tenant_id",
+    "tenantId": "tenant_id",
+    "tenant_id": "tenant_id",
+    "Tenant Id": "tenant_id",
+    "Nome": "nome",
+    "nome": "nome",
+    "ERP": "nome",
+    "erp": "nome",
+  },
   organizacoes: {
     "OrganizacaoId": "organizacao_id",
     "organizacaoId": "organizacao_id",
@@ -138,6 +148,10 @@ const TARGET_FIELDS: Record<string, { key: string; label: string }[]> = {
     { key: "organizacao", label: "Organização" },
     { key: "tenant_id", label: "Tenant ID" },
     { key: "codigo_t", label: "Código T" },
+  ],
+  erpIntegracoes: [
+    { key: "tenant_id", label: "Tenant ID" },
+    { key: "nome", label: "Nome do ERP" },
   ],
 };
 
@@ -255,6 +269,7 @@ function ImportTab({
   const importContratos = trpc.importacao.contratos.useMutation();
   const importReceita = trpc.importacao.receitaContabil.useMutation();
   const importOrgs = trpc.importacao.organizacoes.useMutation();
+  const importErp = trpc.importacao.erpIntegracoes.useMutation();
 
   const columnMap = COLUMN_MAPS[entity] || {};
   const targetFields = TARGET_FIELDS[entity] || [];
@@ -340,24 +355,40 @@ function ImportTab({
           case "contratos": return importContratos;
           case "receitaContabil": return importReceita;
           case "organizacoes": return importOrgs;
+          case "erpIntegracoes": return importErp;
           default: throw new Error("Entidade desconhecida");
         }
       };
 
       const mutation = getMutation();
-      const totalBatches = Math.ceil(mappedRows.length / BATCH_SIZE);
+
+      // Transform rows for ERP entity (need tenantId as number, nome as string)
+      let processedRows = mappedRows;
+      if (entity === "erpIntegracoes") {
+        processedRows = mappedRows
+          .filter((r: any) => r.tenant_id && r.nome)
+          .map((r: any) => ({
+            tenantId: parseInt(r.tenant_id, 10),
+            nome: r.nome.trim(),
+          }))
+          .filter((r: any) => !isNaN(r.tenantId));
+      }
+
+      const totalBatches = Math.ceil(processedRows.length / BATCH_SIZE);
 
       for (let i = 0; i < totalBatches; i++) {
-        const batch = mappedRows.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
+        const batch = processedRows.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
         const batchOffset = i * BATCH_SIZE;
         try {
           const res = await mutation.mutateAsync({ rows: batch });
           totalResult.inserted += res.inserted;
-          totalResult.updated += res.updated;
+          totalResult.updated += res.updated || 0;
           // Adjust error line numbers to reflect original position
-          res.errors.forEach((err) => {
-            totalResult.errors.push({ line: err.line + batchOffset, error: err.error });
-          });
+          if (res.errors) {
+            res.errors.forEach((err: any) => {
+              totalResult.errors.push({ line: err.line + batchOffset, error: err.error });
+            });
+          }
         } catch (e: any) {
           // If entire batch fails, record it
           totalResult.errors.push({ line: batchOffset + 1, error: `Lote ${i + 1} falhou: ${e.message}` });
@@ -664,12 +695,13 @@ export default function AdminImportacao() {
       </div>
 
       <Tabs defaultValue="clientes" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-5">
+        <TabsList className="grid w-full grid-cols-6">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
           <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
           <TabsTrigger value="receitaContabil" className="text-xs">Receita Contábil</TabsTrigger>
           <TabsTrigger value="organizacoes" className="text-xs">Organizações</TabsTrigger>
+          <TabsTrigger value="erpIntegracoes" className="text-xs">ERPs</TabsTrigger>
         </TabsList>
 
         <TabsContent value="clientes">
@@ -709,6 +741,14 @@ export default function AdminImportacao() {
             entity="organizacoes"
             label="Organizações"
             description="Importe dados de organizações. Colunas esperadas: OrganizacaoId, Organizacao, TenantId, CodigoT"
+          />
+        </TabsContent>
+
+        <TabsContent value="erpIntegracoes">
+          <ImportTab
+            entity="erpIntegracoes"
+            label="ERPs Integrados"
+            description="Importe ERPs integrados por tenant. Colunas esperadas: TenantId, Nome. Um tenant pode ter múltiplos ERPs. Cole direto do Management Studio com header."
           />
         </TabsContent>
       </Tabs>

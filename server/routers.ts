@@ -50,6 +50,8 @@ import {
   getOrganizacoesHub,
   getOrganizacaoHubDetail,
   getGmvDistribution,
+  upsertErpIntegracoes,
+  getDistinctErps,
 } from "./db";
 import { totvsRouter } from "./totvs";
 
@@ -228,6 +230,17 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         return upsertPedidosHub(input);
       }),
+
+    erpIntegracoes: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          nome: z.string(),
+        })),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertErpIntegracoes(input.rows);
+      }),
   }),
 
   // ========== GMV Hub Data ==========
@@ -395,8 +408,13 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return getMRRMovementDetail(input.tipo, input.mes);
       }),
-    gmvDistribution: protectedProcedure.query(async () => {
-      return getGmvDistribution();
+    gmvDistribution: protectedProcedure
+      .input(z.object({ erps: z.array(z.string()).optional() }).optional())
+      .query(async ({ input }) => {
+        return getGmvDistribution(input?.erps);
+      }),
+    distinctErps: protectedProcedure.query(async () => {
+      return getDistinctErps();
     }),
   }),
 

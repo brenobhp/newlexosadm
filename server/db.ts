@@ -3098,7 +3098,7 @@ export interface GmvRangeItem {
   gmvTotal: number;
 }
 
-export async function getGmvDistribution(): Promise<{ ranges: GmvRangeItem[]; meReferencia: string | null }> {
+export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges: GmvRangeItem[]; meReferencia: string | null }> {
   const db = await getDb();
   if (!db) return { ranges: [], meReferencia: null };
 
@@ -3114,14 +3114,28 @@ export async function getGmvDistribution(): Promise<{ ranges: GmvRangeItem[]; me
   const { mes, ano } = latest;
   const meReferencia = `${mes}/${ano}`;
 
-  // Get all GMV values for the latest month, only for tenants that have data in that month
-  const gmvResult = await db.execute(sql`
-    SELECT g.tenant_id, g.valor
-    FROM gmv_hub g
-    INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
-    WHERE g.mes = ${mes} AND g.ano = ${ano} AND g.valor > 0
-    GROUP BY g.tenant_id, g.valor
-  `);
+  // Get all GMV values for the latest month, optionally filtered by ERP
+  let gmvResult;
+  if (erpFilter && erpFilter.length > 0) {
+    // Filter: only tenants that have at least one of the selected ERPs
+    gmvResult = await db.execute(sql`
+      SELECT g.tenant_id, g.valor
+      FROM gmv_hub g
+      INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
+      INNER JOIN erp_integracoes e ON e.tenant_id = g.tenant_id
+      WHERE g.mes = ${mes} AND g.ano = ${ano} AND g.valor > 0
+        AND e.nome IN (${sql.join(erpFilter.map(e => sql`${e}`), sql`, `)})
+      GROUP BY g.tenant_id, g.valor
+    `);
+  } else {
+    gmvResult = await db.execute(sql`
+      SELECT g.tenant_id, g.valor
+      FROM gmv_hub g
+      INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
+      WHERE g.mes = ${mes} AND g.ano = ${ano} AND g.valor > 0
+      GROUP BY g.tenant_id, g.valor
+    `);
+  }
   const rows = (gmvResult as any)[0] || [];
 
   // Define ranges (in R$ thousands)
@@ -3146,7 +3160,7 @@ export async function getGmvDistribution(): Promise<{ ranges: GmvRangeItem[]; me
 
   for (const row of rows) {
     const valor = Number(row.valor || 0);
-    if (valor < 1000) continue; // Below minimum range
+    if (valor < 1000) continue;
     for (const range of ranges) {
       if (valor >= range.min && valor < range.max) {
         range.quantidade++;
@@ -3157,4 +3171,43 @@ export async function getGmvDistribution(): Promise<{ ranges: GmvRangeItem[]; me
   }
 
   return { ranges, meReferencia };
+}
+
+// ========== ERP INTEGRACOES HELPERS ==========
+export async function upsertErpIntegracoes(data: { tenantId: number; nome: string }[]): Promise<{ inserted: number; updated: number; skipped: number }> {
+  const db = await getDb();
+  if (!db || data.length === 0) return { inserted: 0, updated: 0, skipped: 0 };
+
+  let inserted = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  // Process in batches of 100
+  const batchSize = 100;
+  for (let i = 0; i < data.length; i += batchSize) {
+    const batch = data.slice(i, i + batchSize);
+    const valuesSql = batch.map(
+      (row) => sql`(${row.tenantId}, ${row.nome})`
+    );
+    const result = await db.execute(sql`
+      INSERT INTO erp_integracoes (tenant_id, nome)
+      VALUES ${sql.join(valuesSql, sql`, `)}
+      ON DUPLICATE KEY UPDATE updated_at = NOW()
+    `);
+    const affectedRows = (result as any)[0]?.affectedRows || 0;
+    // In MySQL, ON DUPLICATE KEY UPDATE: 1 = inserted, 2 = updated, 0 = unchanged
+    inserted += affectedRows;
+  }
+
+  return { inserted, updated, skipped };
+}
+
+export async function getDistinctErps(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+
+  const result = await db.execute(sql`
+    SELECT DISTINCT nome FROM erp_integracoes ORDER BY nome ASC
+  `);
+  return ((result as any)[0] || []).map((r: any) => r.nome);
 }

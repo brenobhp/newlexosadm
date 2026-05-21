@@ -232,3 +232,6 @@
 - [x] Extensão v3.3.0 empacotada e upload atualizado
 - [x] Upsert totvs_faturamento: usar chave composta (cliente_fatu + compet + contrato + produto) para atualizar registros existentes em vez de duplicar
 - [x] Analytics: Tabela de distribuição de organizações Hub por faixa de GMV (último mês disponível)
+- [x] Importação: Nova aba para importar ERPs integrados por tenant_id (tabela erp_integracoes)
+- [x] Analytics: Filtro multi-select por ERP na tabela de distribuição de GMV
+- [x] Analytics: Coluna % GMV na tabela de distribuição de GMV

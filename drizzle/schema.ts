@@ -212,6 +212,29 @@ export type PedidosHub = typeof pedidosHub.$inferSelect;
 export type InsertPedidosHub = typeof pedidosHub.$inferInsert;
 
 /**
+ * ERP Integrações - ERPs integrados por tenant. Um tenant pode ter múltiplos ERPs.
+ * Upsert por (tenant_id + nome).
+ */
+export const erpIntegracoes = mysqlTable(
+  "erp_integracoes",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: int("tenant_id").notNull(),
+    nome: varchar("nome", { length: 200 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_erp_tenant_nome").on(table.tenantId, table.nome),
+    index("idx_erp_tenant").on(table.tenantId),
+    index("idx_erp_nome").on(table.nome),
+  ]
+);
+
+export type ErpIntegracao = typeof erpIntegracoes.$inferSelect;
+export type InsertErpIntegracao = typeof erpIntegracoes.$inferInsert;
+
+/**
  * TOTVS Ficha de Faturamento — Clientes TOTVS por usuário
  */
 export const totvsClientes = mysqlTable(

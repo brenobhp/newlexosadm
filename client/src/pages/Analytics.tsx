@@ -2,6 +2,7 @@ import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MultiSelect } from "@/components/MultiSelect";
 import {
   Dialog,
   DialogContent,
@@ -141,6 +142,7 @@ const TIPO_COLORS: Record<string, string> = {
 export default function Analytics() {
   const [drillDown, setDrillDown] = useState<{ tipo: 'newMRR' | 'churn' | 'expansion'; mes: string } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const [selectedErps, setSelectedErps] = useState<string[]>([]);
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -159,8 +161,11 @@ export default function Analytics() {
       { tipo: drillDown?.tipo || 'newMRR', mes: drillDown?.mes || '2026-01' },
       { enabled: !!drillDown }
     );
+  const { data: distinctErps } = trpc.analytics.distinctErps.useQuery();
   const { data: gmvDistribution, isLoading: loadingGmvDist } =
-    trpc.analytics.gmvDistribution.useQuery();
+    trpc.analytics.gmvDistribution.useQuery(
+      { erps: selectedErps.length > 0 ? selectedErps : undefined }
+    );
 
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
   const receitaChartData = receitaMensal?.map((item) => ({
@@ -770,12 +775,25 @@ export default function Analytics() {
       {/* Distribuição de Organizações Hub por Faixa de GMV */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
-          {gmvDistribution?.meReferencia && (
-            <p className="text-sm text-muted-foreground mt-1">
-              Referência: {gmvDistribution.meReferencia}
-            </p>
-          )}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
+              {gmvDistribution?.meReferencia && (
+                <p className="text-sm text-muted-foreground mt-1">
+                  Referência: {gmvDistribution.meReferencia}
+                </p>
+              )}
+            </div>
+            {distinctErps && distinctErps.length > 0 && (
+              <MultiSelect
+                options={distinctErps.map((e: string) => ({ label: e, value: e }))}
+                selected={selectedErps}
+                onChange={setSelectedErps}
+                placeholder="Filtrar por ERP"
+                searchPlaceholder="Buscar ERP..."
+              />
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           {loadingGmvDist ? (
@@ -789,11 +807,13 @@ export default function Analytics() {
                     <th className="text-right py-2 font-medium">Organizações</th>
                     <th className="text-right py-2 font-medium">GMV Total</th>
                     <th className="text-right py-2 font-medium">% Orgs</th>
+                    <th className="text-right py-2 font-medium">% GMV</th>
                   </tr>
                 </thead>
                 <tbody>
                   {gmvDistribution.ranges.map((item: any, idx: number) => {
                     const totalOrgs = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0) || 1;
+                    const totalGmv = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0) || 1;
                     return (
                       <tr key={idx} className="border-b last:border-0">
                         <td className="py-2 flex items-center gap-2">
@@ -803,6 +823,7 @@ export default function Analytics() {
                         <td className="text-right py-2 font-medium">{item.quantidade}</td>
                         <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
                         <td className="text-right py-2">{((item.quantidade / totalOrgs) * 100).toFixed(1)}%</td>
+                        <td className="text-right py-2">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
                       </tr>
                     );
                   })}
@@ -812,6 +833,7 @@ export default function Analytics() {
                     <td className="py-2">Total</td>
                     <td className="text-right py-2">{gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0)}</td>
                     <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0))}</td>
+                    <td className="text-right py-2">100%</td>
                     <td className="text-right py-2">100%</td>
                   </tr>
                 </tfoot>
