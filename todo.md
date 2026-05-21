@@ -208,3 +208,7 @@
 - [x] Filtro busca Organizações Hub: pesquisar por nome org, nome clientes, código clientes, tenant ID, CNPJ clientes (server-side)
 - [x] Tela Clientes: filtro texto pesquisa por nome cliente, nome organização, código cliente, CNPJ (normalizado)
 - [x] Ambas telas (Clientes e Org Hub): CNPJ normalizado na busca (ignorar pontos, traços, barras)
+- [x] Org Hub expansão: totais por agrupador do tipo contrato (soma contratos dos clientes)
+- [x] Org Hub expansão: lista de contratos dos clientes (expansível, como na listagem de clientes)
+- [x] Org Hub expansão: valores de Pedido Full e Pedido Coleta separados
+- [x] Listagem Clientes: corrigir para mostrar Pedido Full E Pedido Coleta (atualmente só mostra Full)

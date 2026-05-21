@@ -39,6 +39,17 @@ vi.mock("./db", () => ({
           { codigo_t: "CLI002", nome: "Cliente B", nome_fantasia: "B" },
           { codigo_t: "CLI003", nome: "Cliente C", nome_fantasia: "C" },
         ],
+        contratos: [
+          { id: 1, codigoT: "CLI001", agrupador: "Lexos Hub", codigoProduto: "P001", descricaoProduto: "Hub Mensal", valorTotalContrato: "3000.00", statusContrato: "ATIVO", tipoContrato: "Recorrente" },
+          { id: 2, codigoT: "CLI001", agrupador: "Pedido Full", codigoProduto: "P002", descricaoProduto: "Pedido Full", valorTotalContrato: "500.00", statusContrato: "ATIVO", tipoContrato: "Variável" },
+          { id: 3, codigoT: "CLI002", agrupador: "Lexos Hub", codigoProduto: "P001", descricaoProduto: "Hub Mensal", valorTotalContrato: "2000.00", statusContrato: "ATIVO", tipoContrato: "Recorrente" },
+          { id: 4, codigoT: "CLI003", agrupador: "Pedido Coleta", codigoProduto: "P003", descricaoProduto: "Coleta", valorTotalContrato: "300.00", statusContrato: "ATIVO", tipoContrato: "Variável" },
+        ],
+        agrupadorTotals: [
+          { agrupador: "Lexos Hub", total: 5000 },
+        ],
+        pedidoFull: 500,
+        pedidoColeta: 300,
         pedidos: [
           { mes: "Jan", ano: 2025, quantidade: 150 },
           { mes: "Fev", ano: 2025, quantidade: 200 },
@@ -95,13 +106,24 @@ describe("Organizações Hub", () => {
   });
 
   describe("getOrganizacaoHubDetail", () => {
-    it("should return detail with clientes, pedidos, gmv, and faturamento for valid org", async () => {
+    it("should return detail with clientes, contratos, pedidos, gmv, and faturamento for valid org", async () => {
       const result = await getOrganizacaoHubDetail("ORG001");
       expect(result).not.toBeNull();
       expect(result!.organizacaoId).toBe("ORG001");
       expect(result!.tenantId).toBe(12345);
       expect(result!.clientes).toHaveLength(3);
       expect(result!.clientes[0].codigo_t).toBe("CLI001");
+      // Contratos
+      expect(result!.contratos).toHaveLength(4);
+      expect(result!.contratos[0].agrupador).toBe("Lexos Hub");
+      expect(result!.contratos[1].agrupador).toBe("Pedido Full");
+      // Agrupador totals (excludes Pedido Full and Pedido Coleta)
+      expect(result!.agrupadorTotals).toHaveLength(1);
+      expect(result!.agrupadorTotals[0]).toMatchObject({ agrupador: "Lexos Hub", total: 5000 });
+      // Pedido Full and Coleta
+      expect(result!.pedidoFull).toBe(500);
+      expect(result!.pedidoColeta).toBe(300);
+      // Pedidos
       expect(result!.pedidos).toHaveLength(2);
       expect(result!.pedidos[0].quantidade).toBe(150);
       expect(result!.gmv).toHaveLength(2);

@@ -24,6 +24,7 @@ import {
   Users,
   CheckCircle2,
   XCircle,
+  FileText,
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
 
@@ -229,6 +230,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
     { enabled: !!organizacaoId }
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [showContratos, setShowContratos] = useState(false);
 
   // Scroll to the right on mount (show recent months)
   useEffect(() => {
@@ -276,43 +278,42 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
 
   return (
     <div className="p-4 space-y-4">
-      {/* Tenant ID */}
-      <div className="flex items-center gap-4 text-sm">
-        <span className="text-muted-foreground">Tenant ID:</span>
-        <span className="font-mono font-medium">{data.tenantId}</span>
-      </div>
-
-      {/* Linked clients */}
-      {data.clientes && data.clientes.length > 0 && (
-        <div>
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-            Clientes vinculados ({data.clientes.length})
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {data.clientes.map((c: any) => (
-              <Badge
-                key={c.codigo_t}
-                variant="outline"
-                className="text-xs font-normal py-1 px-2"
-              >
-                <span className="font-mono mr-1.5">{c.codigo_t}</span>
-                {c.nome && (
-                  <span className="text-muted-foreground">
-                    — {c.nome}
-                  </span>
-                )}
-              </Badge>
-            ))}
+      {/* Top section: Tenant ID + Info rápida */}
+      <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-4">
+        {/* Coluna esquerda: dados complementares */}
+        <div className="space-y-2 min-w-[180px]">
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
+            <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Tenant ID</p>
+              <p className="text-xs font-medium font-mono">{data.tenantId || '—'}</p>
+            </div>
+            <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Pedido Full</p>
+              <p className="text-xs font-medium tabular-nums">{data.pedidoFull > 0 ? formatCurrency(data.pedidoFull) : '—'}</p>
+            </div>
+            <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Pedido Coleta</p>
+              <p className="text-xs font-medium tabular-nums">{data.pedidoColeta > 0 ? formatCurrency(data.pedidoColeta) : '—'}</p>
+            </div>
           </div>
+          {/* Composição MRR por agrupador */}
+          {data.agrupadorTotals && data.agrupadorTotals.length > 0 && (
+            <div className="pt-1">
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Composição MRR</p>
+              <div className="space-y-0.5">
+                {data.agrupadorTotals.map((item: any) => (
+                  <div key={item.agrupador} className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-muted-foreground truncate max-w-[130px]">{item.agrupador}</span>
+                    <span className="font-medium tabular-nums">{formatCurrency(item.total)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-      )}
 
-      {/* Pedidos, GMV & Faturamento table */}
-      {allColumns.length > 0 && (
-        <div>
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-            Pedidos, GMV e Faturamento
-          </p>
+        {/* Coluna direita: tabela de pedidos/GMV/faturamento */}
+        {allColumns.length > 0 && (
           <div className="relative overflow-x-auto" ref={scrollRef}>
             <table className="w-full text-xs border-collapse">
               <thead>
@@ -454,6 +455,92 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
               </tbody>
             </table>
           </div>
+        )}
+      </div>
+
+      {/* Linked clients */}
+      {data.clientes && data.clientes.length > 0 && (
+        <div>
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+            Clientes vinculados ({data.clientes.length})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {data.clientes.map((c: any) => (
+              <Badge
+                key={c.codigo_t}
+                variant="outline"
+                className="text-xs font-normal py-1 px-2"
+              >
+                <span className="font-mono mr-1.5">{c.codigo_t}</span>
+                {c.nome && (
+                  <span className="text-muted-foreground">
+                    — {c.nome}
+                  </span>
+                )}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Contratos Ativos - Collapsible */}
+      {data.contratos && data.contratos.length > 0 && (
+        <div>
+          <button
+            className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowContratos(!showContratos);
+            }}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Contratos Ativos ({data.contratos.length})
+            {showContratos ? (
+              <ChevronDown className="h-3 w-3" />
+            ) : (
+              <ChevronRight className="h-3 w-3" />
+            )}
+          </button>
+          {showContratos && (
+            <div className="border rounded-md overflow-hidden mt-2">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-[10px]">Cliente</TableHead>
+                      <TableHead className="text-[10px]">Produto</TableHead>
+                      <TableHead className="text-[10px]">Tipo Contrato</TableHead>
+                      <TableHead className="text-[10px] hidden sm:table-cell">Status</TableHead>
+                      <TableHead className="text-[10px] text-right">Valor</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.contratos.map((c: any, idx: number) => (
+                      <TableRow key={`${c.id}-${idx}`} className="hover:bg-transparent">
+                        <TableCell className="text-xs font-mono">
+                          {c.codigoT}
+                        </TableCell>
+                        <TableCell className="text-xs max-w-[200px] truncate">
+                          {c.descricaoProduto || c.codigoProduto}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {c.tipoContrato || "—"}
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <Badge variant="secondary" className="text-[10px]">
+                            {c.statusContrato}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-right tabular-nums whitespace-nowrap">
+                          {formatCurrency(c.valorTotalContrato)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

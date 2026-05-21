@@ -2954,6 +2954,47 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
   `);
   const clientes = (clientsResult as any)[0] || [];
 
+  // Get all contratos of clients in this org (linked to a registered plan)
+  const contratosResult = await db.execute(sql`
+    SELECT 
+      ct.id,
+      ct.codigo_t as codigoT,
+      ct.numero_contrato as numeroContrato,
+      p.agrupador as agrupador,
+      ct.codigo_produto as codigoProduto,
+      ct.descricao_produto as descricaoProduto,
+      ct.valor_total_contrato as valorTotalContrato,
+      ct.status_contrato as statusContrato,
+      ct.data_assinatura_item as dataAssinaturaItem,
+      p.tipo_contrato as tipoContrato
+    FROM organizacoes o_ct
+    JOIN contratos ct ON ct.codigo_t = o_ct.codigo_t
+    INNER JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    WHERE o_ct.organizacao_id = ${organizacaoId}
+    AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+    ORDER BY p.agrupador, ct.descricao_produto
+  `);
+  const contratos = (contratosResult as any)[0] || [];
+
+  // Compute agrupador totals (excluding Pedido Full and Pedido Coleta)
+  const agrupadorMap: Record<string, number> = {};
+  let pedidoFull = 0;
+  let pedidoColeta = 0;
+  contratos.forEach((c: any) => {
+    const agr = c.agrupador || 'Sem agrupador';
+    const val = parseFloat(c.valorTotalContrato || '0');
+    if (agr === 'Pedido Full') {
+      pedidoFull += val;
+    } else if (agr === 'Pedido Coleta') {
+      pedidoColeta += val;
+    } else {
+      agrupadorMap[agr] = (agrupadorMap[agr] || 0) + val;
+    }
+  });
+  const agrupadorTotals = Object.entries(agrupadorMap)
+    .map(([agrupador, total]) => ({ agrupador, total }))
+    .sort((a, b) => b.total - a.total);
+
   // Get pedidos
   const pedidosResult = await db.execute(sql`
     SELECT mes, ano, quantidade FROM pedidos_hub
@@ -3027,6 +3068,10 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
     nome: org.organizacao,
     tenantId: org.tenant_id,
     clientes,
+    contratos,
+    agrupadorTotals,
+    pedidoFull,
+    pedidoColeta,
     pedidos,
     gmv,
     faturamento,

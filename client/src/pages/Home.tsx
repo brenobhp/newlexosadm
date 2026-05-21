@@ -768,6 +768,10 @@ function ClienteDetailRow({
                   <p className="text-xs font-medium tabular-nums">{formatCurrency(cliente.pedido_full)}</p>
                 </div>
                 <div>
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Pedido Coleta</p>
+                  <p className="text-xs font-medium tabular-nums">{formatCurrency(cliente.pedido_coleta)}</p>
+                </div>
+                <div>
                   <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Empodera</p>
                   <a
                     href={`https://empodera.totvs.com/a/vtex/v2/customer/${codigoT}/financial/contracts`}
