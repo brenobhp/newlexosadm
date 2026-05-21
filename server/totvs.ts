@@ -99,8 +99,10 @@ export async function appendJobResults(
         return s.length > maxLen ? s.substring(0, maxLen) : s;
       };
 
-      // Helper to parse date strings (ISO or dd/mm/yyyy) into YYYY-MM-DD for DATE columns
-      const parseDate = (val: any): string | null => {
+      // Helper to parse date strings (ISO or dd/mm/yyyy) into YYYY-MM-DD string for DATE columns
+      // Drizzle date() in mode:'string' accepts string, but our schema uses default mode
+      // which expects Date objects. We pass a string and cast to any for TiDB compatibility.
+      const parseDate = (val: any): any => {
         if (val == null || val === '') return null;
         const s = String(val).trim();
         // ISO format: 2026-05-04T00:00:00.000Z -> 2026-05-04

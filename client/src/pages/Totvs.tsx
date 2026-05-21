@@ -78,6 +78,35 @@ interface BillingRecord {
   mennota: string | null;
 }
 
+/** Normalize a date field that may come as a Date object (from Drizzle/superjson) to dd/mm/yyyy string */
+function normalizeDateField(val: any): string | null {
+  if (!val) return null;
+  if (val instanceof Date) {
+    const d = val.getDate().toString().padStart(2, '0');
+    const m = (val.getMonth() + 1).toString().padStart(2, '0');
+    const y = val.getFullYear();
+    return `${d}/${m}/${y}`;
+  }
+  if (typeof val === 'string') {
+    // If ISO format (2026-05-04 or 2026-05-04T00:00:00.000Z), convert to dd/mm/yyyy
+    if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
+      const parts = val.substring(0, 10).split('-');
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return val;
+  }
+  return String(val);
+}
+
+/** Normalize a record from tRPC (Date objects → strings) */
+function normalizeRecord(r: any): BillingRecord {
+  return {
+    ...r,
+    emissao: normalizeDateField(r.emissao),
+    vencto: normalizeDateField(r.vencto),
+  };
+}
+
 // ========== Helper Functions ==========
 function formatDateBR(dateStr: string): string {
   if (!dateStr || dateStr.length < 8) return dateStr;
@@ -87,8 +116,13 @@ function formatDateBR(dateStr: string): string {
 
 function parseDecimalBR(val: string | null): number {
   if (!val) return 0;
-  const cleaned = val.replace(/\./g, "").replace(",", ".");
-  return parseFloat(cleaned) || 0;
+  // If the value contains a comma, it's Brazilian format (1.085,36)
+  if (val.includes(',')) {
+    const cleaned = val.replace(/\./g, "").replace(",", ".");
+    return parseFloat(cleaned) || 0;
+  }
+  // Otherwise it's already in decimal format (1085.36)
+  return parseFloat(val) || 0;
 }
 
 function formatCurrencyBR(val: number): string {
@@ -320,7 +354,7 @@ function TotvsContent() {
   // Load results when jobResults data arrives
   useEffect(() => {
     if (jobResults.data?.records) {
-      setResults(jobResults.data.records as BillingRecord[]);
+      setResults(jobResults.data.records.map(normalizeRecord));
     }
   }, [jobResults.data]);
 

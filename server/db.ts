@@ -3039,7 +3039,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
     const fatResult = await db.execute(sql`
       SELECT 
         tf.compet,
-        SUM(CAST(REPLACE(REPLACE(tf.val_total, '.', ''), ',', '.') AS DECIMAL(14,2))) as total
+        SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
@@ -3057,7 +3057,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
       SELECT 
         tf.compet,
         COALESCE(p.agrupador, 'Outros') as agrupador,
-        SUM(CAST(REPLACE(REPLACE(tf.val_total, '.', ''), ',', '.') AS DECIMAL(14,2))) as total
+        SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})

@@ -236,3 +236,6 @@
 - [x] Analytics: Filtro multi-select por ERP na tabela de distribuição de GMV
 - [x] Analytics: Coluna % GMV na tabela de distribuição de GMV
 - [x] Converter campos emissao e vencto de varchar para DATE no banco e ajustar código para salvar como data
+- [x] Fix React error #31: emissao/vencto são Date objects do Drizzle, normalizar para string dd/mm/yyyy antes de renderizar no JSX
+- [x] Fix faturamento Org Hub inflado: query SQL usava REPLACE que removia ponto decimal (1085.36 → 108536), corrigido para CAST direto
+- [x] Fix parseDecimalBR no Totvs.tsx: detectar se valor já está em formato decimal (sem vírgula) antes de aplicar conversão BR
