@@ -116,8 +116,8 @@ export default function OrganizacoesHub() {
       </div>
 
       {/* Table */}
-      <div className="border rounded-lg overflow-hidden">
-        <Table>
+      <div className="border rounded-lg overflow-x-auto">
+        <Table className="min-w-[700px]">
           <TableHeader>
             <TableRow className="bg-muted/30">
               <TableHead className="w-8"></TableHead>
@@ -318,8 +318,8 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="border-b">
-                  <th className="text-left text-[9px] text-muted-foreground uppercase tracking-wider py-1 pr-3 whitespace-nowrap sticky left-0 z-10 bg-muted/10">
-                    Mês
+                  <th className="text-left text-[9px] text-muted-foreground uppercase tracking-wider py-1 pr-3 whitespace-nowrap sticky left-0 z-10 bg-background min-w-[80px]">
+                    &nbsp;
                   </th>
                   {allColumns.map((key) => (
                     <th
@@ -335,7 +335,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                 {/* Pedidos row */}
                 {data.pedidos?.length > 0 && (
                   <tr className="border-b border-border/30">
-                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-muted/10">
+                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background min-w-[80px]">
                       Pedidos
                     </td>
                     {(() => {
@@ -361,7 +361,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                 {/* GMV row */}
                 {data.gmv?.length > 0 && (
                   <tr className="border-b border-border/30">
-                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-muted/10">
+                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background min-w-[80px]">
                       GMV
                     </td>
                     {(() => {
@@ -387,7 +387,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                 {/* Faturamento row */}
                 {fatMap.size > 0 && (
                   <tr>
-                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-muted/10">
+                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background min-w-[80px]">
                       Faturamento
                     </td>
                     {allColumns.map((key) => {
@@ -507,11 +507,11 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="text-[10px]">Cliente</TableHead>
-                      <TableHead className="text-[10px]">Produto</TableHead>
-                      <TableHead className="text-[10px]">Tipo Contrato</TableHead>
-                      <TableHead className="text-[10px] hidden sm:table-cell">Status</TableHead>
-                      <TableHead className="text-[10px] text-right">Valor</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Cliente</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Produto</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Tipo Contrato</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Status</TableHead>
+                      <TableHead className="text-[10px] text-right whitespace-nowrap">Valor</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -526,7 +526,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                         <TableCell className="text-xs text-muted-foreground">
                           {c.tipoContrato || "—"}
                         </TableCell>
-                        <TableCell className="hidden sm:table-cell">
+                        <TableCell>
                           <Badge variant="secondary" className="text-[10px]">
                             {c.statusContrato}
                           </Badge>

@@ -212,3 +212,6 @@
 - [x] Org Hub expansão: lista de contratos dos clientes (expansível, como na listagem de clientes)
 - [x] Org Hub expansão: valores de Pedido Full e Pedido Coleta separados
 - [x] Listagem Clientes: corrigir para mostrar Pedido Full E Pedido Coleta (atualmente só mostra Full)
+- [x] Fix Org Hub: listagem principal não mostra todas as colunas em tela de notebook (scroll horizontal ou compactar)
+- [x] Fix Org Hub: primeiro mês da tabela pedidos/GMV/faturamento fica por baixo do header sticky left
+- [x] Fix Org Hub: tabela de contratos vinculados não mostra todas as colunas (priorizar código, produto, tipo contrato, valor, status)
