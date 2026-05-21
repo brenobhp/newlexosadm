@@ -118,11 +118,12 @@ async function startServer() {
       }
 
       const { appendJobResults } = await import("../totvs");
+      console.log(`[TOTVS Extension] receive-results for ${clientCode}, records: ${(records || []).length}, jobId: ${jobId}`);
       await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "");
       return res.json({ success: true, message: `Resultados recebidos para ${clientCode}` });
     } catch (err: any) {
-      console.error("[TOTVS Extension receive-results]", err);
-      return res.status(500).json({ error: "Erro interno" });
+      console.error("[TOTVS Extension receive-results] ERROR:", err?.message || err, "\nStack:", err?.stack);
+      return res.status(500).json({ error: err?.message || "Erro interno" });
     }
   });
 

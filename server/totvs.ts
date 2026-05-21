@@ -86,62 +86,77 @@ export async function appendJobResults(
     // Key: (cliente_fatu, compet, contrato, produto)
     // On duplicate: update all other fields
     if (records.length > 0) {
-      const BATCH_SIZE = 100;
+      // Helper to safely truncate strings to fit varchar columns
+      const trunc = (val: any, maxLen: number): string | null => {
+        if (val == null || val === '') return null;
+        const s = String(val).trim();
+        return s.length > maxLen ? s.substring(0, maxLen) : s;
+      };
+
+      console.log(`[TOTVS] appendJobResults: ${records.length} records for ${clientCode}, first record keys:`, Object.keys(records[0]));
+
+      const BATCH_SIZE = 50;
       for (let i = 0; i < records.length; i += BATCH_SIZE) {
         const batch = records.slice(i, i + BATCH_SIZE);
         const values = batch.map((r) => ({
           userId,
           jobId,
-          clienteFatu: cleanCustomerCode(r.CLIEN_FATU || r.clienteFatu || clientCode),
-          nomeClien: r.NOME_CLIEN || r.nomeClien || null,
-          contrato: r.CONTRATO || r.contrato || null,
-          proposta: r.PROPOSTA || r.proposta || null,
-          condPagto: r.COND_PAGTO || r.condPagto || null,
-          produto: r.PRODUTO || r.produto || null,
-          descpro: r.DESCPRO || r.descpro || null,
-          quant: r.QUANT || r.quant || null,
-          un: r.UN || r.un || null,
-          valUnit: r.VAL_UNIT || r.valUnit || null,
-          valTotal: r.VAL_TOTAL || r.valTotal || null,
-          perRateio: r.PER_RATEIO || r.perRateio || null,
-          qtdRateio: r.QTD_RATEIO || r.qtdRateio || null,
-          compet: r.COMPET || r.compet || null,
-          rps: r.RPS || r.rps || null,
-          nfEletr: r.NF_ELETR || r.nfEletr || null,
-          emissao: r.EMISSAO || r.emissao || null,
-          vencto: r.VENCTO || r.vencto || null,
-          parcela: r.PARCELA || r.parcela || null,
-          valLiqd: r.VAL_LIQD || r.valLiqd || null,
-          mennota: r.MENNOTA || r.mennota || null,
+          clienteFatu: trunc(cleanCustomerCode(r.CLIEN_FATU || r.clienteFatu || clientCode), 50) || clientCode,
+          nomeClien: trunc(r.NOME_CLIEN || r.nomeClien, 500),
+          contrato: trunc(r.CONTRATO || r.contrato, 50),
+          proposta: trunc(r.PROPOSTA || r.proposta, 50),
+          condPagto: trunc(r.COND_PAGTO || r.condPagto, 50),
+          produto: trunc(r.PRODUTO || r.produto, 100),
+          descpro: trunc(r.DESCPRO || r.descpro, 500),
+          quant: trunc(r.QUANT || r.quant, 30),
+          un: trunc(r.UN || r.un, 10),
+          valUnit: trunc(r.VAL_UNIT || r.valUnit, 30),
+          valTotal: trunc(r.VAL_TOTAL || r.valTotal, 30),
+          perRateio: trunc(r.PER_RATEIO || r.perRateio, 30),
+          qtdRateio: trunc(r.QTD_RATEIO || r.qtdRateio, 30),
+          compet: trunc(r.COMPET || r.compet, 20),
+          rps: trunc(r.RPS || r.rps, 30),
+          nfEletr: trunc(r.NF_ELETR || r.nfEletr, 30),
+          emissao: trunc(r.EMISSAO || r.emissao, 30),
+          vencto: trunc(r.VENCTO || r.vencto, 30),
+          parcela: trunc(r.PARCELA || r.parcela, 30),
+          valLiqd: trunc(r.VAL_LIQD || r.valLiqd, 30),
+          mennota: trunc(r.MENNOTA || r.mennota, 30),
           dateFrom,
           dateTo,
         }));
 
-        await db.insert(totvsFaturamento).values(values).onDuplicateKeyUpdate({
-          set: {
-            jobId: sql`VALUES(job_id)`,
-            userId: sql`VALUES(user_id)`,
-            nomeClien: sql`VALUES(nome_clien)`,
-            proposta: sql`VALUES(proposta)`,
-            condPagto: sql`VALUES(cond_pagto)`,
-            descpro: sql`VALUES(descpro)`,
-            quant: sql`VALUES(quant)`,
-            un: sql`VALUES(un)`,
-            valUnit: sql`VALUES(val_unit)`,
-            valTotal: sql`VALUES(val_total)`,
-            perRateio: sql`VALUES(per_rateio)`,
-            qtdRateio: sql`VALUES(qtd_rateio)`,
-            rps: sql`VALUES(rps)`,
-            nfEletr: sql`VALUES(nf_eletr)`,
-            emissao: sql`VALUES(emissao)`,
-            vencto: sql`VALUES(vencto)`,
-            parcela: sql`VALUES(parcela)`,
-            valLiqd: sql`VALUES(val_liqd)`,
-            mennota: sql`VALUES(mennota)`,
-            dateFrom: sql`VALUES(date_from)`,
-            dateTo: sql`VALUES(date_to)`,
-          },
-        });
+        try {
+          await db.insert(totvsFaturamento).values(values).onDuplicateKeyUpdate({
+            set: {
+              jobId: sql`VALUES(job_id)`,
+              userId: sql`VALUES(user_id)`,
+              nomeClien: sql`VALUES(nome_clien)`,
+              proposta: sql`VALUES(proposta)`,
+              condPagto: sql`VALUES(cond_pagto)`,
+              descpro: sql`VALUES(descpro)`,
+              quant: sql`VALUES(quant)`,
+              un: sql`VALUES(un)`,
+              valUnit: sql`VALUES(val_unit)`,
+              valTotal: sql`VALUES(val_total)`,
+              perRateio: sql`VALUES(per_rateio)`,
+              qtdRateio: sql`VALUES(qtd_rateio)`,
+              rps: sql`VALUES(rps)`,
+              nfEletr: sql`VALUES(nf_eletr)`,
+              emissao: sql`VALUES(emissao)`,
+              vencto: sql`VALUES(vencto)`,
+              parcela: sql`VALUES(parcela)`,
+              valLiqd: sql`VALUES(val_liqd)`,
+              mennota: sql`VALUES(mennota)`,
+              dateFrom: sql`VALUES(date_from)`,
+              dateTo: sql`VALUES(date_to)`,
+            },
+          });
+        } catch (batchErr: any) {
+          console.error(`[TOTVS] Batch insert failed for ${clientCode}, batch ${i}/${records.length}:`, batchErr?.message);
+          console.error(`[TOTVS] First value in failed batch:`, JSON.stringify(values[0]));
+          throw batchErr;
+        }
       }
     }
 
