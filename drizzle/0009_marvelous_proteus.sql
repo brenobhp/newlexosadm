@@ -1,0 +1,1 @@
+ALTER TABLE `totvs_faturamento` DROP INDEX `uq_totvs_fat_upsert`;

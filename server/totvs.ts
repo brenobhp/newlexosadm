@@ -82,10 +82,16 @@ export async function appendJobResults(
       WHERE id = ${jobId} AND user_id = ${userId}
     `);
   } else {
-    // Upsert records into totvs_faturamento
-    // Key: (cliente_fatu, compet, contrato, produto)
-    // On duplicate: update all other fields
+    // Delete existing records for this client+period, then insert fresh
     if (records.length > 0) {
+      // Remove old records for this client in this date range to avoid duplicates
+      await db.execute(sql`
+        DELETE FROM totvs_faturamento 
+        WHERE cliente_fatu = ${cleanCode} 
+          AND date_from = ${dateFrom} 
+          AND date_to = ${dateTo}
+      `);
+
       // Helper to safely truncate strings to fit varchar columns
       const trunc = (val: any, maxLen: number): string | null => {
         if (val == null || val === '') return null;
@@ -127,20 +133,8 @@ export async function appendJobResults(
         }));
 
         try {
-          // Delete existing records that match the unique key before inserting
-          // This avoids TiDB issues with VALUES() in ON DUPLICATE KEY UPDATE
-          for (const v of values) {
-            if (v.clienteFatu && v.compet && v.contrato && v.produto) {
-              await db.execute(sql`
-                DELETE FROM totvs_faturamento 
-                WHERE cliente_fatu = ${v.clienteFatu} 
-                  AND compet = ${v.compet} 
-                  AND contrato = ${v.contrato} 
-                  AND produto = ${v.produto}
-              `);
-            }
-          }
-          // Now insert fresh records
+          // Simple INSERT - no unique constraint, duplicates handled by
+          // deleting all records for this client+period before the batch loop
           await db.insert(totvsFaturamento).values(values);
         } catch (batchErr: any) {
           console.error(`[TOTVS] Batch insert failed for ${clientCode}, batch ${i}/${records.length}:`, batchErr?.message);
