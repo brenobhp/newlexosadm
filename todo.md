@@ -226,3 +226,7 @@
 - [x] Fix: Adicionado logging detalhado em app-bridge.js e background.js para debug
 - [x] Fix: keepAlive iniciado ANTES de ler config para evitar SW death
 - [x] Extensão v3.2.0 empacotada e upload atualizado
+- [x] Fix: Parser SpreadsheetML tratava Row[0] como headers mas TOTVS usa Row[0]=título, Row[1]=headers, Row[2+]=dados
+- [x] Fix: Regex de células reescrito para capturar ss:Index diretamente no <Cell> e suportar células sem <Data>
+- [x] Limpeza dos 66 registros com campos NULL importados pelo parser bugado
+- [x] Extensão v3.3.0 empacotada e upload atualizado
