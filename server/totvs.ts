@@ -99,6 +99,26 @@ export async function appendJobResults(
         return s.length > maxLen ? s.substring(0, maxLen) : s;
       };
 
+      // Helper to parse date strings (ISO or dd/mm/yyyy) into YYYY-MM-DD for DATE columns
+      const parseDate = (val: any): string | null => {
+        if (val == null || val === '') return null;
+        const s = String(val).trim();
+        // ISO format: 2026-05-04T00:00:00.000Z -> 2026-05-04
+        if (s.includes('T')) {
+          return s.split('T')[0];
+        }
+        // dd/mm/yyyy -> yyyy-mm-dd
+        const parts = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        if (parts) {
+          return `${parts[3]}-${parts[2]}-${parts[1]}`;
+        }
+        // Already yyyy-mm-dd?
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+          return s;
+        }
+        return null;
+      };
+
       console.log(`[TOTVS] appendJobResults: ${records.length} records for ${clientCode}, first record keys:`, Object.keys(records[0]));
 
       const BATCH_SIZE = 50;
@@ -123,8 +143,8 @@ export async function appendJobResults(
           compet: trunc(r.COMPET || r.compet, 20),
           rps: trunc(r.RPS || r.rps, 30),
           nfEletr: trunc(r.NF_ELETR || r.nfEletr, 30),
-          emissao: trunc(r.EMISSAO || r.emissao, 30),
-          vencto: trunc(r.VENCTO || r.vencto, 30),
+          emissao: parseDate(r.EMISSAO || r.emissao),
+          vencto: parseDate(r.VENCTO || r.vencto),
           parcela: trunc(r.PARCELA || r.parcela, 30),
           valLiqd: trunc(r.VAL_LIQD || r.valLiqd, 30),
           mennota: trunc(r.MENNOTA || r.mennota, 30),

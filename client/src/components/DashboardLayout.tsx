@@ -322,7 +322,7 @@ function DashboardLayoutContent({
               </DropdownMenuContent>
             </DropdownMenu>
             <div className="mt-2 text-[10px] text-muted-foreground/50 text-center select-all">
-              v2.3.0
+              v2.4.0
             </div>
           </SidebarFooter>
         </Sidebar>

@@ -235,3 +235,4 @@
 - [x] Importação: Nova aba para importar ERPs integrados por tenant_id (tabela erp_integracoes)
 - [x] Analytics: Filtro multi-select por ERP na tabela de distribuição de GMV
 - [x] Analytics: Coluna % GMV na tabela de distribuição de GMV
+- [x] Converter campos emissao e vencto de varchar para DATE no banco e ajustar código para salvar como data
