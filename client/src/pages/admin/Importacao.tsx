@@ -380,11 +380,11 @@ function ImportTab({
         const batch = processedRows.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
         const batchOffset = i * BATCH_SIZE;
         try {
-          const res = await mutation.mutateAsync({ rows: batch });
-          totalResult.inserted += res.inserted;
+          const res: any = await mutation.mutateAsync({ rows: batch });
+          totalResult.inserted += res.inserted || 0;
           totalResult.updated += res.updated || 0;
           // Adjust error line numbers to reflect original position
-          if (res.errors) {
+          if (res.errors && Array.isArray(res.errors)) {
             res.errors.forEach((err: any) => {
               totalResult.errors.push({ line: err.line + batchOffset, error: err.error });
             });
