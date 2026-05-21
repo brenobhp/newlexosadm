@@ -206,3 +206,5 @@
 - [x] Coluna "Contrato Ativo" indicando se algum cliente da org tem contrato ativo vinculado a tipo contrato cadastrado
 - [x] Ordenação: maior GMV primeiro, MRR como desempate
 - [x] Filtro busca Organizações Hub: pesquisar por nome org, nome clientes, código clientes, tenant ID, CNPJ clientes (server-side)
+- [x] Tela Clientes: filtro texto pesquisa por nome cliente, nome organização, código cliente, CNPJ (normalizado)
+- [x] Ambas telas (Clientes e Org Hub): CNPJ normalizado na busca (ignorar pontos, traços, barras)

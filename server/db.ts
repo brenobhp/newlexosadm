@@ -171,7 +171,20 @@ export async function getClientesList(params: ClienteListParams) {
   let whereClause = sql`1=1`;
   if (params.search) {
     const searchPattern = `%${params.search}%`;
-    whereClause = sql`(c.codigo_t LIKE ${searchPattern} OR c.nome LIKE ${searchPattern} OR c.nome_fantasia LIKE ${searchPattern})`;
+    // Normalize CNPJ: strip dots, dashes, slashes for comparison
+    const normalizedSearch = params.search.replace(/[.\-\/]/g, '');
+    const cnpjPattern = `%${normalizedSearch}%`;
+    whereClause = sql`(
+      c.codigo_t LIKE ${searchPattern}
+      OR c.nome LIKE ${searchPattern}
+      OR c.nome_fantasia LIKE ${searchPattern}
+      OR REPLACE(REPLACE(REPLACE(c.cnpj, '.', ''), '-', ''), '/', '') LIKE ${cnpjPattern}
+      OR EXISTS (
+        SELECT 1 FROM organizacoes org_s
+        WHERE org_s.codigo_t = c.codigo_t
+        AND org_s.organizacao LIKE ${searchPattern}
+      )
+    )`;
   }
 
   // Lexos filter: only clients with receita_contabil OR organizacoes OR contratos linked to registered plans
@@ -2194,7 +2207,19 @@ export async function getClientesExport(params: ClienteListParams) {
   let whereClause = sql`1=1`;
   if (params.search) {
     const searchPattern = `%${params.search}%`;
-    whereClause = sql`(c.codigo_t LIKE ${searchPattern} OR c.nome LIKE ${searchPattern} OR c.nome_fantasia LIKE ${searchPattern})`;
+    const normalizedSearch = params.search.replace(/[.\-\/]/g, '');
+    const cnpjPattern = `%${normalizedSearch}%`;
+    whereClause = sql`(
+      c.codigo_t LIKE ${searchPattern}
+      OR c.nome LIKE ${searchPattern}
+      OR c.nome_fantasia LIKE ${searchPattern}
+      OR REPLACE(REPLACE(REPLACE(c.cnpj, '.', ''), '-', ''), '/', '') LIKE ${cnpjPattern}
+      OR EXISTS (
+        SELECT 1 FROM organizacoes org_s
+        WHERE org_s.codigo_t = c.codigo_t
+        AND org_s.organizacao LIKE ${searchPattern}
+      )
+    )`;
   }
   if (params.filter === "lexos" || params.filter === undefined) {
     const lexosCondition = sql`(
@@ -2865,22 +2890,27 @@ export async function getOrganizacoesHub(search?: string) {
       ) as tem_contrato_ativo
     FROM organizacoes o
     WHERE o.tenant_id IS NOT NULL
-    ${search ? sql`
-      AND o.organizacao_id IN (
-        SELECT DISTINCT org_search.organizacao_id
-        FROM organizacoes org_search
-        LEFT JOIN clientes c_search ON c_search.codigo_t = org_search.codigo_t
-        WHERE org_search.tenant_id IS NOT NULL
-        AND (
-          org_search.organizacao LIKE ${`%${search}%`}
-          OR CAST(org_search.tenant_id AS CHAR) LIKE ${`%${search}%`}
-          OR org_search.codigo_t LIKE ${`%${search}%`}
-          OR c_search.nome LIKE ${`%${search}%`}
-          OR c_search.nome_fantasia LIKE ${`%${search}%`}
-          OR c_search.cnpj LIKE ${`%${search}%`}
+    ${search ? (() => {
+      const searchPattern = `%${search}%`;
+      const normalizedSearch = search.replace(/[.\-\/]/g, '');
+      const cnpjPattern = `%${normalizedSearch}%`;
+      return sql`
+        AND o.organizacao_id IN (
+          SELECT DISTINCT org_search.organizacao_id
+          FROM organizacoes org_search
+          LEFT JOIN clientes c_search ON c_search.codigo_t = org_search.codigo_t
+          WHERE org_search.tenant_id IS NOT NULL
+          AND (
+            org_search.organizacao LIKE ${searchPattern}
+            OR CAST(org_search.tenant_id AS CHAR) LIKE ${searchPattern}
+            OR org_search.codigo_t LIKE ${searchPattern}
+            OR c_search.nome LIKE ${searchPattern}
+            OR c_search.nome_fantasia LIKE ${searchPattern}
+            OR REPLACE(REPLACE(REPLACE(c_search.cnpj, '.', ''), '-', ''), '/', '') LIKE ${cnpjPattern}
+          )
         )
-      )
-    ` : sql``}
+      `;
+    })() : sql``}
     GROUP BY o.organizacao_id, o.organizacao, o.tenant_id
     ORDER BY ultimo_gmv DESC, mrr DESC
   `);
