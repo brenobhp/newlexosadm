@@ -12,11 +12,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import {
   ChevronDown,
   ChevronRight,
   Search,
   Building2,
   Users,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
 
@@ -24,11 +31,24 @@ export default function OrganizacoesHub() {
   const [search, setSearch] = useState("");
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
-  const { data: orgs, isLoading } = trpc.organizacoesHub.list.useQuery();
+  const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery();
+
+  const orgs = useMemo(() => {
+    if (!result || Array.isArray(result)) return [];
+    return result.rows || [];
+  }, [result]);
+
+  const latestGmvLabel = useMemo(() => {
+    if (!result || Array.isArray(result)) return "";
+    if (result.latestGmvMes && result.latestGmvAno) {
+      return `${result.latestGmvMes}/${result.latestGmvAno}`;
+    }
+    return "";
+  }, [result]);
 
   // Filter organizations by search
   const filtered = useMemo(() => {
-    if (!orgs) return [];
+    if (!orgs.length) return [];
     if (!search.trim()) return orgs;
     const s = search.toLowerCase();
     return orgs.filter(
@@ -42,6 +62,10 @@ export default function OrganizacoesHub() {
   // Totals
   const totalMRR = useMemo(() => {
     return filtered.reduce((sum: number, o: any) => sum + Number(o.mrr || 0), 0);
+  }, [filtered]);
+
+  const totalGMV = useMemo(() => {
+    return filtered.reduce((sum: number, o: any) => sum + Number(o.ultimo_gmv || 0), 0);
   }, [filtered]);
 
   if (isLoading) {
@@ -64,10 +88,15 @@ export default function OrganizacoesHub() {
             Organizações Hub
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {filtered.length} organizações com Tenant ID
+            {filtered.length} organizações
             {totalMRR > 0 && (
               <span className="ml-3 font-medium text-foreground">
-                MRR Total: {formatCurrency(totalMRR)}
+                MRR: {formatCurrency(totalMRR)}
+              </span>
+            )}
+            {totalGMV > 0 && (
+              <span className="ml-3 font-medium text-foreground">
+                GMV ({latestGmvLabel}): {formatCurrency(totalGMV)}
               </span>
             )}
           </p>
@@ -92,16 +121,19 @@ export default function OrganizacoesHub() {
             <TableRow className="bg-muted/30">
               <TableHead className="w-8"></TableHead>
               <TableHead className="font-medium text-xs">Organização</TableHead>
-              <TableHead className="font-medium text-xs">Tenant ID</TableHead>
               <TableHead className="font-medium text-xs">Plano</TableHead>
               <TableHead className="font-medium text-xs text-right">MRR</TableHead>
+              <TableHead className="font-medium text-xs text-right">
+                GMV {latestGmvLabel && <span className="text-muted-foreground">({latestGmvLabel})</span>}
+              </TableHead>
+              <TableHead className="font-medium text-xs text-center">Contrato</TableHead>
               <TableHead className="font-medium text-xs text-center">Clientes</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
                   Nenhuma organização encontrada.
                 </TableCell>
               </TableRow>
@@ -151,9 +183,6 @@ function OrgRow({
         <TableCell className="font-medium text-sm">
           {org.nome || "—"}
         </TableCell>
-        <TableCell className="text-sm tabular-nums text-muted-foreground">
-          {org.tenant_id || "—"}
-        </TableCell>
         <TableCell>
           {org.plano ? (
             <Badge variant="secondary" className="text-xs font-normal">
@@ -166,6 +195,16 @@ function OrgRow({
         <TableCell className="text-right text-sm tabular-nums font-medium">
           {Number(org.mrr) > 0 ? formatCurrency(org.mrr) : "—"}
         </TableCell>
+        <TableCell className="text-right text-sm tabular-nums font-medium">
+          {Number(org.ultimo_gmv) > 0 ? formatCurrency(org.ultimo_gmv) : "—"}
+        </TableCell>
+        <TableCell className="text-center">
+          {Number(org.tem_contrato_ativo) ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-500 mx-auto" />
+          ) : (
+            <XCircle className="h-4 w-4 text-red-400 mx-auto" />
+          )}
+        </TableCell>
         <TableCell className="text-center">
           <Badge variant="outline" className="text-xs">
             <Users className="h-3 w-3 mr-1" />
@@ -175,7 +214,7 @@ function OrgRow({
       </TableRow>
       {isExpanded && (
         <TableRow>
-          <TableCell colSpan={6} className="p-0 bg-muted/10">
+          <TableCell colSpan={7} className="p-0 bg-muted/10">
             <OrgDetail organizacaoId={org.organizacao_id} />
           </TableCell>
         </TableRow>
@@ -215,6 +254,26 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
     );
   }
 
+  // Build faturamento maps
+  const fatMap = new Map<string, number>();
+  const fatByAgrupadorMap = new Map<string, { agrupador: string; total: number }[]>();
+
+  data.faturamento?.forEach((f: any) => {
+    const key = competToKey(f.compet);
+    if (key) fatMap.set(key, (fatMap.get(key) || 0) + f.total);
+  });
+
+  data.faturamentoByAgrupador?.forEach((f: any) => {
+    const key = competToKey(f.compet);
+    if (!key) return;
+    const list = fatByAgrupadorMap.get(key) || [];
+    list.push({ agrupador: f.agrupador, total: f.total });
+    fatByAgrupadorMap.set(key, list);
+  });
+
+  // Merge all month columns (pedidos, gmv, faturamento)
+  const allColumns = getAllMonthColumns(data.pedidos, data.gmv, data.faturamento);
+
   return (
     <div className="p-4 space-y-4">
       {/* Tenant ID */}
@@ -248,11 +307,11 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
         </div>
       )}
 
-      {/* Pedidos & GMV table */}
-      {(data.pedidos?.length > 0 || data.gmv?.length > 0) && (
+      {/* Pedidos, GMV & Faturamento table */}
+      {allColumns.length > 0 && (
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-            Pedidos e GMV
+            Pedidos, GMV e Faturamento
           </p>
           <div className="relative overflow-x-auto" ref={scrollRef}>
             <table className="w-full text-xs border-collapse">
@@ -261,7 +320,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                   <th className="text-left text-[9px] text-muted-foreground uppercase tracking-wider py-1 pr-3 whitespace-nowrap sticky left-0 z-10 bg-muted/10">
                     Mês
                   </th>
-                  {getMonthColumns(data.pedidos, data.gmv).map((key) => (
+                  {allColumns.map((key) => (
                     <th
                       key={key}
                       className="text-center text-[9px] text-muted-foreground uppercase py-1 px-1.5 whitespace-nowrap min-w-[60px]"
@@ -279,12 +338,11 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                       Pedidos
                     </td>
                     {(() => {
-                      const cols = getMonthColumns(data.pedidos, data.gmv);
                       const pedMap = new Map<string, number>();
                       data.pedidos.forEach((p: any) =>
                         pedMap.set(normalizeKey(p.mes, p.ano), Number(p.quantidade))
                       );
-                      return cols.map((key) => (
+                      return allColumns.map((key) => (
                         <td
                           key={key}
                           className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap"
@@ -301,17 +359,16 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                 )}
                 {/* GMV row */}
                 {data.gmv?.length > 0 && (
-                  <tr>
+                  <tr className="border-b border-border/30">
                     <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-muted/10">
                       GMV
                     </td>
                     {(() => {
-                      const cols = getMonthColumns(data.pedidos, data.gmv);
                       const gmvMap = new Map<string, number>();
                       data.gmv.forEach((g: any) =>
                         gmvMap.set(normalizeKey(g.mes, g.ano), Number(g.valor))
                       );
-                      return cols.map((key) => (
+                      return allColumns.map((key) => (
                         <td
                           key={key}
                           className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap"
@@ -326,6 +383,74 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                     })()}
                   </tr>
                 )}
+                {/* Faturamento row */}
+                {fatMap.size > 0 && (
+                  <tr>
+                    <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-muted/10">
+                      Faturamento
+                    </td>
+                    {allColumns.map((key) => {
+                      const val = fatMap.get(key);
+                      const breakdown = fatByAgrupadorMap.get(key);
+                      if (!val) {
+                        return (
+                          <td
+                            key={key}
+                            className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap"
+                          >
+                            <span className="text-muted-foreground/40">—</span>
+                          </td>
+                        );
+                      }
+                      return (
+                        <td
+                          key={key}
+                          className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap"
+                        >
+                          <HoverCard openDelay={200} closeDelay={100}>
+                            <HoverCardTrigger asChild>
+                              <span className="cursor-default underline decoration-dotted underline-offset-2 decoration-muted-foreground/50">
+                                {formatCurrency(val)}
+                              </span>
+                            </HoverCardTrigger>
+                            <HoverCardContent className="w-auto min-w-[180px] p-3" side="top">
+                              <p className="text-xs font-medium mb-2 text-muted-foreground">
+                                Faturamento {key}
+                              </p>
+                              {breakdown && breakdown.length > 0 ? (
+                                <div className="space-y-1">
+                                  {breakdown
+                                    .sort((a, b) => b.total - a.total)
+                                    .map((item, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="flex justify-between gap-4 text-xs"
+                                      >
+                                        <span className="text-foreground truncate max-w-[140px]">
+                                          {item.agrupador}
+                                        </span>
+                                        <span className="font-medium tabular-nums whitespace-nowrap">
+                                          {formatCurrency(item.total)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  <div className="border-t pt-1 mt-1 flex justify-between gap-4 text-xs font-medium">
+                                    <span>Total</span>
+                                    <span className="tabular-nums">{formatCurrency(val)}</span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">
+                                  {formatCurrency(val)}
+                                </p>
+                              )}
+                            </HoverCardContent>
+                          </HoverCard>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -335,13 +460,26 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
   );
 }
 
-// Helper: normalize month key
+// Helper: convert compet "MM/YYYY" to normalized key "MMM/YYYY" (e.g. "01/2025" -> "JAN/2025")
+const MONTH_NAMES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+
+function competToKey(compet: string): string | null {
+  if (!compet) return null;
+  const parts = compet.split("/");
+  if (parts.length !== 2) return null;
+  const monthNum = parseInt(parts[0], 10);
+  const year = parseInt(parts[1], 10);
+  if (isNaN(monthNum) || isNaN(year) || monthNum < 1 || monthNum > 12) return null;
+  return `${MONTH_NAMES[monthNum - 1]}/${year}`;
+}
+
+// Helper: normalize month key from mes/ano
 function normalizeKey(mes: string, ano: number): string {
   return `${mes.substring(0, 3).toUpperCase()}/${ano}`;
 }
 
-// Helper: get sorted month columns from pedidos and gmv arrays
-function getMonthColumns(pedidos: any[], gmv: any[]): string[] {
+// Helper: get all sorted month columns from pedidos, gmv, and faturamento arrays
+function getAllMonthColumns(pedidos: any[], gmv: any[], faturamento: any[]): string[] {
   const monthSet = new Map<string, number>();
 
   pedidos?.forEach((p: any) => {
@@ -357,6 +495,16 @@ function getMonthColumns(pedidos: any[], gmv: any[]): string[] {
     if (!monthSet.has(key)) {
       const idx = MONTH_ORDER[g.mes.substring(0, 3).toUpperCase()] || 0;
       monthSet.set(key, g.ano * 100 + idx);
+    }
+  });
+
+  faturamento?.forEach((f: any) => {
+    const key = competToKey(f.compet);
+    if (key && !monthSet.has(key)) {
+      const parts = f.compet.split("/");
+      const monthNum = parseInt(parts[0], 10);
+      const year = parseInt(parts[1], 10);
+      monthSet.set(key, year * 100 + monthNum);
     }
   });
 

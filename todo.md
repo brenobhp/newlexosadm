@@ -198,3 +198,10 @@
 - [x] Frontend: página OrganizacoesHub com tabela e linha expansível
 - [x] Frontend: mostrar tenant_id, códigos de cliente, tabela pedidos/GMV na expansão
 - [x] Navegação: link no sidebar abaixo de Clientes
+
+## Melhorias Organizações Hub
+- [x] Linha de faturamento na tabela expandida (totvs_faturamento vinculado por código cliente + tipo contrato cadastrado)
+- [x] Tooltip no hover da célula faturamento mostrando totais por agrupador do tipo contrato
+- [x] Coluna "Último GMV" na listagem principal (último mês disponível na base)
+- [x] Coluna "Contrato Ativo" indicando se algum cliente da org tem contrato ativo vinculado a tipo contrato cadastrado
+- [x] Ordenação: maior GMV primeiro, MRR como desempate

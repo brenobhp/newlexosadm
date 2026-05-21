@@ -2800,10 +2800,22 @@ export async function getPedidosHubData() {
  * - MRR: sum of valor_total_contrato from active contracts of all linked clients,
  *   joined with planos (excluding Pedido Coleta / Pedido Full agrupadores)
  * - Plano: identified from the contract linked to a tipo_contrato with plano column filled
+ * - Último GMV: value from the latest month available in gmv_hub for this tenant
+ * - Contrato Ativo: whether any linked client has an active contract with a registered tipo_contrato
  */
 export async function getOrganizacoesHub() {
   const db = await getDb();
   if (!db) return [];
+
+  // First, find the latest month/year available in gmv_hub globally
+  const latestGmvResult = await db.execute(sql`
+    SELECT mes, ano FROM gmv_hub
+    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
+    LIMIT 1
+  `);
+  const latestGmv = (latestGmvResult as any)[0]?.[0];
+  const latestGmvMes = latestGmv?.mes || null;
+  const latestGmvAno = latestGmv?.ano || null;
 
   const result = await db.execute(sql`
     SELECT 
@@ -2834,20 +2846,42 @@ export async function getOrganizacoesHub() {
         FROM organizacoes o4
         WHERE o4.organizacao_id = o.organizacao_id
         AND o4.codigo_t IS NOT NULL
-      ) as total_clientes
+      ) as total_clientes,
+      (
+        SELECT g.valor
+        FROM gmv_hub g
+        WHERE g.tenant_id = o.tenant_id
+        AND g.mes = ${latestGmvMes}
+        AND g.ano = ${latestGmvAno}
+        LIMIT 1
+      ) as ultimo_gmv,
+      (
+        SELECT COUNT(*) > 0
+        FROM organizacoes o5
+        JOIN contratos ct3 ON ct3.codigo_t = o5.codigo_t
+        JOIN planos p3 ON p3.codigo_produto = ct3.codigo_produto
+        WHERE o5.organizacao_id = o.organizacao_id
+        AND ct3.status_contrato IN ('ATIVO', 'TROCADO')
+      ) as tem_contrato_ativo
     FROM organizacoes o
     WHERE o.tenant_id IS NOT NULL
     GROUP BY o.organizacao_id, o.organizacao, o.tenant_id
-    ORDER BY nome ASC
+    ORDER BY ultimo_gmv DESC, mrr DESC
   `);
 
-  return (result as any)[0] || [];
+  const rows = (result as any)[0] || [];
+  return {
+    rows,
+    latestGmvMes,
+    latestGmvAno,
+  };
 }
 
 /**
  * Get detail for an organization (expanded row):
  * - Linked clients (codigo_t, nome)
  * - Pedidos and GMV by month
+ * - Faturamento by month (from totvs_faturamento, only products with tipo_contrato registered)
  */
 export async function getOrganizacaoHubDetail(organizacaoId: string) {
   const db = await getDb();
@@ -2894,6 +2928,54 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
     mes: r.mes, ano: r.ano, valor: Number(r.valor || 0),
   }));
 
+  // Get faturamento from totvs_faturamento
+  // Join with planos to only include products with tipo_contrato registered
+  // Group by competencia month and also by agrupador for tooltip breakdown
+  const clientCodes = clientes.map((c: any) => c.codigo_t).filter(Boolean);
+  let faturamento: any[] = [];
+  let faturamentoByAgrupador: any[] = [];
+
+  if (clientCodes.length > 0) {
+    // Build IN clause for client codes
+    const placeholders = clientCodes.map((c: string) => sql`${c}`);
+    
+    // Total faturamento by month (compet field is MM/YYYY format)
+    const fatResult = await db.execute(sql`
+      SELECT 
+        tf.compet,
+        SUM(CAST(REPLACE(REPLACE(tf.val_total, '.', ''), ',', '.') AS DECIMAL(14,2))) as total
+      FROM totvs_faturamento tf
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
+      AND tf.compet IS NOT NULL AND tf.compet != ''
+      GROUP BY tf.compet
+      ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
+    `);
+    faturamento = ((fatResult as any)[0] || []).map((r: any) => ({
+      compet: r.compet,
+      total: Number(r.total || 0),
+    }));
+
+    // Faturamento breakdown by agrupador per month (for tooltip)
+    const fatAgrupResult = await db.execute(sql`
+      SELECT 
+        tf.compet,
+        COALESCE(p.agrupador, 'Outros') as agrupador,
+        SUM(CAST(REPLACE(REPLACE(tf.val_total, '.', ''), ',', '.') AS DECIMAL(14,2))) as total
+      FROM totvs_faturamento tf
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
+      AND tf.compet IS NOT NULL AND tf.compet != ''
+      GROUP BY tf.compet, p.agrupador
+      ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
+    `);
+    faturamentoByAgrupador = ((fatAgrupResult as any)[0] || []).map((r: any) => ({
+      compet: r.compet,
+      agrupador: r.agrupador,
+      total: Number(r.total || 0),
+    }));
+  }
+
   return {
     organizacaoId: org.organizacao_id,
     nome: org.organizacao,
@@ -2901,5 +2983,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
     clientes,
     pedidos,
     gmv,
+    faturamento,
+    faturamentoByAgrupador,
   };
 }
