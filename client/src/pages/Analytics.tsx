@@ -786,7 +786,7 @@ export default function Analytics() {
             </div>
             {distinctErps && distinctErps.length > 0 && (
               <MultiSelect
-                options={distinctErps.map((e: string) => ({ label: e, value: e }))}
+                options={distinctErps}
                 selected={selectedErps}
                 onChange={setSelectedErps}
                 placeholder="Filtrar por ERP"
