@@ -218,3 +218,11 @@
 - [x] Performance Org Hub: reescrever query com JOINs pré-agregados em vez de subqueries correlacionadas
 - [x] Performance Org Hub: adicionar índices (tenant_id, organizacao_id, contratos codigo_t+status, planos codigo_produto, gmv_hub tenant+mes+ano)
 - [x] Performance Org Hub: paginação frontend (50 por página)
+
+## Extensão TOTVS - Correções v3.2
+- [x] Fix: GENERATE_BATCH não chega ao Service Worker (nested sendMessage causa SW death entre callbacks)
+- [x] Fix: app-bridge.js reescrito com Promise wrapper e single sendMessage (GENERATE_BATCH_WITH_CONFIG)
+- [x] Fix: background.js agora lê config internamente via chrome.storage (não depende de nested call)
+- [x] Fix: Adicionado logging detalhado em app-bridge.js e background.js para debug
+- [x] Fix: keepAlive iniciado ANTES de ler config para evitar SW death
+- [x] Extensão v3.2.0 empacotada e upload atualizado
