@@ -29,9 +29,20 @@ import { useState, useMemo, useRef, useEffect } from "react";
 
 export default function OrganizacoesHub() {
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
-  const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery();
+  // Debounce search input (400ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery(
+    { search: debouncedSearch || undefined },
+  );
 
   const orgs = useMemo(() => {
     if (!result || Array.isArray(result)) return [];
@@ -46,18 +57,7 @@ export default function OrganizacoesHub() {
     return "";
   }, [result]);
 
-  // Filter organizations by search
-  const filtered = useMemo(() => {
-    if (!orgs.length) return [];
-    if (!search.trim()) return orgs;
-    const s = search.toLowerCase();
-    return orgs.filter(
-      (o: any) =>
-        (o.nome || "").toLowerCase().includes(s) ||
-        String(o.tenant_id || "").includes(s) ||
-        (o.organizacao_id || "").toLowerCase().includes(s)
-    );
-  }, [orgs, search]);
+  const filtered = orgs;
 
   // Totals
   const totalMRR = useMemo(() => {
@@ -88,7 +88,7 @@ export default function OrganizacoesHub() {
             Organizações Hub
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {filtered.length} organizações
+            {filtered.length} organizações{debouncedSearch && " encontradas"}
             {totalMRR > 0 && (
               <span className="ml-3 font-medium text-foreground">
                 MRR: {formatCurrency(totalMRR)}
@@ -106,7 +106,7 @@ export default function OrganizacoesHub() {
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Buscar por nome, tenant ID..."
+            placeholder="Nome, código, CNPJ, tenant ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 h-9"

@@ -432,9 +432,11 @@ export const appRouter = router({
 
   // ========== ORGANIZAÇÕES HUB ==========
   organizacoesHub: router({
-    list: protectedProcedure.query(async () => {
-      return getOrganizacoesHub();
-    }),
+    list: protectedProcedure
+      .input(z.object({ search: z.string().optional() }).optional())
+      .query(async ({ input }) => {
+        return getOrganizacoesHub(input?.search || undefined);
+      }),
 
     detail: protectedProcedure
       .input(z.object({ organizacaoId: z.string() }))

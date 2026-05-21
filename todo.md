@@ -205,3 +205,4 @@
 - [x] Coluna "Último GMV" na listagem principal (último mês disponível na base)
 - [x] Coluna "Contrato Ativo" indicando se algum cliente da org tem contrato ativo vinculado a tipo contrato cadastrado
 - [x] Ordenação: maior GMV primeiro, MRR como desempate
+- [x] Filtro busca Organizações Hub: pesquisar por nome org, nome clientes, código clientes, tenant ID, CNPJ clientes (server-side)

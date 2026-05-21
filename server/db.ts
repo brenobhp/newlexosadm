@@ -2803,9 +2803,9 @@ export async function getPedidosHubData() {
  * - Último GMV: value from the latest month available in gmv_hub for this tenant
  * - Contrato Ativo: whether any linked client has an active contract with a registered tipo_contrato
  */
-export async function getOrganizacoesHub() {
+export async function getOrganizacoesHub(search?: string) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null };
 
   // First, find the latest month/year available in gmv_hub globally
   const latestGmvResult = await db.execute(sql`
@@ -2865,6 +2865,22 @@ export async function getOrganizacoesHub() {
       ) as tem_contrato_ativo
     FROM organizacoes o
     WHERE o.tenant_id IS NOT NULL
+    ${search ? sql`
+      AND o.organizacao_id IN (
+        SELECT DISTINCT org_search.organizacao_id
+        FROM organizacoes org_search
+        LEFT JOIN clientes c_search ON c_search.codigo_t = org_search.codigo_t
+        WHERE org_search.tenant_id IS NOT NULL
+        AND (
+          org_search.organizacao LIKE ${`%${search}%`}
+          OR CAST(org_search.tenant_id AS CHAR) LIKE ${`%${search}%`}
+          OR org_search.codigo_t LIKE ${`%${search}%`}
+          OR c_search.nome LIKE ${`%${search}%`}
+          OR c_search.nome_fantasia LIKE ${`%${search}%`}
+          OR c_search.cnpj LIKE ${`%${search}%`}
+        )
+      )
+    ` : sql``}
     GROUP BY o.organizacao_id, o.organizacao, o.tenant_id
     ORDER BY ultimo_gmv DESC, mrr DESC
   `);
