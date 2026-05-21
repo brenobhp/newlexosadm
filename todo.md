@@ -215,3 +215,6 @@
 - [x] Fix Org Hub: listagem principal não mostra todas as colunas em tela de notebook (scroll horizontal ou compactar)
 - [x] Fix Org Hub: primeiro mês da tabela pedidos/GMV/faturamento fica por baixo do header sticky left
 - [x] Fix Org Hub: tabela de contratos vinculados não mostra todas as colunas (priorizar código, produto, tipo contrato, valor, status)
+- [x] Performance Org Hub: reescrever query com JOINs pré-agregados em vez de subqueries correlacionadas
+- [x] Performance Org Hub: adicionar índices (tenant_id, organizacao_id, contratos codigo_t+status, planos codigo_produto, gmv_hub tenant+mes+ano)
+- [x] Performance Org Hub: paginação frontend (50 por página)

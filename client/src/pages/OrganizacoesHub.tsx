@@ -27,6 +27,7 @@ import {
   FileText,
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
+import { Button } from "@/components/ui/button";
 
 export default function OrganizacoesHub() {
   const [search, setSearch] = useState("");
@@ -59,6 +60,20 @@ export default function OrganizacoesHub() {
   }, [result]);
 
   const filtered = orgs;
+
+  // Pagination
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(0);
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+  const paginatedOrgs = useMemo(() => {
+    const start = page * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, page]);
+
+  // Reset page when search changes
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch]);
 
   // Totals
   const totalMRR = useMemo(() => {
@@ -132,14 +147,14 @@ export default function OrganizacoesHub() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 ? (
+            {paginatedOrgs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
                   Nenhuma organização encontrada.
                 </TableCell>
               </TableRow>
             ) : (
-              filtered.map((org: any) => (
+              paginatedOrgs.map((org: any) => (
                 <OrgRow
                   key={org.organizacao_id}
                   org={org}
@@ -155,6 +170,36 @@ export default function OrganizacoesHub() {
           </TableBody>
         </Table>
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-sm text-muted-foreground">
+          <span>
+            Mostrando {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filtered.length)} de {filtered.length}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+            >
+              Anterior
+            </Button>
+            <span className="text-xs">
+              Página {page + 1} de {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              disabled={page >= totalPages - 1}
+            >
+              Próxima
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

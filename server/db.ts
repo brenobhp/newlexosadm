@@ -2842,77 +2842,86 @@ export async function getOrganizacoesHub(search?: string) {
   const latestGmvMes = latestGmv?.mes || null;
   const latestGmvAno = latestGmv?.ano || null;
 
+  // Optimized: use pre-aggregated CTEs/subqueries joined once instead of correlated subqueries per row
   const result = await db.execute(sql`
     SELECT 
-      o.organizacao_id,
-      o.organizacao as nome,
-      o.tenant_id,
-      (
-        SELECT COALESCE(SUM(ct.valor_total_contrato), 0)
-        FROM organizacoes o2
-        JOIN contratos ct ON ct.codigo_t = o2.codigo_t
-        JOIN planos p ON p.codigo_produto = ct.codigo_produto
-        WHERE o2.organizacao_id = o.organizacao_id
-        AND ct.status_contrato IN ('ATIVO', 'TROCADO')
-        AND p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
-      ) as mrr,
-      (
-        SELECT p2.plano
-        FROM organizacoes o3
-        JOIN contratos ct2 ON ct2.codigo_t = o3.codigo_t
-        JOIN planos p2 ON p2.codigo_produto = ct2.codigo_produto
-        WHERE o3.organizacao_id = o.organizacao_id
-        AND p2.plano IS NOT NULL AND p2.plano != ''
-        ORDER BY FIELD(ct2.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct2.data_assinatura_item DESC
-        LIMIT 1
-      ) as plano,
-      (
-        SELECT COUNT(DISTINCT o4.codigo_t)
-        FROM organizacoes o4
-        WHERE o4.organizacao_id = o.organizacao_id
-        AND o4.codigo_t IS NOT NULL
-      ) as total_clientes,
-      (
-        SELECT g.valor
-        FROM gmv_hub g
-        WHERE g.tenant_id = o.tenant_id
-        AND g.mes = ${latestGmvMes}
-        AND g.ano = ${latestGmvAno}
-        LIMIT 1
-      ) as ultimo_gmv,
-      (
-        SELECT COUNT(*) > 0
-        FROM organizacoes o5
-        JOIN contratos ct3 ON ct3.codigo_t = o5.codigo_t
-        JOIN planos p3 ON p3.codigo_produto = ct3.codigo_produto
-        WHERE o5.organizacao_id = o.organizacao_id
-        AND ct3.status_contrato IN ('ATIVO', 'TROCADO')
-      ) as tem_contrato_ativo
-    FROM organizacoes o
-    WHERE o.tenant_id IS NOT NULL
-    ${search ? (() => {
-      const searchPattern = `%${search}%`;
-      const normalizedSearch = search.replace(/[.\-\/]/g, '');
-      const cnpjPattern = `%${normalizedSearch}%`;
-      return sql`
-        AND o.organizacao_id IN (
-          SELECT DISTINCT org_search.organizacao_id
-          FROM organizacoes org_search
-          LEFT JOIN clientes c_search ON c_search.codigo_t = org_search.codigo_t
-          WHERE org_search.tenant_id IS NOT NULL
-          AND (
-            org_search.organizacao LIKE ${searchPattern}
-            OR CAST(org_search.tenant_id AS CHAR) LIKE ${searchPattern}
-            OR org_search.codigo_t LIKE ${searchPattern}
-            OR c_search.nome LIKE ${searchPattern}
-            OR c_search.nome_fantasia LIKE ${searchPattern}
-            OR REPLACE(REPLACE(REPLACE(c_search.cnpj, '.', ''), '-', ''), '/', '') LIKE ${cnpjPattern}
+      base.organizacao_id,
+      base.nome,
+      base.tenant_id,
+      COALESCE(mrr_agg.mrr, 0) as mrr,
+      plano_agg.plano as plano,
+      base.total_clientes,
+      gmv_agg.valor as ultimo_gmv,
+      COALESCE(contrato_agg.tem_contrato, 0) as tem_contrato_ativo
+    FROM (
+      SELECT 
+        o.organizacao_id,
+        MAX(o.organizacao) as nome,
+        MAX(o.tenant_id) as tenant_id,
+        COUNT(DISTINCT o.codigo_t) as total_clientes
+      FROM organizacoes o
+      WHERE o.tenant_id IS NOT NULL
+      ${search ? (() => {
+        const searchPattern = `%${search}%`;
+        const normalizedSearch = search.replace(/[.\-\/]/g, '');
+        const cnpjPattern = `%${normalizedSearch}%`;
+        return sql`
+          AND o.organizacao_id IN (
+            SELECT DISTINCT org_search.organizacao_id
+            FROM organizacoes org_search
+            LEFT JOIN clientes c_search ON c_search.codigo_t = org_search.codigo_t
+            WHERE org_search.tenant_id IS NOT NULL
+            AND (
+              org_search.organizacao LIKE ${searchPattern}
+              OR CAST(org_search.tenant_id AS CHAR) LIKE ${searchPattern}
+              OR org_search.codigo_t LIKE ${searchPattern}
+              OR c_search.nome LIKE ${searchPattern}
+              OR c_search.nome_fantasia LIKE ${searchPattern}
+              OR REPLACE(REPLACE(REPLACE(c_search.cnpj, '.', ''), '-', ''), '/', '') LIKE ${cnpjPattern}
+            )
           )
-        )
-      `;
-    })() : sql``}
-    GROUP BY o.organizacao_id, o.organizacao, o.tenant_id
-    ORDER BY ultimo_gmv DESC, mrr DESC
+        `;
+      })() : sql``}
+      GROUP BY o.organizacao_id
+    ) base
+    LEFT JOIN (
+      SELECT 
+        o.organizacao_id,
+        SUM(ct.valor_total_contrato) as mrr
+      FROM organizacoes o
+      JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+      WHERE o.tenant_id IS NOT NULL
+      GROUP BY o.organizacao_id
+    ) mrr_agg ON mrr_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT organizacao_id, plano FROM (
+        SELECT 
+          o.organizacao_id,
+          p.plano,
+          ROW_NUMBER() OVER (PARTITION BY o.organizacao_id ORDER BY FIELD(ct.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct.data_assinatura_item DESC) as rn
+        FROM organizacoes o
+        JOIN contratos ct ON ct.codigo_t = o.codigo_t
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto
+        WHERE o.tenant_id IS NOT NULL AND p.plano IS NOT NULL AND p.plano != ''
+      ) ranked WHERE rn = 1
+    ) plano_agg ON plano_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT tenant_id, valor
+      FROM gmv_hub
+      WHERE mes = ${latestGmvMes} AND ano = ${latestGmvAno}
+    ) gmv_agg ON gmv_agg.tenant_id = base.tenant_id
+    LEFT JOIN (
+      SELECT 
+        o.organizacao_id,
+        1 as tem_contrato
+      FROM organizacoes o
+      JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato IN ('ATIVO', 'TROCADO')
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE o.tenant_id IS NOT NULL
+      GROUP BY o.organizacao_id
+    ) contrato_agg ON contrato_agg.organizacao_id = base.organizacao_id
+    ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 
   const rows = (result as any)[0] || [];
