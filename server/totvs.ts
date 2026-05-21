@@ -82,7 +82,9 @@ export async function appendJobResults(
       WHERE id = ${jobId} AND user_id = ${userId}
     `);
   } else {
-    // Insert records into totvs_faturamento
+    // Upsert records into totvs_faturamento
+    // Key: (cliente_fatu, compet, contrato, produto)
+    // On duplicate: update all other fields
     if (records.length > 0) {
       const BATCH_SIZE = 100;
       for (let i = 0; i < records.length; i += BATCH_SIZE) {
@@ -115,7 +117,31 @@ export async function appendJobResults(
           dateTo,
         }));
 
-        await db.insert(totvsFaturamento).values(values);
+        await db.insert(totvsFaturamento).values(values).onDuplicateKeyUpdate({
+          set: {
+            jobId: sql`VALUES(job_id)`,
+            userId: sql`VALUES(user_id)`,
+            nomeClien: sql`VALUES(nome_clien)`,
+            proposta: sql`VALUES(proposta)`,
+            condPagto: sql`VALUES(cond_pagto)`,
+            descpro: sql`VALUES(descpro)`,
+            quant: sql`VALUES(quant)`,
+            un: sql`VALUES(un)`,
+            valUnit: sql`VALUES(val_unit)`,
+            valTotal: sql`VALUES(val_total)`,
+            perRateio: sql`VALUES(per_rateio)`,
+            qtdRateio: sql`VALUES(qtd_rateio)`,
+            rps: sql`VALUES(rps)`,
+            nfEletr: sql`VALUES(nf_eletr)`,
+            emissao: sql`VALUES(emissao)`,
+            vencto: sql`VALUES(vencto)`,
+            parcela: sql`VALUES(parcela)`,
+            valLiqd: sql`VALUES(val_liqd)`,
+            mennota: sql`VALUES(mennota)`,
+            dateFrom: sql`VALUES(date_from)`,
+            dateTo: sql`VALUES(date_to)`,
+          },
+        });
       }
     }
 

@@ -1,0 +1,1 @@
+ALTER TABLE `totvs_faturamento` ADD CONSTRAINT `uq_totvs_fat_upsert` UNIQUE(`cliente_fatu`,`compet`,`contrato`,`produto`);
