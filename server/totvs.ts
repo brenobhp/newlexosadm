@@ -262,6 +262,77 @@ export const totvsRouter = router({
       };
     }),
 
+  // Export all filtered records (no pagination limit)
+  exportAllRecords: adminProcedure
+    .input(z.object({
+      search: z.string().optional(),
+      clienteFilter: z.string().optional(),
+      produtoFilter: z.string().optional(),
+      emissaoFrom: z.string().optional(),
+      emissaoTo: z.string().optional(),
+      vencimentoFrom: z.string().optional(),
+      vencimentoTo: z.string().optional(),
+      updatedFrom: z.string().optional(),
+      updatedTo: z.string().optional(),
+    }))
+    .query(async ({ input }) => {
+      const db = await getDb();
+      if (!db) return [];
+
+      const conditions: any[] = [];
+
+      if (input.clienteFilter) {
+        conditions.push(sql`tf.cliente_fatu = ${input.clienteFilter}`);
+      }
+      if (input.produtoFilter) {
+        conditions.push(sql`tf.produto = ${input.produtoFilter}`);
+      }
+      if (input.search) {
+        const s = `%${input.search}%`;
+        conditions.push(sql`(
+          tf.cliente_fatu LIKE ${s} OR 
+          tf.nome_clien LIKE ${s} OR 
+          tf.contrato LIKE ${s} OR 
+          tf.produto LIKE ${s} OR 
+          tf.descpro LIKE ${s} OR 
+          tf.nf_eletr LIKE ${s}
+        )`);
+      }
+      if (input.emissaoFrom) {
+        conditions.push(sql`tf.emissao >= ${input.emissaoFrom}`);
+      }
+      if (input.emissaoTo) {
+        conditions.push(sql`tf.emissao <= ${input.emissaoTo}`);
+      }
+      if (input.vencimentoFrom) {
+        conditions.push(sql`tf.vencto >= ${input.vencimentoFrom}`);
+      }
+      if (input.vencimentoTo) {
+        conditions.push(sql`tf.vencto <= ${input.vencimentoTo}`);
+      }
+      if (input.updatedFrom) {
+        conditions.push(sql`tf.updated_at >= ${input.updatedFrom}`);
+      }
+      if (input.updatedTo) {
+        conditions.push(sql`tf.updated_at <= ${input.updatedTo}`);
+      }
+
+      const whereClause = conditions.length > 0
+        ? sql`WHERE ${sql.join(conditions, sql` AND `)}`
+        : sql``;
+
+      const result = await db.execute(sql`
+        SELECT tf.cliente_fatu, tf.nome_clien, tf.contrato, tf.produto, tf.descpro,
+               tf.compet, tf.emissao, tf.vencto, tf.val_total, tf.val_liqd, 
+               tf.nf_eletr, tf.updated_at
+        FROM totvs_faturamento tf 
+        ${whereClause}
+        ORDER BY tf.updated_at DESC, tf.id DESC
+      `);
+
+      return (result as any)[0] as any[];
+    }),
+
   // Get distinct clients for filter dropdown
   distinctClients: adminProcedure.query(async () => {
     const db = await getDb();

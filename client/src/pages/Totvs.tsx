@@ -50,6 +50,7 @@ import {
   Calendar,
   Package,
   ClipboardList,
+  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -244,57 +245,62 @@ function FaturamentoTab() {
 
   const totalPages = Math.ceil((records.data?.total || 0) / pageSize);
 
-  const handleExportCSV = () => {
-    if (!records.data?.records?.length) return;
-    const headers = [
-      "CLIEN_FATU", "NOME_CLIEN", "CONTRATO", "PRODUTO", "DESCPRO",
-      "QUANT", "VAL_UNIT", "VAL_TOTAL", "COMPET", "NF_ELETR",
-      "EMISSAO", "VENCTO", "VAL_LIQD", "ATUALIZADO_EM",
-    ];
-    const rows = records.data.records.map((r: any) => [
-      r.cliente_fatu, r.nome_clien, r.contrato, r.produto, r.descpro,
-      r.quant, r.val_unit, r.val_total, r.compet, r.nf_eletr,
-      normalizeDateField(r.emissao), normalizeDateField(r.vencto), r.val_liqd,
-      formatDateTimeBR(r.updated_at),
-    ].map(v => {
-      const s = String(v || "");
-      return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
-    }).join(","));
-    const csv = [headers.join(","), ...rows].join("\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `faturamento_export.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("CSV exportado");
-  };
+  const exportUtils = trpc.useUtils();
+  const [isExporting, setIsExporting] = useState(false);
 
-  const handleExportExcel = async () => {
-    if (!records.data?.records?.length) return;
-    const XLSX = await import("xlsx");
-    const data = records.data.records.map((r: any) => ({
-      CLIEN_FATU: r.cliente_fatu,
-      NOME_CLIEN: r.nome_clien,
-      CONTRATO: r.contrato,
-      PRODUTO: r.produto,
-      DESCPRO: r.descpro,
-      QUANT: r.quant,
-      VAL_UNIT: r.val_unit,
-      VAL_TOTAL: r.val_total,
-      COMPET: r.compet,
-      NF_ELETR: r.nf_eletr,
-      EMISSAO: normalizeDateField(r.emissao),
-      VENCTO: normalizeDateField(r.vencto),
-      VAL_LIQD: r.val_liqd,
-      ATUALIZADO_EM: formatDateTimeBR(r.updated_at),
-    }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Faturamento");
-    XLSX.writeFile(wb, `faturamento_export.xlsx`);
-    toast.success("Excel exportado");
+  const handleCopyToClipboard = async () => {
+    setIsExporting(true);
+    try {
+      const allRecords = await exportUtils.totvs.exportAllRecords.fetch({
+        search: debouncedSearch || undefined,
+        clienteFilter: clienteFilter || undefined,
+        produtoFilter: produtoFilter || undefined,
+        emissaoFrom: emissaoFrom || undefined,
+        emissaoTo: emissaoTo || undefined,
+        vencimentoFrom: vencimentoFrom || undefined,
+        vencimentoTo: vencimentoTo || undefined,
+        updatedFrom: updatedFrom || undefined,
+        updatedTo: updatedTo || undefined,
+      });
+
+      if (!allRecords || allRecords.length === 0) {
+        toast.error("Nenhum dado para exportar", { duration: 10000 });
+        return;
+      }
+
+      const headers = [
+        "CLIEN_FATU", "NOME_CLIEN", "CONTRATO", "PRODUTO", "DESCPRO",
+        "COMPET", "EMISSAO", "VENCTO", "VAL_TOTAL", "VAL_LIQD",
+        "NF_ELETR", "ATUALIZADO_EM",
+      ];
+
+      const lines = [headers.join('\t')];
+      for (const r of allRecords) {
+        const cells = [
+          r.cliente_fatu || '',
+          r.nome_clien || '',
+          r.contrato || '',
+          r.produto || '',
+          r.descpro || '',
+          r.compet || '',
+          normalizeDateField(r.emissao),
+          normalizeDateField(r.vencto),
+          r.val_total ? String(r.val_total).replace('.', ',') : '',
+          r.val_liqd ? String(r.val_liqd).replace('.', ',') : '',
+          r.nf_eletr || '',
+          formatDateTimeBR(r.updated_at),
+        ];
+        lines.push(cells.join('\t'));
+      }
+
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success(`${allRecords.length} registros copiados para a área de transferência`);
+    } catch (err) {
+      toast.error("Erro ao copiar dados", { duration: 10000 });
+      console.error(err);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const hasFilters = debouncedSearch || clienteFilter || produtoFilter || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo;
@@ -355,13 +361,13 @@ function FaturamentoTab() {
                 Limpar filtros
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={handleExportCSV}>
-              <Download className="h-3.5 w-3.5 mr-1.5" />
-              CSV
-            </Button>
-            <Button variant="outline" size="sm" onClick={handleExportExcel}>
-              <Download className="h-3.5 w-3.5 mr-1.5" />
-              Excel
+            <Button variant="outline" size="sm" onClick={handleCopyToClipboard} disabled={isExporting}>
+              {isExporting ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              {isExporting ? "Copiando..." : "Copiar tudo"}
             </Button>
           </div>
         </div>

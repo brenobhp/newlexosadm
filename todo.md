@@ -252,3 +252,4 @@
 - [x] Permitir filtrar por data de inserção/atualização (incluindo horário)
 - [x] Atualizar REST endpoints da extensão para aceitar admins (não só email específico)
 - [x] UX: Aumentar duração dos toasts de erro para que não sumam tão rápido (pelo menos 10s para erros)
+- [x] Faturamento: botão "Copiar para área de transferência" que exporta TODOS os registros filtrados (todas as páginas) em formato TSV para Google Sheets
