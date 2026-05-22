@@ -272,14 +272,14 @@
 - [x] Fix: Extensão v3.4 - retry agressivo (5 tentativas, backoff exponencial até 16s), handler ABORT, pausa após 5 falhas consecutivas, detecção de servidor indisponível
 
 ## Tela Contratos TOTVS
-- [ ] Adicionar coluna `item` na tabela contratos
-- [ ] Alterar unique key para incluir item e data_assinatura_item: (codigo_t, codigo_produto, numero_contrato, item, data_assinatura_item)
-- [ ] Criar backend: listagem de contratos com filtros e paginação, JOIN com planos para Tipo Contrato
-- [ ] Criar backend: endpoints de importação (createJob, receiveResults, completeJob) para contratos via extensão
-- [ ] Atualizar extensão: adicionar suporte a extração de contratos do Empodera (captura auth, fetch contratos)
-- [ ] Criar frontend: tela Contratos com aba principal (listagem) e aba Importação
-- [ ] Adicionar coluna updated_at visível na listagem de contratos
-- [ ] Menu lateral: adicionar "Contratos" no grupo TOTVS
+- [x] Adicionar coluna `item` na tabela contratos
+- [x] Alterar unique key para incluir item e data_assinatura_item: (codigo_t, codigo_produto, numero_contrato, item, data_assinatura_item)
+- [x] Criar backend: listagem de contratos com filtros e paginação, JOIN com planos para Tipo Contrato
+- [x] Criar backend: endpoints de importação (createJob, receiveResults, completeJob) para contratos via extensão
+- [x] Atualizar extensão: adicionar suporte a extração de contratos do Empodera (captura auth, fetch contratos)
+- [x] Criar frontend: tela Contratos com aba principal (listagem) e aba Importação
+- [x] Adicionar coluna updated_at visível na listagem de contratos
+- [x] Menu lateral: adicionar "Contratos" no grupo TOTVS
 
 ## Tela Contratos (Menu TOTVS)
 - [x] Rota /contratos registrada no App.tsx
