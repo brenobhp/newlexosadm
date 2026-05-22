@@ -44,7 +44,7 @@ function App() {
     <ErrorBoundary>
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
-          <Toaster />
+          <Toaster richColors duration={5000} />
           <Router />
         </TooltipProvider>
       </ThemeProvider>

@@ -606,13 +606,13 @@ function ImportacaoTab() {
   const handleBatchComplete = (data: any) => {
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
-      toast.error(data.error);
+      toast.error(data.error, { duration: 10000 });
       return;
     }
     if (data.jobId) setCurrentJobId(data.jobId);
     if (!data.success && data.error) {
       setIsGenerating(false);
-      toast.error(data.error);
+      toast.error(data.error, { duration: 10000 });
       jobsList.refetch();
     }
   };

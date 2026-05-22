@@ -251,3 +251,4 @@
 - [x] Adicionar coluna updated_at no banco (data de inserção/atualização do registro) e exibir na tabela
 - [x] Permitir filtrar por data de inserção/atualização (incluindo horário)
 - [x] Atualizar REST endpoints da extensão para aceitar admins (não só email específico)
+- [x] UX: Aumentar duração dos toasts de erro para que não sumam tão rápido (pelo menos 10s para erros)
