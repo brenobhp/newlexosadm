@@ -516,6 +516,45 @@ export const totvsRouter = router({
       return { success: true };
     }),
 
+  // Get the latest active (running) job so the frontend can reattach after navigation
+  getActiveJob: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return null;
+
+    const [job] = await db
+      .select()
+      .from(totvsJobs)
+      .where(eq(totvsJobs.status, "running"))
+      .orderBy(desc(totvsJobs.startedAt))
+      .limit(1);
+
+    if (!job) return null;
+
+    const elapsed = Date.now() - new Date(job.startedAt).getTime();
+    const processed = job.processedClients;
+    const total = job.totalClients;
+    let estimatedRemaining = 0;
+
+    if (processed > 0 && processed < total) {
+      const avgTimePerClient = elapsed / processed;
+      estimatedRemaining = Math.round(avgTimePerClient * (total - processed));
+    }
+
+    return {
+      jobId: job.id,
+      status: job.status,
+      totalClients: job.totalClients,
+      processedClients: job.processedClients,
+      successCount: job.successCount,
+      errorCount: job.errorCount,
+      totalRecords: job.totalRecords,
+      estimatedRemainingMs: estimatedRemaining,
+      errors: job.errorsJson ? JSON.parse(job.errorsJson) : [],
+      dateFrom: job.dateFrom,
+      dateTo: job.dateTo,
+    };
+  }),
+
   // Get results from a specific job (for viewing after import)
   getResults: adminProcedure
     .input(z.object({ jobId: z.string() }))

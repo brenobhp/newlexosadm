@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -527,9 +527,13 @@ function ImportacaoTab() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
-  // Generation state
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [currentJobId, setCurrentJobId] = useState<string | null>(null);
+  // Generation state - persisted in localStorage for resilience
+  const [isGenerating, setIsGenerating] = useState(() => {
+    return localStorage.getItem("ba360_import_active") === "true";
+  });
+  const [currentJobId, setCurrentJobId] = useState<string | null>(() => {
+    return localStorage.getItem("ba360_import_jobId");
+  });
 
   // Extension state
   const [extensionInstalled, setExtensionInstalled] = useState(false);
@@ -537,6 +541,17 @@ function ImportacaoTab() {
   const [totvsSessionActive, setTotvsSessionActive] = useState(false);
   const [extensionToken, setExtensionToken] = useState<string | null>(null);
   const [showSetupDialog, setShowSetupDialog] = useState(false);
+
+  // Persist import state to localStorage
+  useEffect(() => {
+    if (isGenerating && currentJobId) {
+      localStorage.setItem("ba360_import_active", "true");
+      localStorage.setItem("ba360_import_jobId", currentJobId);
+    } else if (!isGenerating) {
+      localStorage.removeItem("ba360_import_active");
+      localStorage.removeItem("ba360_import_jobId");
+    }
+  }, [isGenerating, currentJobId]);
 
   // Queries for client selection
   const allClients = trpc.totvs.getAllClientCodes.useQuery(undefined, { enabled: selectionMode === "all" });
@@ -551,7 +566,22 @@ function ImportacaoTab() {
   );
   const availableProducts = trpc.totvs.getAvailableProducts.useQuery();
 
-  // Job progress polling
+  // Auto-reattach: check if there's an active job on mount
+  const activeJob = trpc.totvs.getActiveJob.useQuery(undefined, {
+    // Only check on mount or when not already tracking a job
+    enabled: !currentJobId,
+    refetchOnWindowFocus: false,
+  });
+
+  // Reattach to active job found on server
+  useEffect(() => {
+    if (activeJob.data && !currentJobId) {
+      setCurrentJobId(activeJob.data.jobId);
+      setIsGenerating(true);
+    }
+  }, [activeJob.data]);
+
+  // Job progress polling - enabled when we have a jobId AND are generating
   const jobProgress = trpc.totvs.jobProgress.useQuery(
     { jobId: currentJobId || "" },
     { enabled: !!currentJobId && isGenerating, refetchInterval: isGenerating ? 2000 : false }
@@ -596,6 +626,31 @@ function ImportacaoTab() {
       jobsList.refetch();
     }
   }, [jobProgress.data?.status]);
+
+  // Detect stale jobs: if generating but no progress change for 2+ minutes, show warning
+  const [lastProgressUpdate, setLastProgressUpdate] = useState(Date.now());
+  const [showStaleWarning, setShowStaleWarning] = useState(false);
+  const prevProcessed = useRef(0);
+
+  useEffect(() => {
+    if (jobProgress.data && isGenerating) {
+      if (jobProgress.data.processedClients !== prevProcessed.current) {
+        prevProcessed.current = jobProgress.data.processedClients;
+        setLastProgressUpdate(Date.now());
+        setShowStaleWarning(false);
+      }
+    }
+  }, [jobProgress.data?.processedClients, isGenerating]);
+
+  useEffect(() => {
+    if (!isGenerating) return;
+    const interval = setInterval(() => {
+      if (Date.now() - lastProgressUpdate > 120000) {
+        setShowStaleWarning(true);
+      }
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [isGenerating, lastProgressUpdate]);
 
   // ========== Extension Communication ==========
   const checkExtensionStatus = useCallback(() => {
@@ -722,7 +777,9 @@ function ImportacaoTab() {
 
   const handleAbort = () => {
     setIsGenerating(false);
-    toast.info("Geração interrompida");
+    setShowStaleWarning(false);
+    window.postMessage({ type: "BA360_ABORT_GENERATION" }, "*");
+    toast.info("Importação interrompida. Os registros já salvos estão seguros.");
   };
 
   const isConnected = extensionInstalled && extensionConfigured && totvsSessionActive;
@@ -982,6 +1039,44 @@ function ImportacaoTab() {
           </div>
         )}
 
+        {/* Stale warning - no progress for 2+ minutes */}
+        {isGenerating && showStaleWarning && (
+          <div className="flex items-center justify-between p-3 rounded-md bg-amber-50 border border-amber-200">
+            <div className="flex items-center gap-2 text-xs text-amber-700">
+              <WifiOff className="h-4 w-4 text-amber-600" />
+              <span>A importação parece travada (sem progresso há mais de 2 minutos). A extensão pode ter perdido a conexão.</span>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => {
+                  setShowStaleWarning(false);
+                  setLastProgressUpdate(Date.now());
+                  // Try to re-trigger the extension
+                  window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+                  toast.info("Verificando conexão com a extensão...");
+                }}
+              >
+                Verificar
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs text-red-600 hover:text-red-700"
+                onClick={() => {
+                  setIsGenerating(false);
+                  setShowStaleWarning(false);
+                  toast.info("Importação marcada como parada. Os registros já salvos estão seguros.");
+                }}
+              >
+                Parar
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Completed job summary */}
         {!isGenerating && progressData && progressData.status === "completed" && (
           <div className="space-y-2">
@@ -1043,14 +1138,30 @@ function ImportacaoTab() {
                     {new Date(job.startedAt).toLocaleString("pt-BR")}
                   </div>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs text-red-600 hover:text-red-700"
-                  onClick={() => deleteJob.mutate({ jobId: job.id })}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </Button>
+                <div className="flex items-center gap-1">
+                  {job.status === "running" && !isGenerating && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => {
+                        setCurrentJobId(job.id);
+                        setIsGenerating(true);
+                        toast.info("Reatachado ao job em andamento. Monitorando progresso...");
+                      }}
+                    >
+                      Monitorar
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs text-red-600 hover:text-red-700"
+                    onClick={() => deleteJob.mutate({ jobId: job.id })}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>

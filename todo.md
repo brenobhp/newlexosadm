@@ -261,3 +261,10 @@
 - [x] Filtro Tipo Contrato: coluna tipo_contrato da tabela tipo_contrato
 - [x] Filtro Descrição: coluna descrição da tabela tipo_contrato
 - [x] Filtro Lexos/Todos: Lexos = só registros cujo código produto existe na tabela tipo_contrato; Todos = sem filtro
+
+## Resiliência da Importação
+- [x] Auto-recuperação: persistência de estado no localStorage + reattach automático ao job ativo no servidor
+- [x] Importação em background: extensão + backend continuam independente do frontend (navegar não para)
+- [x] Ao voltar à tela de importação, detecta job ativo e mostra progresso em tempo real
+- [x] Detecção de stale (sem progresso 2+ min): aviso com botões "Verificar" e "Parar"
+- [x] Botão "Monitorar" no histórico para reatach manual a jobs running
