@@ -205,8 +205,10 @@ function FaturamentoTab() {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
   const [search, setSearch] = useState("");
-  const [clienteFilter, setClienteFilter] = useState("");
   const [produtoFilter, setProdutoFilter] = useState("");
+  const [tipoContratoFilter, setTipoContratoFilter] = useState("");
+  const [descricaoFilter, setDescricaoFilter] = useState("");
+  const [lexosFilter, setLexosFilter] = useState<"lexos" | "todos">("todos");
   const [emissaoFrom, setEmissaoFrom] = useState("");
   const [emissaoTo, setEmissaoTo] = useState("");
   const [vencimentoFrom, setVencimentoFrom] = useState("");
@@ -224,14 +226,16 @@ function FaturamentoTab() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, clienteFilter, produtoFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo]);
+  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo]);
 
   const records = trpc.totvs.listRecords.useQuery({
     page,
     pageSize,
     search: debouncedSearch || undefined,
-    clienteFilter: clienteFilter || undefined,
     produtoFilter: produtoFilter || undefined,
+    tipoContratoFilter: tipoContratoFilter || undefined,
+    descricaoFilter: descricaoFilter || undefined,
+    lexosFilter,
     emissaoFrom: emissaoFrom || undefined,
     emissaoTo: emissaoTo || undefined,
     vencimentoFrom: vencimentoFrom || undefined,
@@ -240,8 +244,9 @@ function FaturamentoTab() {
     updatedTo: updatedTo || undefined,
   });
 
-  const distinctClients = trpc.totvs.distinctClients.useQuery();
   const distinctProdutos = trpc.totvs.distinctProdutos.useQuery();
+  const distinctTipoContrato = trpc.totvs.distinctTipoContrato.useQuery();
+  const distinctDescricao = trpc.totvs.distinctDescricao.useQuery();
 
   const totalPages = Math.ceil((records.data?.total || 0) / pageSize);
 
@@ -253,8 +258,10 @@ function FaturamentoTab() {
     try {
       const allRecords = await exportUtils.totvs.exportAllRecords.fetch({
         search: debouncedSearch || undefined,
-        clienteFilter: clienteFilter || undefined,
         produtoFilter: produtoFilter || undefined,
+        tipoContratoFilter: tipoContratoFilter || undefined,
+        descricaoFilter: descricaoFilter || undefined,
+        lexosFilter,
         emissaoFrom: emissaoFrom || undefined,
         emissaoTo: emissaoTo || undefined,
         vencimentoFrom: vencimentoFrom || undefined,
@@ -303,12 +310,14 @@ function FaturamentoTab() {
     }
   };
 
-  const hasFilters = debouncedSearch || clienteFilter || produtoFilter || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo;
+  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo;
 
   const clearFilters = () => {
     setSearch("");
-    setClienteFilter("");
     setProdutoFilter("");
+    setTipoContratoFilter("");
+    setDescricaoFilter("");
+    setLexosFilter("todos");
     setEmissaoFrom("");
     setEmissaoTo("");
     setVencimentoFrom("");
@@ -321,38 +330,24 @@ function FaturamentoTab() {
     <div className="space-y-4">
       {/* Filters */}
       <Card className="p-4 space-y-3">
+        {/* Row 1: Search + Lexos toggle + Copy */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              placeholder="Buscar cliente, produto, NF..."
+              placeholder="Buscar por cliente, organização, código ou NF..."
               className="pl-9 text-sm"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <Select value={clienteFilter || "all"} onValueChange={(v) => setClienteFilter(v === "all" ? "" : v)}>
-            <SelectTrigger className="w-[200px] text-sm">
-              <SelectValue placeholder="Todos os clientes" />
+          <Select value={lexosFilter} onValueChange={(v) => setLexosFilter(v as "lexos" | "todos")}>
+            <SelectTrigger className="w-[130px] text-sm">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos os clientes</SelectItem>
-              {distinctClients.data?.map((c) => (
-                <SelectItem key={c.code} value={c.code}>
-                  {c.code} - {(c.name || "").substring(0, 25)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={produtoFilter || "all"} onValueChange={(v) => setProdutoFilter(v === "all" ? "" : v)}>
-            <SelectTrigger className="w-[180px] text-sm">
-              <SelectValue placeholder="Todos os produtos" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos os produtos</SelectItem>
-              {distinctProdutos.data?.map((p) => (
-                <SelectItem key={p} value={p}>{p}</SelectItem>
-              ))}
+              <SelectItem value="todos">Todos</SelectItem>
+              <SelectItem value="lexos">Lexos</SelectItem>
             </SelectContent>
           </Select>
           <div className="flex gap-2 ml-auto">
@@ -372,7 +367,44 @@ function FaturamentoTab() {
           </div>
         </div>
 
-        {/* Date filters row */}
+        {/* Row 2: Produto, Tipo Contrato, Descrição */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={produtoFilter || "all"} onValueChange={(v) => setProdutoFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[150px] text-sm">
+              <SelectValue placeholder="Produto" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os produtos</SelectItem>
+              {distinctProdutos.data?.map((p) => (
+                <SelectItem key={p} value={p}>{p}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={tipoContratoFilter || "all"} onValueChange={(v) => setTipoContratoFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[220px] text-sm">
+              <SelectValue placeholder="Tipo Contrato" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os tipos</SelectItem>
+              {distinctTipoContrato.data?.map((t) => (
+                <SelectItem key={t} value={t}>{t}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={descricaoFilter || "all"} onValueChange={(v) => setDescricaoFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[250px] text-sm">
+              <SelectValue placeholder="Descrição" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as descrições</SelectItem>
+              {distinctDescricao.data?.map((d) => (
+                <SelectItem key={d} value={d}>{d}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Row 3: Date filters */}
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center gap-1.5">
             <span className="text-muted-foreground whitespace-nowrap">Emissão:</span>

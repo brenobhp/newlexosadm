@@ -267,15 +267,21 @@ describe("TOTVS admin procedures - access control", () => {
     await expect(caller.totvs.listRecords({ page: 1, pageSize: 10 })).rejects.toThrow(/restrito a administradores/);
   });
 
-  it("admin can access totvs.distinctClients", async () => {
-    const caller = appRouter.createCaller(createAdminContext());
-    const result = await caller.totvs.distinctClients();
-    expect(Array.isArray(result)).toBe(true);
-  });
-
   it("admin can access totvs.distinctProdutos", async () => {
     const caller = appRouter.createCaller(createAdminContext());
     const result = await caller.totvs.distinctProdutos();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("admin can access totvs.distinctTipoContrato", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    const result = await caller.totvs.distinctTipoContrato();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("admin can access totvs.distinctDescricao", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    const result = await caller.totvs.distinctDescricao();
     expect(Array.isArray(result)).toBe(true);
   });
 

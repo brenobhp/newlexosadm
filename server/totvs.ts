@@ -172,8 +172,10 @@ export const totvsRouter = router({
       page: z.number().default(1),
       pageSize: z.number().default(50),
       search: z.string().optional(),
-      clienteFilter: z.string().optional(),
-      produtoFilter: z.string().optional(),
+      produtoFilter: z.string().optional(), // produto from planos table (HUB, ERP, Gobots)
+      tipoContratoFilter: z.string().optional(), // tipo_contrato from planos
+      descricaoFilter: z.string().optional(), // descricao_produto from planos
+      lexosFilter: z.enum(["lexos", "todos"]).default("todos"), // lexos = only records with matching planos entry
       emissaoFrom: z.string().optional(),
       emissaoTo: z.string().optional(),
       vencimentoFrom: z.string().optional(),
@@ -186,22 +188,28 @@ export const totvsRouter = router({
       if (!db) return { records: [], total: 0, page: 1, pageSize: 50 };
 
       const conditions: any[] = [];
+      // Determine if we need a JOIN with planos
+      const needsPlanoJoin = input.lexosFilter === "lexos" || input.produtoFilter || input.tipoContratoFilter || input.descricaoFilter;
+      const joinClause = needsPlanoJoin
+        ? sql`INNER JOIN planos p ON tf.produto = p.codigo_produto`
+        : sql``;
 
-      if (input.clienteFilter) {
-        conditions.push(sql`tf.cliente_fatu = ${input.clienteFilter}`);
-      }
       if (input.produtoFilter) {
-        conditions.push(sql`tf.produto = ${input.produtoFilter}`);
+        conditions.push(sql`p.produto = ${input.produtoFilter}`);
+      }
+      if (input.tipoContratoFilter) {
+        conditions.push(sql`p.tipo_contrato = ${input.tipoContratoFilter}`);
+      }
+      if (input.descricaoFilter) {
+        conditions.push(sql`p.descricao_produto = ${input.descricaoFilter}`);
       }
       if (input.search) {
         const s = `%${input.search}%`;
         conditions.push(sql`(
           tf.cliente_fatu LIKE ${s} OR 
           tf.nome_clien LIKE ${s} OR 
-          tf.contrato LIKE ${s} OR 
-          tf.produto LIKE ${s} OR 
-          tf.descpro LIKE ${s} OR 
-          tf.nf_eletr LIKE ${s}
+          tf.nf_eletr LIKE ${s} OR
+          EXISTS (SELECT 1 FROM organizacoes o WHERE o.codigo_t = tf.cliente_fatu AND o.organizacao LIKE ${s})
         )`);
       }
       if (input.emissaoFrom) {
@@ -229,7 +237,7 @@ export const totvsRouter = router({
 
       // Count
       const countResult = await db.execute(sql`
-        SELECT COUNT(*) as total FROM totvs_faturamento tf ${whereClause}
+        SELECT COUNT(*) as total FROM totvs_faturamento tf ${joinClause} ${whereClause}
       `);
       const total = (countResult as any)[0]?.[0]?.total || 0;
 
@@ -238,7 +246,7 @@ export const totvsRouter = router({
         SELECT 
           COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0) as sum_val_total,
           COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as sum_val_liqd
-        FROM totvs_faturamento tf ${whereClause}
+        FROM totvs_faturamento tf ${joinClause} ${whereClause}
       `);
       const sumValTotal = Number((totalsResult as any)[0]?.[0]?.sum_val_total || 0);
       const sumValLiqd = Number((totalsResult as any)[0]?.[0]?.sum_val_liqd || 0);
@@ -246,8 +254,10 @@ export const totvsRouter = router({
       // Records with pagination
       const offset = (input.page - 1) * input.pageSize;
       const recordsResult = await db.execute(sql`
-        SELECT tf.* FROM totvs_faturamento tf 
-        ${whereClause}
+        SELECT tf.*, p.produto as plano_produto, p.tipo_contrato as plano_tipo_contrato, p.descricao_produto as plano_descricao
+        FROM totvs_faturamento tf 
+        LEFT JOIN planos p ON tf.produto = p.codigo_produto
+        ${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}
         ORDER BY tf.updated_at DESC, tf.id DESC
         LIMIT ${input.pageSize} OFFSET ${offset}
       `);
@@ -266,8 +276,10 @@ export const totvsRouter = router({
   exportAllRecords: adminProcedure
     .input(z.object({
       search: z.string().optional(),
-      clienteFilter: z.string().optional(),
       produtoFilter: z.string().optional(),
+      tipoContratoFilter: z.string().optional(),
+      descricaoFilter: z.string().optional(),
+      lexosFilter: z.enum(["lexos", "todos"]).default("todos"),
       emissaoFrom: z.string().optional(),
       emissaoTo: z.string().optional(),
       vencimentoFrom: z.string().optional(),
@@ -280,22 +292,27 @@ export const totvsRouter = router({
       if (!db) return [];
 
       const conditions: any[] = [];
+      const needsPlanoJoin = input.lexosFilter === "lexos" || input.produtoFilter || input.tipoContratoFilter || input.descricaoFilter;
+      const joinClause = needsPlanoJoin
+        ? sql`INNER JOIN planos p ON tf.produto = p.codigo_produto`
+        : sql`LEFT JOIN planos p ON tf.produto = p.codigo_produto`;
 
-      if (input.clienteFilter) {
-        conditions.push(sql`tf.cliente_fatu = ${input.clienteFilter}`);
-      }
       if (input.produtoFilter) {
-        conditions.push(sql`tf.produto = ${input.produtoFilter}`);
+        conditions.push(sql`p.produto = ${input.produtoFilter}`);
+      }
+      if (input.tipoContratoFilter) {
+        conditions.push(sql`p.tipo_contrato = ${input.tipoContratoFilter}`);
+      }
+      if (input.descricaoFilter) {
+        conditions.push(sql`p.descricao_produto = ${input.descricaoFilter}`);
       }
       if (input.search) {
         const s = `%${input.search}%`;
         conditions.push(sql`(
           tf.cliente_fatu LIKE ${s} OR 
           tf.nome_clien LIKE ${s} OR 
-          tf.contrato LIKE ${s} OR 
-          tf.produto LIKE ${s} OR 
-          tf.descpro LIKE ${s} OR 
-          tf.nf_eletr LIKE ${s}
+          tf.nf_eletr LIKE ${s} OR
+          EXISTS (SELECT 1 FROM organizacoes o WHERE o.codigo_t = tf.cliente_fatu AND o.organizacao LIKE ${s})
         )`);
       }
       if (input.emissaoFrom) {
@@ -324,8 +341,9 @@ export const totvsRouter = router({
       const result = await db.execute(sql`
         SELECT tf.cliente_fatu, tf.nome_clien, tf.contrato, tf.produto, tf.descpro,
                tf.compet, tf.emissao, tf.vencto, tf.val_total, tf.val_liqd, 
-               tf.nf_eletr, tf.updated_at
+               tf.nf_eletr, tf.updated_at, p.produto as plano_produto, p.tipo_contrato as plano_tipo_contrato
         FROM totvs_faturamento tf 
+        ${joinClause}
         ${whereClause}
         ORDER BY tf.updated_at DESC, tf.id DESC
       `);
@@ -333,27 +351,34 @@ export const totvsRouter = router({
       return (result as any)[0] as any[];
     }),
 
-  // Get distinct clients for filter dropdown
-  distinctClients: adminProcedure.query(async () => {
-    const db = await getDb();
-    if (!db) return [];
-    const result = await db.execute(sql`
-      SELECT DISTINCT cliente_fatu, MAX(nome_clien) as nome_clien 
-      FROM totvs_faturamento 
-      GROUP BY cliente_fatu 
-      ORDER BY cliente_fatu
-    `);
-    return ((result as any)[0] as any[]).map(r => ({ code: r.cliente_fatu, name: r.nome_clien }));
-  }),
-
-  // Get distinct products for filter dropdown
+  // Get distinct products from planos table for filter dropdown
   distinctProdutos: adminProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`
-      SELECT DISTINCT produto FROM totvs_faturamento WHERE produto IS NOT NULL AND produto != '' ORDER BY produto
+      SELECT DISTINCT produto FROM planos WHERE produto IS NOT NULL AND produto != '' ORDER BY produto
     `);
     return ((result as any)[0] as any[]).map(r => r.produto as string);
+  }),
+
+  // Get distinct tipo_contrato from planos table
+  distinctTipoContrato: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT tipo_contrato FROM planos WHERE tipo_contrato IS NOT NULL AND tipo_contrato != '' ORDER BY tipo_contrato
+    `);
+    return ((result as any)[0] as any[]).map(r => r.tipo_contrato as string);
+  }),
+
+  // Get distinct descricao_produto from planos table
+  distinctDescricao: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT descricao_produto FROM planos WHERE descricao_produto IS NOT NULL AND descricao_produto != '' ORDER BY descricao_produto
+    `);
+    return ((result as any)[0] as any[]).map(r => r.descricao_produto as string);
   }),
 
   // ========== Client Selection for Import ==========

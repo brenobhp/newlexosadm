@@ -253,3 +253,11 @@
 - [x] Atualizar REST endpoints da extensão para aceitar admins (não só email específico)
 - [x] UX: Aumentar duração dos toasts de erro para que não sumam tão rápido (pelo menos 10s para erros)
 - [x] Faturamento: botão "Copiar para área de transferência" que exporta TODOS os registros filtrados (todas as páginas) em formato TSV para Google Sheets
+
+## Filtros Faturamento v2
+- [x] Remover filtro select de clientes (já tem campo texto)
+- [x] Melhorar campo texto: filtrar por nome cliente, nome organização, código cliente, número NF
+- [x] Filtro Produto: usar produto da tabela tipo_contrato (relacionar código produto faturamento com código produto tipo_contrato)
+- [x] Filtro Tipo Contrato: coluna tipo_contrato da tabela tipo_contrato
+- [x] Filtro Descrição: coluna descrição da tabela tipo_contrato
+- [x] Filtro Lexos/Todos: Lexos = só registros cujo código produto existe na tabela tipo_contrato; Todos = sem filtro
