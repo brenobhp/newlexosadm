@@ -490,7 +490,7 @@ function ImportacaoContratosTab() {
   // Job progress polling
   const jobProgress = trpc.contratos.contratosJobProgress.useQuery(
     { jobId: currentJobId || "" },
-    { enabled: !!currentJobId, refetchInterval: isGenerating ? 2000 : false }
+    { enabled: !!currentJobId, refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
   );
   const jobsList = trpc.contratos.listContratosJobs.useQuery();
   const deleteJob = trpc.contratos.deleteContratosJob.useMutation({

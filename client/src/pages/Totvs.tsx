@@ -584,7 +584,7 @@ function ImportacaoTab() {
   // Job progress polling - enabled when we have a jobId AND are generating
   const jobProgress = trpc.totvs.jobProgress.useQuery(
     { jobId: currentJobId || "" },
-    { enabled: !!currentJobId && isGenerating, refetchInterval: isGenerating ? 2000 : false }
+    { enabled: !!currentJobId && isGenerating, refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
   );
   const jobsList = trpc.totvs.listJobs.useQuery();
   const deleteJob = trpc.totvs.deleteJob.useMutation({

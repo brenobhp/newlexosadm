@@ -301,3 +301,7 @@
 - [x] Extensão: campo item incluído na extração e envio
 - [x] Extensão reempacotada e URL de download atualizada
 - [x] Testes vitest para contratosRouter (12 testes passando)
+
+## Melhorias Importação Faturamento
+- [x] Fix: Progresso da importação para de atualizar quando aba perde foco (backend continua, frontend não)
+- [x] Performance: Processar múltiplos clientes simultaneamente (3-5 concorrentes) para acelerar importação
