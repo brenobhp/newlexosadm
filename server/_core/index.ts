@@ -49,8 +49,8 @@ async function startServer() {
       const { SignJWT } = await import("jose");
       const { ENV } = await import("./env");
       const user = await sdk.authenticateRequest(req);
-      if (!user || user.email !== "breno.pinheiro@totvs.com.br") {
-        return res.status(403).json({ error: "Acesso restrito" });
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ error: "Acesso restrito a administradores" });
       }
       // Create a short-lived JWT (24h) for the extension to use
       const secret = new TextEncoder().encode(ENV.cookieSecret);
@@ -76,7 +76,7 @@ async function startServer() {
     try {
       const result = await jwtVerify(token, secret);
       const payload = result.payload as any;
-      if (payload.purpose !== "totvs-extension" || payload.email !== "breno.pinheiro@totvs.com.br") return null;
+      if (payload.purpose !== "totvs-extension") return null;
       return { userId: payload.userId, email: payload.email };
     } catch {
       return null;

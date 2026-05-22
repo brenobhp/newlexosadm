@@ -226,8 +226,8 @@ function DashboardLayoutContent({
               </SidebarMenu>
             </div>
 
-            {/* TOTVS - visible only for specific user */}
-            {user?.email === "breno.pinheiro@totvs.com.br" && (
+            {/* Faturamento - visible for admins */}
+            {isAdmin && (
               <div className="px-3 py-2 mt-2">
                 {!isCollapsed && (
                   <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/50 px-2 mb-1">
@@ -239,11 +239,11 @@ function DashboardLayoutContent({
                     <SidebarMenuButton
                       isActive={location === "/totvs"}
                       onClick={() => setLocation("/totvs")}
-                      tooltip="Ficha Faturamento"
+                      tooltip="Faturamento"
                       className="h-9 transition-all font-normal"
                     >
                       <FileSpreadsheet className={`h-4 w-4 ${location === "/totvs" ? "text-sidebar-primary" : ""}`} />
-                      <span>Ficha Faturamento</span>
+                      <span>Faturamento</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 </SidebarMenu>

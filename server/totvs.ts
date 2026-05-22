@@ -1,30 +1,21 @@
 /**
- * TOTVS Ficha de Faturamento — Backend module (v3 - DB persistence + progress)
+ * TOTVS Faturamento — Backend module (v4 - Admin access, all-records listing, smart client selection)
  * 
  * Architecture: The Chrome extension makes TOTVS API calls directly (using
  * credentials:include which sends HttpOnly cookies automatically), parses the
  * SpreadsheetML response, and sends the parsed results here for storage/display.
- * 
- * This module handles:
- * - Client list CRUD (which TOTVS customer codes to generate for)
- * - Receiving and storing parsed billing results from the extension into DB
- * - Job progress tracking (current/total/estimated time)
- * - Serving stored results from the database
  */
 import { protectedProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getDb } from "./db";
-import { totvsClientes, totvsFaturamento, totvsJobs } from "../drizzle/schema";
-import { eq, and, sql, desc } from "drizzle-orm";
+import { totvsFaturamento, totvsJobs, contratos, planos, clientes } from "../drizzle/schema";
+import { eq, and, sql, desc, gte, lte, like, or, inArray } from "drizzle-orm";
 
-// Allowed user email for this module
-const ALLOWED_EMAIL = "breno.pinheiro@totvs.com.br";
-
-// Procedure that restricts access to specific user
-const totvsProcedure = protectedProcedure.use(({ ctx, next }) => {
-  if (ctx.user?.email !== ALLOWED_EMAIL) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito" });
+// Admin-only procedure (replaces single-email restriction)
+const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (ctx.user?.role !== "admin") {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito a administradores" });
   }
   return next({ ctx });
 });
@@ -32,7 +23,6 @@ const totvsProcedure = protectedProcedure.use(({ ctx, next }) => {
 // ========== Helper: Clean customer code (remove .00 suffix) ==========
 function cleanCustomerCode(code: string): string {
   if (!code) return code;
-  // Remove trailing .00, .0, etc. (e.g., "TDCL01.00" -> "TDCL01")
   return code.replace(/\.0+$/, "");
 }
 
@@ -70,7 +60,6 @@ export async function appendJobResults(
   const cleanCode = cleanCustomerCode(clientCode);
 
   if (error) {
-    // Update job progress with error
     await db.execute(sql`
       UPDATE totvs_jobs 
       SET processed_clients = processed_clients + 1,
@@ -82,7 +71,6 @@ export async function appendJobResults(
       WHERE id = ${jobId} AND user_id = ${userId}
     `);
   } else {
-    // Delete existing records for this client+period, then insert fresh
     if (records.length > 0) {
       // Remove old records for this client in this date range to avoid duplicates
       await db.execute(sql`
@@ -92,36 +80,23 @@ export async function appendJobResults(
           AND date_to = ${dateTo}
       `);
 
-      // Helper to safely truncate strings to fit varchar columns
       const trunc = (val: any, maxLen: number): string | null => {
         if (val == null || val === '') return null;
         const s = String(val).trim();
         return s.length > maxLen ? s.substring(0, maxLen) : s;
       };
 
-      // Helper to parse date strings (ISO or dd/mm/yyyy) into YYYY-MM-DD string for DATE columns
-      // Drizzle date() in mode:'string' accepts string, but our schema uses default mode
-      // which expects Date objects. We pass a string and cast to any for TiDB compatibility.
       const parseDate = (val: any): any => {
         if (val == null || val === '') return null;
         const s = String(val).trim();
-        // ISO format: 2026-05-04T00:00:00.000Z -> 2026-05-04
-        if (s.includes('T')) {
-          return s.split('T')[0];
-        }
-        // dd/mm/yyyy -> yyyy-mm-dd
+        if (s.includes('T')) return s.split('T')[0];
         const parts = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-        if (parts) {
-          return `${parts[3]}-${parts[2]}-${parts[1]}`;
-        }
-        // Already yyyy-mm-dd?
-        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-          return s;
-        }
+        if (parts) return `${parts[3]}-${parts[2]}-${parts[1]}`;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
         return null;
       };
 
-      console.log(`[TOTVS] appendJobResults: ${records.length} records for ${clientCode}, first record keys:`, Object.keys(records[0]));
+      console.log(`[TOTVS] appendJobResults: ${records.length} records for ${clientCode}`);
 
       const BATCH_SIZE = 50;
       for (let i = 0; i < records.length; i += BATCH_SIZE) {
@@ -155,18 +130,14 @@ export async function appendJobResults(
         }));
 
         try {
-          // Simple INSERT - no unique constraint, duplicates handled by
-          // deleting all records for this client+period before the batch loop
           await db.insert(totvsFaturamento).values(values);
         } catch (batchErr: any) {
           console.error(`[TOTVS] Batch insert failed for ${clientCode}, batch ${i}/${records.length}:`, batchErr?.message);
-          console.error(`[TOTVS] First value in failed batch:`, JSON.stringify(values[0]));
           throw batchErr;
         }
       }
     }
 
-    // Update job progress with success
     await db.execute(sql`
       UPDATE totvs_jobs 
       SET processed_clients = processed_clients + 1,
@@ -190,18 +161,205 @@ export async function completeJob(userId: number, jobId: string) {
 // ========== Router ==========
 
 export const totvsRouter = router({
-  // Check if current user has access to TOTVS module
+  // Check if current user has access (admin only)
   hasAccess: protectedProcedure.query(({ ctx }) => {
-    return { hasAccess: ctx.user?.email === ALLOWED_EMAIL };
+    return { hasAccess: ctx.user?.role === "admin" };
   }),
 
-  // Get extension connection status
-  extensionStatus: totvsProcedure.query(({ ctx }) => {
-    return { moduleEnabled: true };
+  // ========== Faturamento Tab (main) - All records with filters ==========
+  listRecords: adminProcedure
+    .input(z.object({
+      page: z.number().default(1),
+      pageSize: z.number().default(50),
+      search: z.string().optional(),
+      clienteFilter: z.string().optional(),
+      produtoFilter: z.string().optional(),
+      emissaoFrom: z.string().optional(),
+      emissaoTo: z.string().optional(),
+      vencimentoFrom: z.string().optional(),
+      vencimentoTo: z.string().optional(),
+      updatedFrom: z.string().optional(),
+      updatedTo: z.string().optional(),
+    }))
+    .query(async ({ input }) => {
+      const db = await getDb();
+      if (!db) return { records: [], total: 0, page: 1, pageSize: 50 };
+
+      const conditions: any[] = [];
+
+      if (input.clienteFilter) {
+        conditions.push(sql`tf.cliente_fatu = ${input.clienteFilter}`);
+      }
+      if (input.produtoFilter) {
+        conditions.push(sql`tf.produto = ${input.produtoFilter}`);
+      }
+      if (input.search) {
+        const s = `%${input.search}%`;
+        conditions.push(sql`(
+          tf.cliente_fatu LIKE ${s} OR 
+          tf.nome_clien LIKE ${s} OR 
+          tf.contrato LIKE ${s} OR 
+          tf.produto LIKE ${s} OR 
+          tf.descpro LIKE ${s} OR 
+          tf.nf_eletr LIKE ${s}
+        )`);
+      }
+      if (input.emissaoFrom) {
+        conditions.push(sql`tf.emissao >= ${input.emissaoFrom}`);
+      }
+      if (input.emissaoTo) {
+        conditions.push(sql`tf.emissao <= ${input.emissaoTo}`);
+      }
+      if (input.vencimentoFrom) {
+        conditions.push(sql`tf.vencto >= ${input.vencimentoFrom}`);
+      }
+      if (input.vencimentoTo) {
+        conditions.push(sql`tf.vencto <= ${input.vencimentoTo}`);
+      }
+      if (input.updatedFrom) {
+        conditions.push(sql`tf.updated_at >= ${input.updatedFrom}`);
+      }
+      if (input.updatedTo) {
+        conditions.push(sql`tf.updated_at <= ${input.updatedTo}`);
+      }
+
+      const whereClause = conditions.length > 0
+        ? sql`WHERE ${sql.join(conditions, sql` AND `)}`
+        : sql``;
+
+      // Count
+      const countResult = await db.execute(sql`
+        SELECT COUNT(*) as total FROM totvs_faturamento tf ${whereClause}
+      `);
+      const total = (countResult as any)[0]?.[0]?.total || 0;
+
+      // Totals
+      const totalsResult = await db.execute(sql`
+        SELECT 
+          COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0) as sum_val_total,
+          COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as sum_val_liqd
+        FROM totvs_faturamento tf ${whereClause}
+      `);
+      const sumValTotal = Number((totalsResult as any)[0]?.[0]?.sum_val_total || 0);
+      const sumValLiqd = Number((totalsResult as any)[0]?.[0]?.sum_val_liqd || 0);
+
+      // Records with pagination
+      const offset = (input.page - 1) * input.pageSize;
+      const recordsResult = await db.execute(sql`
+        SELECT tf.* FROM totvs_faturamento tf 
+        ${whereClause}
+        ORDER BY tf.updated_at DESC, tf.id DESC
+        LIMIT ${input.pageSize} OFFSET ${offset}
+      `);
+
+      return {
+        records: (recordsResult as any)[0] as any[],
+        total,
+        page: input.page,
+        pageSize: input.pageSize,
+        sumValTotal,
+        sumValLiqd,
+      };
+    }),
+
+  // Get distinct clients for filter dropdown
+  distinctClients: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT cliente_fatu, MAX(nome_clien) as nome_clien 
+      FROM totvs_faturamento 
+      GROUP BY cliente_fatu 
+      ORDER BY cliente_fatu
+    `);
+    return ((result as any)[0] as any[]).map(r => ({ code: r.cliente_fatu, name: r.nome_clien }));
   }),
 
+  // Get distinct products for filter dropdown
+  distinctProdutos: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT produto FROM totvs_faturamento WHERE produto IS NOT NULL AND produto != '' ORDER BY produto
+    `);
+    return ((result as any)[0] as any[]).map(r => r.produto as string);
+  }),
+
+  // ========== Client Selection for Import ==========
+  
+  // Get all client codes from the clientes table
+  getAllClientCodes: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT codigo_t FROM clientes ORDER BY codigo_t
+    `);
+    return ((result as any)[0] as any[]).map(r => r.codigo_t as string);
+  }),
+
+  // Get clients with contracts signed in the last 30 days
+  getRecentContractClients: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT c.codigo_t 
+      FROM contratos c
+      INNER JOIN planos p ON c.codigo_produto = p.codigo_produto
+      WHERE c.data_assinatura_item >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+        AND c.status_contrato = 'Ativo'
+      ORDER BY c.codigo_t
+    `);
+    return ((result as any)[0] as any[]).map(r => r.codigo_t as string);
+  }),
+
+  // Get clients by product (from planos/contratos)
+  getClientsByProduct: adminProcedure
+    .input(z.object({ produto: z.string() }))
+    .query(async ({ input }) => {
+      const db = await getDb();
+      if (!db) return [];
+      const result = await db.execute(sql`
+        SELECT DISTINCT c.codigo_t 
+        FROM contratos c
+        INNER JOIN planos p ON c.codigo_produto = p.codigo_produto
+        WHERE p.produto = ${input.produto}
+          AND c.status_contrato = 'Ativo'
+        ORDER BY c.codigo_t
+      `);
+      return ((result as any)[0] as any[]).map(r => r.codigo_t as string);
+    }),
+
+  // Get clients whose last faturamento record is older than a given datetime
+  getClientsOlderThan: adminProcedure
+    .input(z.object({ datetime: z.string() }))
+    .query(async ({ input }) => {
+      const db = await getDb();
+      if (!db) return [];
+      // Get all clients that have records, but their most recent updated_at is before the given datetime
+      const result = await db.execute(sql`
+        SELECT cliente_fatu 
+        FROM totvs_faturamento 
+        GROUP BY cliente_fatu
+        HAVING MAX(updated_at) < ${input.datetime}
+        ORDER BY cliente_fatu
+      `);
+      return ((result as any)[0] as any[]).map(r => r.cliente_fatu as string);
+    }),
+
+  // Get available products for the product selector
+  getAvailableProducts: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT produto FROM planos WHERE produto IS NOT NULL AND produto != '' ORDER BY produto
+    `);
+    return ((result as any)[0] as any[]).map(r => r.produto as string);
+  }),
+
+  // ========== Import Tab - Job Management ==========
+  
   // Get job progress (for polling during generation)
-  jobProgress: totvsProcedure
+  jobProgress: adminProcedure
     .input(z.object({ jobId: z.string() }))
     .query(async ({ ctx, input }) => {
       const db = await getDb();
@@ -210,11 +368,10 @@ export const totvsRouter = router({
       const [job] = await db
         .select()
         .from(totvsJobs)
-        .where(and(eq(totvsJobs.id, input.jobId), eq(totvsJobs.userId, ctx.user!.id)));
+        .where(eq(totvsJobs.id, input.jobId));
 
       if (!job) return null;
 
-      // Calculate estimated time remaining
       const elapsed = Date.now() - new Date(job.startedAt).getTime();
       const processed = job.processedClients;
       const total = job.totalClients;
@@ -238,142 +395,43 @@ export const totvsRouter = router({
       };
     }),
 
-  // Get the latest job for the user
-  latestJob: totvsProcedure.query(async ({ ctx }) => {
-    const db = await getDb();
-    if (!db) return null;
-
-    const [job] = await db
-      .select()
-      .from(totvsJobs)
-      .where(eq(totvsJobs.userId, ctx.user!.id))
-      .orderBy(desc(totvsJobs.startedAt))
-      .limit(1);
-
-    return job || null;
-  }),
-
-  // Get results from a specific job
-  getResults: totvsProcedure
-    .input(z.object({ jobId: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const db = await getDb();
-      if (!db) return { records: [], total: 0 };
-
-      const records = await db
-        .select()
-        .from(totvsFaturamento)
-        .where(and(
-          eq(totvsFaturamento.userId, ctx.user!.id),
-          eq(totvsFaturamento.jobId, input.jobId)
-        ));
-
-      return { records, total: records.length };
-    }),
-
-  // List all jobs for the user (history)
-  listJobs: totvsProcedure.query(async ({ ctx }) => {
+  // List all jobs (history) - now shows all admin jobs
+  listJobs: adminProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
 
     return db
       .select()
       .from(totvsJobs)
-      .where(eq(totvsJobs.userId, ctx.user!.id))
       .orderBy(desc(totvsJobs.startedAt))
       .limit(20);
   }),
 
   // Delete a job and its records
-  deleteJob: totvsProcedure
+  deleteJob: adminProcedure
     .input(z.object({ jobId: z.string() }))
-    .mutation(async ({ ctx, input }) => {
+    .mutation(async ({ input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      await db.delete(totvsFaturamento).where(and(
-        eq(totvsFaturamento.userId, ctx.user!.id),
-        eq(totvsFaturamento.jobId, input.jobId)
-      ));
-      await db.delete(totvsJobs).where(and(
-        eq(totvsJobs.id, input.jobId),
-        eq(totvsJobs.userId, ctx.user!.id)
-      ));
+      await db.delete(totvsFaturamento).where(eq(totvsFaturamento.jobId, input.jobId));
+      await db.delete(totvsJobs).where(eq(totvsJobs.id, input.jobId));
 
       return { success: true };
     }),
 
-  // ========== Client Management ==========
-  clientes: router({
-    list: totvsProcedure.query(async ({ ctx }) => {
+  // Get results from a specific job (for viewing after import)
+  getResults: adminProcedure
+    .input(z.object({ jobId: z.string() }))
+    .query(async ({ input }) => {
       const db = await getDb();
-      if (!db) return [];
+      if (!db) return { records: [], total: 0 };
 
-      return db
+      const records = await db
         .select()
-        .from(totvsClientes)
-        .where(eq(totvsClientes.userId, ctx.user!.id))
-        .orderBy(totvsClientes.customerCode);
+        .from(totvsFaturamento)
+        .where(eq(totvsFaturamento.jobId, input.jobId));
+
+      return { records, total: records.length };
     }),
-
-    add: totvsProcedure
-      .input(z.object({ codes: z.array(z.string().min(1)) }))
-      .mutation(async ({ ctx, input }) => {
-        const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-
-        const uniqueCodes = Array.from(new Set(input.codes.map((c) => c.trim().toUpperCase()).filter(Boolean)));
-        let inserted = 0;
-
-        // Batch insert with IGNORE for duplicates
-        const BATCH_SIZE = 100;
-        for (let i = 0; i < uniqueCodes.length; i += BATCH_SIZE) {
-          const batch = uniqueCodes.slice(i, i + BATCH_SIZE);
-          const values = batch.map((code) => ({
-            userId: ctx.user!.id,
-            customerCode: code,
-          }));
-
-          try {
-            const valuesSql = values.map(
-              (v) => sql`(${v.userId}, ${v.customerCode}, NOW())`
-            );
-            const result = await db.execute(sql`
-              INSERT IGNORE INTO totvs_clientes (user_id, customer_code, created_at)
-              VALUES ${sql.join(valuesSql, sql`, `)}
-            `);
-            inserted += (result as any)[0]?.affectedRows || 0;
-          } catch (e) {
-            // ignore duplicate errors
-          }
-        }
-
-        return { inserted, total: uniqueCodes.length };
-      }),
-
-    remove: totvsProcedure
-      .input(z.object({ ids: z.array(z.number()) }))
-      .mutation(async ({ ctx, input }) => {
-        const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-
-        if (input.ids.length === 0) return { removed: 0 };
-
-        await db.execute(sql`
-          DELETE FROM totvs_clientes
-          WHERE user_id = ${ctx.user!.id}
-          AND id IN (${sql.join(input.ids.map((id) => sql`${id}`), sql`, `)})
-        `);
-
-        return { removed: input.ids.length };
-      }),
-
-    removeAll: totvsProcedure.mutation(async ({ ctx }) => {
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-
-      await db.delete(totvsClientes).where(eq(totvsClientes.userId, ctx.user!.id));
-      return { success: true };
-    }),
-  }),
 });

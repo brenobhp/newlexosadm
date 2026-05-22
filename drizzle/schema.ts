@@ -308,6 +308,7 @@ export const totvsFaturamento = mysqlTable(
     dateFrom: varchar("date_from", { length: 10 }),
     dateTo: varchar("date_to", { length: 10 }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
     index("idx_totvs_fat_user_job").on(table.userId, table.jobId),

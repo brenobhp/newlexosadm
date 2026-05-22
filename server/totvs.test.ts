@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 
 // ========== SpreadsheetML Parser Tests ==========
 // Replicate the parser logic locally for unit testing (same as in background.js)
@@ -209,5 +209,90 @@ describe("TOTVS module exports", () => {
     expect(typeof mod.appendJobResults).toBe("function");
     expect(typeof mod.completeJob).toBe("function");
     expect(typeof mod.totvsRouter).toBe("object");
+  });
+});
+
+describe("TOTVS admin procedures - access control", () => {
+  let appRouter: any;
+  let createAdminContext: () => any;
+  let createUserContext: () => any;
+
+  beforeAll(async () => {
+    const routersMod = await import("./routers");
+    appRouter = routersMod.appRouter;
+
+    createAdminContext = () => ({
+      user: {
+        id: 1,
+        openId: "admin-user",
+        email: "admin@example.com",
+        name: "Admin User",
+        loginMethod: "manus",
+        role: "admin",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        lastSignedIn: new Date(),
+      },
+      req: { protocol: "https", headers: {} } as any,
+      res: { clearCookie: () => {} } as any,
+    });
+
+    createUserContext = () => ({
+      user: {
+        id: 2,
+        openId: "regular-user",
+        email: "user@example.com",
+        name: "Regular User",
+        loginMethod: "manus",
+        role: "user",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        lastSignedIn: new Date(),
+      },
+      req: { protocol: "https", headers: {} } as any,
+      res: { clearCookie: () => {} } as any,
+    });
+  });
+
+  it("admin can access totvs.listRecords", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    // Should not throw FORBIDDEN
+    const result = await caller.totvs.listRecords({ page: 1, pageSize: 10 });
+    expect(result).toHaveProperty("records");
+    expect(result).toHaveProperty("total");
+  });
+
+  it("regular user cannot access totvs.listRecords", async () => {
+    const caller = appRouter.createCaller(createUserContext());
+    await expect(caller.totvs.listRecords({ page: 1, pageSize: 10 })).rejects.toThrow(/restrito a administradores/);
+  });
+
+  it("admin can access totvs.distinctClients", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    const result = await caller.totvs.distinctClients();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("admin can access totvs.distinctProdutos", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    const result = await caller.totvs.distinctProdutos();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("admin can access totvs.getAllClientCodes", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    const result = await caller.totvs.getAllClientCodes();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("admin can access totvs.getAvailableProducts", async () => {
+    const caller = appRouter.createCaller(createAdminContext());
+    const result = await caller.totvs.getAvailableProducts();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("regular user cannot access totvs.getAllClientCodes", async () => {
+    const caller = appRouter.createCaller(createUserContext());
+    await expect(caller.totvs.getAllClientCodes()).rejects.toThrow(/restrito a administradores/);
   });
 });

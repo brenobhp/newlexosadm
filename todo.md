@@ -239,3 +239,15 @@
 - [x] Fix React error #31: emissao/vencto são Date objects do Drizzle, normalizar para string dd/mm/yyyy antes de renderizar no JSX
 - [x] Fix faturamento Org Hub inflado: query SQL usava REPLACE que removia ponto decimal (1085.36 → 108536), corrigido para CAST direto
 - [x] Fix parseDecimalBR no Totvs.tsx: detectar se valor já está em formato decimal (sem vírgula) antes de aplicar conversão BR
+
+## Reestruturação Tela Faturamento
+- [x] Renomear tela "Ficha de Faturamento TOTVS" para "Faturamento" (menu e título)
+- [x] Mudar visibilidade: de apenas breno.pinheiro@totvs.com.br para todos os administradores (role=admin)
+- [x] Remover aba "Clientes" (lista de seleção persistida não é mais necessária)
+- [x] Renomear aba "Gerar Fichas" para "Importação"
+- [x] Simplificar importação: ao colar códigos e clicar adicionar, não exibir lista, apenas mostrar "X códigos adicionados na seleção"
+- [x] Adicionar opções de seleção de clientes na aba Importação: todos os clientes, contratos assinados últimos 30 dias, clientes de um produto específico, clientes com último registro anterior a data/hora X
+- [x] Criar aba "Faturamento" como aba principal (abre por padrão) mostrando todos os registros importados com filtros
+- [x] Adicionar coluna updated_at no banco (data de inserção/atualização do registro) e exibir na tabela
+- [x] Permitir filtrar por data de inserção/atualização (incluindo horário)
+- [x] Atualizar REST endpoints da extensão para aceitar admins (não só email específico)
