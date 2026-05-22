@@ -310,3 +310,6 @@
 - [x] Persistir estado do job (jobId, clients, index, config) em chrome.storage.local
 - [x] Auto-resume na inicialização do Service Worker quando há job pendente
 - [x] Usar chrome.alarms para manter SW vivo (mais confiável que setInterval)
+
+## Fix Faturamento campos faltando
+- [x] Corrigir parseSpreadsheetML: adicionar todos os 21 campos (proposta, cond_pagto, descpro, quant, un, val_unit, per_rateio, qtd_rateio, rps, nf_eletr, parcela, mennota)
