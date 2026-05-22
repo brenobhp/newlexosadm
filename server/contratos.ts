@@ -35,7 +35,7 @@ export const contratosRouter = router({
 
       if (search) {
         const s = `%${search}%`;
-        conditions.push(sql`(c.codigo_t LIKE ${s} OR c.numero_contrato LIKE ${s} OR c.descricao_produto LIKE ${s} OR cl.nome LIKE ${s} OR o.nome LIKE ${s})`);
+        conditions.push(sql`(c.codigo_t LIKE ${s} OR c.numero_contrato LIKE ${s} OR c.descricao_produto LIKE ${s} OR cl.nome LIKE ${s} OR o.organizacao LIKE ${s})`);
       }
 
       if (produto) {
@@ -66,7 +66,7 @@ export const contratosRouter = router({
         SELECT COUNT(*) as total
         FROM contratos c
         LEFT JOIN clientes cl ON cl.codigo_t = c.codigo_t
-        LEFT JOIN organizacoes o ON o.id = cl.organizacao_id
+        LEFT JOIN organizacoes o ON o.codigo_t = c.codigo_t
         LEFT JOIN planos p ON p.codigo_produto = c.codigo_produto
         ${whereClause}
       `);
@@ -80,12 +80,12 @@ export const contratosRouter = router({
           c.valor_total_bruto, c.valor_total_contrato, c.status_contrato, c.data_situacao,
           c.item, c.updated_at,
           cl.nome AS cliente_nome,
-          o.nome AS org_nome,
+          o.organizacao AS org_nome,
           p.tipo_contrato AS plano_tipo_contrato,
           p.produto AS plano_produto
         FROM contratos c
         LEFT JOIN clientes cl ON cl.codigo_t = c.codigo_t
-        LEFT JOIN organizacoes o ON o.id = cl.organizacao_id
+        LEFT JOIN organizacoes o ON o.codigo_t = c.codigo_t
         LEFT JOIN planos p ON p.codigo_produto = c.codigo_produto
         ${whereClause}
         ORDER BY c.updated_at DESC
@@ -117,7 +117,7 @@ export const contratosRouter = router({
 
       if (search) {
         const s = `%${search}%`;
-        conditions.push(sql`(c.codigo_t LIKE ${s} OR c.numero_contrato LIKE ${s} OR c.descricao_produto LIKE ${s} OR cl.nome LIKE ${s} OR o.nome LIKE ${s})`);
+        conditions.push(sql`(c.codigo_t LIKE ${s} OR c.numero_contrato LIKE ${s} OR c.descricao_produto LIKE ${s} OR cl.nome LIKE ${s} OR o.organizacao LIKE ${s})`);
       }
 
       if (produto) {
@@ -152,12 +152,12 @@ export const contratosRouter = router({
           c.valor_total_bruto, c.valor_total_contrato, c.status_contrato, c.data_situacao,
           c.item, c.updated_at,
           cl.nome AS cliente_nome,
-          o.nome AS org_nome,
+          o.organizacao AS org_nome,
           p.tipo_contrato AS plano_tipo_contrato,
           p.produto AS plano_produto
         FROM contratos c
         LEFT JOIN clientes cl ON cl.codigo_t = c.codigo_t
-        LEFT JOIN organizacoes o ON o.id = cl.organizacao_id
+        LEFT JOIN organizacoes o ON o.codigo_t = c.codigo_t
         LEFT JOIN planos p ON p.codigo_produto = c.codigo_produto
         ${whereClause}
         ORDER BY c.updated_at DESC
