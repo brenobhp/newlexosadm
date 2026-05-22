@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/ba360-totvs-extension-v3.4_fc45415c.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension_daae82d6.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -168,6 +168,130 @@ async function startServer() {
       }
     } catch {
       return res.status(500).json({ valid: false });
+    }
+  });
+
+  // ─── Contratos Extension REST endpoints ───
+  app.post("/api/contratos-extension/create-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, totalClients, clientCodes } = req.body;
+      if (!jobId || !totalClients) {
+        return res.status(400).json({ error: "jobId e totalClients são obrigatórios" });
+      }
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      await db.execute(sql`
+        INSERT INTO contratos_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
+        VALUES (${jobId}, 'running', ${totalClients}, ${JSON.stringify(clientCodes || [])}, NOW(), ${user.userId})
+      `);
+      return res.json({ success: true, jobId });
+    } catch (err: any) {
+      console.error("[Contratos Extension create-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  app.post("/api/contratos-extension/receive-results", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, clientCode, records, error } = req.body;
+      if (!clientCode) return res.status(400).json({ error: "clientCode é obrigatório" });
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { upsertContratos, getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      if (error) {
+        await db.execute(sql`
+          UPDATE contratos_jobs 
+          SET error_count = error_count + 1,
+              processed_clients = processed_clients + 1,
+              errors_json = JSON_ARRAY_APPEND(COALESCE(errors_json, '[]'), '$', JSON_OBJECT('code', ${clientCode}, 'error', ${error}))
+          WHERE job_id = ${jobId}
+        `);
+        return res.json({ success: true, saved: 0 });
+      }
+
+      if (records && records.length > 0) {
+        const mapped = records.map((r: any) => ({
+          codigo_t: r.codigoCadastroCliente || clientCode,
+          numero_contrato: r.numeroContrato || "",
+          codigo_agrupador: r.codigoAgrupador || null,
+          agrupador: r.agrupador || null,
+          data_assinatura_item: r.dataAssinaturaItem || null,
+          centro_custo: r.centroCusto || null,
+          codigo_produto: r.codigoProduto || "",
+          descricao_produto: r.descricaoProduto || null,
+          descricao_grupo_produto: r.descricaoGrupoProduto || null,
+          numero_proposta: r.numeroProposta || null,
+          quantidade_item: r.quantidadeItem || null,
+          valor_unitario: r.valorUnitario || null,
+          valor_total_bruto: r.valorTotalBrutoContrato || null,
+          valor_total_contrato: r.valorTotalContrato || null,
+          status_contrato: r.statusContrato || null,
+          data_situacao: r.dataSituacao || null,
+          item: r.item || null,
+        }));
+
+        const result = await upsertContratos(mapped);
+        console.log(`[Contratos Extension] receive-results for ${clientCode}, records: ${records.length}, saved: ${result.inserted + result.updated}`);
+
+        await db.execute(sql`
+          UPDATE contratos_jobs 
+          SET success_count = success_count + 1,
+              processed_clients = processed_clients + 1,
+              total_records = total_records + ${result.inserted + result.updated}
+          WHERE job_id = ${jobId}
+        `);
+        return res.json({ success: true, saved: result.inserted + result.updated });
+      }
+
+      // No records, no error
+      await db.execute(sql`
+        UPDATE contratos_jobs 
+        SET success_count = success_count + 1,
+            processed_clients = processed_clients + 1
+        WHERE job_id = ${jobId}
+      `);
+      return res.json({ success: true, saved: 0 });
+    } catch (err: any) {
+      console.error("[Contratos Extension receive-results] ERROR:", err?.message || err);
+      return res.status(500).json({ error: err?.message || "Erro interno" });
+    }
+  });
+
+  app.post("/api/contratos-extension/complete-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, aborted } = req.body;
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      const status = aborted ? 'stopped' : 'completed';
+      await db.execute(sql`
+        UPDATE contratos_jobs SET status = ${status}, completed_at = NOW() WHERE job_id = ${jobId}
+      `);
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[Contratos Extension complete-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
     }
   });
 

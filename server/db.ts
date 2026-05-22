@@ -1,4 +1,4 @@
-import { eq, and, or, like, sql, inArray, desc, asc } from "drizzle-orm";
+import { eq, and, or, like, sql, inArray, desc, asc, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
@@ -1398,14 +1398,19 @@ export async function upsertContratos(rows: any[]) {
         continue;
       }
 
+      const itemVal = row.item || null;
+      const dataAssinaturaVal = parseBrDate(row.data_assinatura_item);
+
       const existing = await db
         .select()
         .from(contratos)
         .where(
           and(
-            eq(contratos.numeroContrato, row.numero_contrato),
+            eq(contratos.codigoT, row.codigo_t),
             eq(contratos.codigoProduto, row.codigo_produto),
-            eq(contratos.codigoT, row.codigo_t)
+            eq(contratos.numeroContrato, row.numero_contrato),
+            itemVal ? eq(contratos.item, itemVal) : isNull(contratos.item),
+            dataAssinaturaVal ? eq(contratos.dataAssinaturaItem, dataAssinaturaVal) : isNull(contratos.dataAssinaturaItem)
           )
         )
         .limit(1);
@@ -1415,7 +1420,7 @@ export async function upsertContratos(rows: any[]) {
         numeroContrato: row.numero_contrato,
         codigoAgrupador: row.codigo_agrupador || null,
         agrupador: row.agrupador || null,
-        dataAssinaturaItem: parseBrDate(row.data_assinatura_item),
+        dataAssinaturaItem: dataAssinaturaVal,
         centroCusto: row.centro_custo || null,
         codigoProduto: row.codigo_produto,
         descricaoProduto: row.descricao_produto || null,
@@ -1427,6 +1432,7 @@ export async function upsertContratos(rows: any[]) {
         valorTotalContrato: normalizeDecimal(row.valor_total_contrato),
         statusContrato: row.status_contrato || null,
         dataSituacao: parseBrDate(row.data_situacao),
+        item: itemVal,
       };
 
       if (existing.length > 0) {

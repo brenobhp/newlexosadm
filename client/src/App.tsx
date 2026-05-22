@@ -15,6 +15,7 @@ import Analytics from "./pages/Analytics";
 import AdminGmvHub from "./pages/admin/GmvHub";
 import AdminPedidosHub from "./pages/admin/PedidosHub";
 import TotvsPage from "./pages/Totvs";
+import ContratosPage from "./pages/Contratos";
 import OrganizacoesHub from "./pages/OrganizacoesHub";
 
 function Router() {
@@ -32,6 +33,7 @@ function Router() {
         <Route path="/admin/pedidos-hub" component={AdminPedidosHub} />
         <Route path="/organizacoes-hub" component={OrganizacoesHub} />
         <Route path="/totvs" component={TotvsPage} />
+        <Route path="/contratos" component={ContratosPage} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>

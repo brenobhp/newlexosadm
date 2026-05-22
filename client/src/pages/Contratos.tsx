@@ -1,0 +1,1142 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Card } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Wifi,
+  WifiOff,
+  Plus,
+  Play,
+  Download,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Search,
+  ExternalLink,
+  KeyRound,
+  Plug,
+  Clock,
+  History,
+  Trash2,
+  Users,
+  Calendar,
+  Package,
+  ClipboardList,
+  Copy,
+  FileText,
+} from "lucide-react";
+import { toast } from "sonner";
+
+// ========== Helper Functions ==========
+function normalizeDateField(val: any): string | null {
+  if (!val) return null;
+  if (val instanceof Date) {
+    const d = val.getDate().toString().padStart(2, "0");
+    const m = (val.getMonth() + 1).toString().padStart(2, "0");
+    const y = val.getFullYear();
+    return `${d}/${m}/${y}`;
+  }
+  if (typeof val === "string") {
+    if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
+      const parts = val.substring(0, 10).split("-");
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return val;
+  }
+  return String(val);
+}
+
+function formatDateTimeBR(val: any): string {
+  if (!val) return "—";
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return String(val);
+  return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function formatDuration(ms: number): string {
+  if (ms <= 0) return "";
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.floor((ms % 60000) / 1000);
+  if (minutes > 0) return `~${minutes}min ${seconds}s`;
+  return `~${seconds}s`;
+}
+
+// ========== Main Component ==========
+export default function ContratosPage() {
+  const { user } = useAuth();
+
+  if (user?.role !== "admin") {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <p className="text-muted-foreground">Acesso restrito a administradores.</p>
+      </div>
+    );
+  }
+
+  return <ContratosContent />;
+}
+
+function ContratosContent() {
+  const [activeTab, setActiveTab] = useState<"contratos" | "importacao">("contratos");
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Contratos</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Registros de contratos importados do TOTVS/Empodera
+        </p>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 border-b">
+        <button
+          onClick={() => setActiveTab("contratos")}
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === "contratos"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Contratos
+        </button>
+        <button
+          onClick={() => setActiveTab("importacao")}
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === "importacao"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Importação
+        </button>
+      </div>
+
+      {activeTab === "contratos" && <ContratosTab />}
+      {activeTab === "importacao" && <ImportacaoContratosTab />}
+    </div>
+  );
+}
+
+// ========== Contratos Tab (Main Listing) ==========
+function ContratosTab() {
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(50);
+  const [search, setSearch] = useState("");
+  const [produtoFilter, setProdutoFilter] = useState("");
+  const [tipoContratoFilter, setTipoContratoFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [updatedFrom, setUpdatedFrom] = useState("");
+  const [updatedTo, setUpdatedTo] = useState("");
+
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, produtoFilter, tipoContratoFilter, statusFilter, updatedFrom, updatedTo]);
+
+  const records = trpc.contratos.listContratos.useQuery({
+    page,
+    pageSize,
+    search: debouncedSearch || undefined,
+    produto: produtoFilter || undefined,
+    tipoContrato: tipoContratoFilter || undefined,
+    statusContrato: statusFilter || undefined,
+    updatedAfter: updatedFrom || undefined,
+    updatedBefore: updatedTo || undefined,
+  });
+
+  const distinctProdutos = trpc.contratos.distinctProdutos.useQuery();
+  const distinctTipoContrato = trpc.contratos.distinctTipoContrato.useQuery();
+  const distinctStatus = trpc.contratos.distinctStatus.useQuery();
+
+  const totalPages = Math.ceil((records.data?.total || 0) / pageSize);
+
+  const exportUtils = trpc.useUtils();
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleCopyToClipboard = async () => {
+    setIsExporting(true);
+    try {
+      const result = await exportUtils.contratos.exportAllContratos.fetch({
+        search: debouncedSearch || undefined,
+        produto: produtoFilter || undefined,
+        tipoContrato: tipoContratoFilter || undefined,
+        statusContrato: statusFilter || undefined,
+        updatedAfter: updatedFrom || undefined,
+        updatedBefore: updatedTo || undefined,
+      });
+
+      const allRecords = result?.rows;
+      if (!allRecords || allRecords.length === 0) {
+        toast.error("Nenhum dado para exportar", { duration: 10000 });
+        return;
+      }
+
+      const headers = [
+        "CODIGO_T", "CONTRATO", "ITEM", "PRODUTO", "DESC_PRODUTO", "TIPO_CONTRATO",
+        "STATUS", "DATA_ASSINATURA", "DATA_SITUACAO", "QTD", "VL_UNITARIO",
+        "VL_TOTAL_BRUTO", "VL_TOTAL_CONTRATO", "CLIENTE_NOME", "ORG_NOME", "ATUALIZADO_EM",
+      ];
+
+      const lines = [headers.join('\t')];
+      for (const r of allRecords) {
+        const cells = [
+          r.codigo_t || '',
+          r.numero_contrato || '',
+          r.item || '',
+          r.codigo_produto || '',
+          r.descricao_produto || '',
+          r.plano_tipo_contrato || '',
+          r.status_contrato || '',
+          normalizeDateField(r.data_assinatura_item) || '',
+          normalizeDateField(r.data_situacao) || '',
+          r.quantidade_item || '',
+          r.valor_unitario || '',
+          r.valor_total_bruto || '',
+          r.valor_total_contrato || '',
+          r.cliente_nome || '',
+          r.org_nome || '',
+          formatDateTimeBR(r.updated_at),
+        ];
+        lines.push(cells.join('\t'));
+      }
+
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success(`${allRecords.length} registros copiados para a área de transferência`);
+    } catch (err) {
+      toast.error("Erro ao copiar dados", { duration: 10000 });
+      console.error(err);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || statusFilter || updatedFrom || updatedTo;
+
+  const clearFilters = () => {
+    setSearch("");
+    setProdutoFilter("");
+    setTipoContratoFilter("");
+    setStatusFilter("");
+    setUpdatedFrom("");
+    setUpdatedTo("");
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Filters */}
+      <Card className="p-4 space-y-3">
+        {/* Row 1: Search + Copy */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              placeholder="Buscar por cliente, contrato, produto ou organização..."
+              className="pl-9 text-sm"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <div className="flex gap-2 ml-auto">
+            {hasFilters && (
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="text-xs">
+                Limpar filtros
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={handleCopyToClipboard} disabled={isExporting}>
+              {isExporting ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              {isExporting ? "Copiando..." : "Copiar tudo"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Row 2: Produto, Tipo Contrato, Status */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={produtoFilter || "all"} onValueChange={(v) => setProdutoFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[180px] text-sm">
+              <SelectValue placeholder="Produto" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os produtos</SelectItem>
+              {distinctProdutos.data?.map((p) => (
+                <SelectItem key={p} value={p}>{p}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={tipoContratoFilter || "all"} onValueChange={(v) => setTipoContratoFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[220px] text-sm">
+              <SelectValue placeholder="Tipo Contrato" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os tipos</SelectItem>
+              {distinctTipoContrato.data?.map((t) => (
+                <SelectItem key={t} value={t}>{t}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter || "all"} onValueChange={(v) => setStatusFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[160px] text-sm">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os status</SelectItem>
+              {distinctStatus.data?.map((s) => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Row 3: Date filters */}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="text-muted-foreground whitespace-nowrap">Atualizado:</span>
+            <Input type="date" className="w-36 text-xs h-8" value={updatedFrom} onChange={(e) => setUpdatedFrom(e.target.value)} />
+            <span className="text-muted-foreground">a</span>
+            <Input type="date" className="w-36 text-xs h-8" value={updatedTo} onChange={(e) => setUpdatedTo(e.target.value)} />
+          </div>
+        </div>
+      </Card>
+
+      {/* Summary */}
+      <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <span>
+          <strong className="text-foreground">{records.data?.total || 0}</strong> contratos encontrados
+        </span>
+        {records.isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+      </div>
+
+      {/* Table */}
+      <div className="border rounded-md">
+        <div className="max-h-[500px] overflow-auto">
+          <Table>
+            <TableHeader className="sticky top-0 bg-background z-10">
+              <TableRow>
+                <TableHead className="text-xs">Cliente</TableHead>
+                <TableHead className="text-xs">Nome</TableHead>
+                <TableHead className="text-xs">Contrato</TableHead>
+                <TableHead className="text-xs">Item</TableHead>
+                <TableHead className="text-xs">Produto</TableHead>
+                <TableHead className="text-xs">Tipo Contrato</TableHead>
+                <TableHead className="text-xs">Status</TableHead>
+                <TableHead className="text-xs">Assinatura</TableHead>
+                <TableHead className="text-xs text-right">Qtd</TableHead>
+                <TableHead className="text-xs text-right">Vl Total</TableHead>
+                <TableHead className="text-xs">Atualizado</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {records.data?.rows?.map((r: any) => (
+                <TableRow key={r.id} className="text-xs">
+                  <TableCell className="font-mono">{r.codigo_t}</TableCell>
+                  <TableCell className="max-w-[120px] truncate">{r.cliente_nome}</TableCell>
+                  <TableCell className="font-mono">{r.numero_contrato}</TableCell>
+                  <TableCell className="font-mono">{r.item || "—"}</TableCell>
+                  <TableCell className="font-mono">{r.codigo_produto}</TableCell>
+                  <TableCell className="max-w-[140px] truncate">{r.plano_tipo_contrato || "—"}</TableCell>
+                  <TableCell>
+                    <Badge
+                      variant="outline"
+                      className={
+                        r.status_contrato === "Ativo"
+                          ? "text-green-600 border-green-200 bg-green-50 text-[10px]"
+                          : r.status_contrato === "Cancelado"
+                          ? "text-red-600 border-red-200 bg-red-50 text-[10px]"
+                          : "text-amber-600 border-amber-200 bg-amber-50 text-[10px]"
+                      }
+                    >
+                      {r.status_contrato || "—"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>{normalizeDateField(r.data_assinatura_item) || "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.quantidade_item || "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums font-medium">{r.valor_total_contrato || "—"}</TableCell>
+                  <TableCell className="text-muted-foreground whitespace-nowrap">{formatDateTimeBR(r.updated_at)}</TableCell>
+                </TableRow>
+              ))}
+              {(!records.data?.rows || records.data.rows.length === 0) && !records.isLoading && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center py-8 text-muted-foreground">
+                    Nenhum registro encontrado
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">
+            Página {page} de {totalPages}
+          </span>
+          <div className="flex gap-1">
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              Anterior
+            </Button>
+            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+              Próxima
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ========== Importação Contratos Tab ==========
+function ImportacaoContratosTab() {
+  // Selection state
+  const [selectionMode, setSelectionMode] = useState<"manual" | "all" | "recent_contracts" | "product" | "outdated">("manual");
+  const [manualCodes, setManualCodes] = useState("");
+  const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
+  const [selectedProduct, setSelectedProduct] = useState("");
+  const [outdatedDatetime, setOutdatedDatetime] = useState("");
+
+  // Generation state - persisted in localStorage for resilience
+  const [isGenerating, setIsGenerating] = useState(() => {
+    return localStorage.getItem("ba360_contratos_import_active") === "true";
+  });
+  const [currentJobId, setCurrentJobId] = useState<string | null>(() => {
+    return localStorage.getItem("ba360_contratos_import_jobId");
+  });
+
+  // Extension state
+  const [extensionInstalled, setExtensionInstalled] = useState(false);
+  const [extensionConfigured, setExtensionConfigured] = useState(false);
+  const [empoderaAuthActive, setEmpoderaAuthActive] = useState(false);
+  const [extensionToken, setExtensionToken] = useState<string | null>(null);
+  const [showSetupDialog, setShowSetupDialog] = useState(false);
+
+  // Persist import state to localStorage
+  useEffect(() => {
+    if (isGenerating && currentJobId) {
+      localStorage.setItem("ba360_contratos_import_active", "true");
+      localStorage.setItem("ba360_contratos_import_jobId", currentJobId);
+    } else if (!isGenerating) {
+      localStorage.removeItem("ba360_contratos_import_active");
+      localStorage.removeItem("ba360_contratos_import_jobId");
+    }
+  }, [isGenerating, currentJobId]);
+
+  // Queries for client selection
+  const allClients = trpc.contratos.getAllClientCodes.useQuery(undefined, { enabled: selectionMode === "all" });
+  const recentContractClients = trpc.contratos.getRecentContractClients.useQuery(undefined, { enabled: selectionMode === "recent_contracts" });
+  const productClients = trpc.contratos.getClientsByProduct.useQuery(
+    { produto: selectedProduct },
+    { enabled: selectionMode === "product" && !!selectedProduct }
+  );
+  const outdatedClients = trpc.contratos.getClientsOlderThan.useQuery(
+    { datetime: outdatedDatetime },
+    { enabled: selectionMode === "outdated" && !!outdatedDatetime }
+  );
+  const availableProducts = trpc.contratos.getAvailableProducts.useQuery();
+
+  // Auto-reattach: check if there's an active job on mount
+  const activeJob = trpc.contratos.getActiveContratosJob.useQuery(undefined, {
+    enabled: !currentJobId,
+    refetchOnWindowFocus: false,
+  });
+
+  // Reattach to active job found on server
+  useEffect(() => {
+    if (activeJob.data && !currentJobId) {
+      setCurrentJobId(activeJob.data.job_id);
+      setIsGenerating(true);
+    }
+  }, [activeJob.data]);
+
+  // Job progress polling
+  const jobProgress = trpc.contratos.contratosJobProgress.useQuery(
+    { jobId: currentJobId || "" },
+    { enabled: !!currentJobId, refetchInterval: isGenerating ? 2000 : false }
+  );
+  const jobsList = trpc.contratos.listContratosJobs.useQuery();
+  const deleteJob = trpc.contratos.deleteContratosJob.useMutation({
+    onSuccess: () => { jobsList.refetch(); toast.success("Job removido"); },
+  });
+
+  // Update selectedCodes when selection mode queries return
+  useEffect(() => {
+    if (selectionMode === "all" && allClients.data) {
+      setSelectedCodes(allClients.data);
+    }
+  }, [selectionMode, allClients.data]);
+
+  useEffect(() => {
+    if (selectionMode === "recent_contracts" && recentContractClients.data) {
+      setSelectedCodes(recentContractClients.data);
+    }
+  }, [selectionMode, recentContractClients.data]);
+
+  useEffect(() => {
+    if (selectionMode === "product" && productClients.data) {
+      setSelectedCodes(productClients.data);
+    }
+  }, [selectionMode, productClients.data]);
+
+  useEffect(() => {
+    if (selectionMode === "outdated" && outdatedClients.data) {
+      setSelectedCodes(outdatedClients.data);
+    }
+  }, [selectionMode, outdatedClients.data]);
+
+  // When job progress shows completed/stopped, stop generating
+  useEffect(() => {
+    if (jobProgress.data?.status === "completed" && isGenerating) {
+      setIsGenerating(false);
+      toast.success(
+        `Concluído! ${jobProgress.data.success_count} clientes ok, ${jobProgress.data.error_count} com erro, ${jobProgress.data.total_records} registros`
+      );
+      jobsList.refetch();
+    }
+    if (jobProgress.data?.status === "stopped" && isGenerating) {
+      setIsGenerating(false);
+      toast.info("Importação interrompida.");
+      jobsList.refetch();
+    }
+  }, [jobProgress.data?.status]);
+
+  // Detect stale jobs
+  const [lastProgressUpdate, setLastProgressUpdate] = useState(Date.now());
+  const [showStaleWarning, setShowStaleWarning] = useState(false);
+  const prevProcessed = useRef(0);
+
+  useEffect(() => {
+    if (jobProgress.data && isGenerating) {
+      if (jobProgress.data.processed_clients !== prevProcessed.current) {
+        prevProcessed.current = jobProgress.data.processed_clients;
+        setLastProgressUpdate(Date.now());
+        setShowStaleWarning(false);
+      }
+    }
+  }, [jobProgress.data?.processed_clients, isGenerating]);
+
+  useEffect(() => {
+    if (!isGenerating) return;
+    const interval = setInterval(() => {
+      if (Date.now() - lastProgressUpdate > 120000) {
+        setShowStaleWarning(true);
+      }
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [isGenerating, lastProgressUpdate]);
+
+  // ========== Extension Communication ==========
+  const checkExtensionStatus = useCallback(() => {
+    window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+  }, []);
+
+  const checkEmpoderaAuth = useCallback(() => {
+    window.postMessage({ type: "BA360_CHECK_EMPODERA_AUTH" }, "*");
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      switch (event.data?.type) {
+        case "BA360_EXTENSION_STATUS":
+          setExtensionInstalled(event.data.installed === true);
+          setExtensionConfigured(event.data.configured === true);
+          break;
+        case "BA360_EMPODERA_AUTH_STATUS":
+          setEmpoderaAuthActive(event.data.hasAuth === true);
+          break;
+        case "BA360_TOKEN_SAVED":
+          if (event.data.success) {
+            setExtensionConfigured(true);
+            toast.success("Token configurado na extensão!");
+          }
+          break;
+        case "BA360_JOB_STARTED":
+          if (event.data.jobId) setCurrentJobId(event.data.jobId);
+          break;
+        case "BA360_CONTRATOS_RESULT":
+          handleBatchComplete(event.data);
+          break;
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { checkExtensionStatus(); checkEmpoderaAuth(); }, 500);
+    const interval = setInterval(() => { checkExtensionStatus(); checkEmpoderaAuth(); }, 10000);
+    return () => { clearTimeout(timer); clearInterval(interval); };
+  }, [checkExtensionStatus, checkEmpoderaAuth]);
+
+  const handleBatchComplete = (data: any) => {
+    if (!data.success && data.error && !data.jobId) {
+      setIsGenerating(false);
+      toast.error(data.error, { duration: 10000 });
+      return;
+    }
+    if (data.jobId) setCurrentJobId(data.jobId);
+    if (!data.success && data.error) {
+      setIsGenerating(false);
+      toast.error(data.error, { duration: 10000 });
+      jobsList.refetch();
+    }
+  };
+
+  // ========== Handlers ==========
+  const handleAddManualCodes = () => {
+    const codes = manualCodes
+      .split(/[\n,;]+/)
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean);
+    if (codes.length === 0) {
+      toast.error("Nenhum código válido encontrado");
+      return;
+    }
+    const unique = Array.from(new Set(codes));
+    setSelectedCodes(unique);
+    setManualCodes("");
+    toast.success(`${unique.length} códigos adicionados na seleção`);
+  };
+
+  const handleOpenSetup = () => {
+    setShowSetupDialog(true);
+    fetch("/api/totvs-extension/token", { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => { if (data.token) setExtensionToken(data.token); })
+      .catch(() => {});
+  };
+
+  const handleConfigureExtension = () => {
+    if (!extensionToken) {
+      toast.error("Erro ao gerar token. Recarregue a página.");
+      return;
+    }
+    const configUrl = `${window.location.origin}/contratos?ext-token=${extensionToken}`;
+    window.open(configUrl, "_blank");
+    toast.success("Uma nova aba foi aberta para configurar a extensão.");
+  };
+
+  const handleGenerate = () => {
+    if (selectedCodes.length === 0) {
+      toast.error("Nenhum cliente selecionado");
+      return;
+    }
+    if (!extensionInstalled || !extensionConfigured) {
+      toast.error("Extensão não instalada ou não configurada.");
+      handleOpenSetup();
+      return;
+    }
+    if (!empoderaAuthActive) {
+      toast.error("Autenticação Empodera não detectada. Navegue no Empodera primeiro.");
+      window.open("https://empodera.totvs.com", "_blank");
+      return;
+    }
+
+    setIsGenerating(true);
+    setCurrentJobId(null);
+
+    window.postMessage({
+      type: "BA360_START_CONTRATOS",
+      clients: selectedCodes,
+    }, "*");
+  };
+
+  const stopJob = trpc.contratos.stopContratosJob.useMutation({
+    onSuccess: () => { jobsList.refetch(); },
+  });
+
+  const handleAbort = () => {
+    if (currentJobId) {
+      stopJob.mutate({ jobId: currentJobId });
+    }
+    setIsGenerating(false);
+    setShowStaleWarning(false);
+    window.postMessage({ type: "BA360_ABORT_CONTRATOS" }, "*");
+    toast.info("Importação interrompida. Os registros já salvos estão seguros.");
+  };
+
+  const isConnected = extensionInstalled && extensionConfigured && empoderaAuthActive;
+  const progressData = jobProgress.data;
+
+  // Calculate ETA
+  const estimatedRemainingMs = (() => {
+    if (!progressData || !progressData.started_at || !progressData.processed_clients || progressData.processed_clients === 0) return 0;
+    const elapsed = Date.now() - new Date(progressData.started_at).getTime();
+    const avgPerClient = elapsed / progressData.processed_clients;
+    const remaining = progressData.total_clients - progressData.processed_clients;
+    return remaining * avgPerClient;
+  })();
+
+  const isLoadingSelection = (
+    (selectionMode === "all" && allClients.isLoading) ||
+    (selectionMode === "recent_contracts" && recentContractClients.isLoading) ||
+    (selectionMode === "product" && productClients.isLoading) ||
+    (selectionMode === "outdated" && outdatedClients.isLoading)
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Client Selection */}
+      <Card className="p-4 space-y-4">
+        <h3 className="text-sm font-medium flex items-center gap-2">
+          <Users className="h-4 w-4" />
+          Seleção de Clientes
+        </h3>
+
+        {/* Selection mode buttons */}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={selectionMode === "manual" ? "default" : "outline"}
+            size="sm"
+            onClick={() => { setSelectionMode("manual"); setSelectedCodes([]); }}
+          >
+            <ClipboardList className="h-3.5 w-3.5 mr-1.5" />
+            Colar códigos
+          </Button>
+          <Button
+            variant={selectionMode === "all" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSelectionMode("all")}
+          >
+            <Users className="h-3.5 w-3.5 mr-1.5" />
+            Todos os clientes
+          </Button>
+          <Button
+            variant={selectionMode === "recent_contracts" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSelectionMode("recent_contracts")}
+          >
+            <Calendar className="h-3.5 w-3.5 mr-1.5" />
+            Contratos últimos 30 dias
+          </Button>
+          <Button
+            variant={selectionMode === "product" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSelectionMode("product")}
+          >
+            <Package className="h-3.5 w-3.5 mr-1.5" />
+            Por produto
+          </Button>
+          <Button
+            variant={selectionMode === "outdated" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSelectionMode("outdated")}
+          >
+            <Clock className="h-3.5 w-3.5 mr-1.5" />
+            Desatualizados antes de...
+          </Button>
+        </div>
+
+        {/* Manual code input */}
+        {selectionMode === "manual" && (
+          <div className="space-y-2">
+            <textarea
+              className="w-full h-24 text-sm border rounded-md p-3 font-mono resize-y bg-background"
+              placeholder={"Cole os códigos dos clientes (um por linha, ou separados por vírgula/ponto-e-vírgula)\nEx: TDCL01, TDCL02, TDCL03"}
+              value={manualCodes}
+              onChange={(e) => setManualCodes(e.target.value)}
+            />
+            <Button size="sm" onClick={handleAddManualCodes} disabled={!manualCodes.trim()}>
+              <Plus className="h-3.5 w-3.5 mr-1.5" />
+              Adicionar
+            </Button>
+          </div>
+        )}
+
+        {/* Product selector */}
+        {selectionMode === "product" && (
+          <Select value={selectedProduct || "none"} onValueChange={(v) => setSelectedProduct(v === "none" ? "" : v)}>
+            <SelectTrigger className="w-[250px] text-sm">
+              <SelectValue placeholder="Selecione o produto" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Selecione o produto</SelectItem>
+              {availableProducts.data?.map((p) => (
+                <SelectItem key={p} value={p}>{p}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
+        {/* Outdated datetime selector */}
+        {selectionMode === "outdated" && (
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Último registro anterior a:</span>
+            <Input
+              type="datetime-local"
+              className="w-52 text-sm"
+              value={outdatedDatetime}
+              onChange={(e) => setOutdatedDatetime(e.target.value)}
+            />
+          </div>
+        )}
+
+        {/* Selection summary */}
+        <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50 border">
+          {isLoadingSelection ? (
+            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 text-green-600" />
+          )}
+          <span className="text-sm font-medium">
+            {isLoadingSelection ? "Carregando..." : `${selectedCodes.length} clientes na seleção`}
+          </span>
+        </div>
+      </Card>
+
+      {/* Generate */}
+      <Card className="p-4 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-medium">Importar via Extensão (Empodera)</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {selectedCodes.length} clientes selecionados
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {/* Connection Status */}
+            {isConnected ? (
+              <Badge variant="outline" className="text-green-600 border-green-200 bg-green-50 gap-1.5">
+                <Wifi className="h-3 w-3" />
+                Conectada
+              </Badge>
+            ) : (
+              <Button size="sm" variant="outline" onClick={handleOpenSetup}>
+                <KeyRound className="h-3.5 w-3.5 mr-1.5" />
+                Configurar Extensão
+              </Button>
+            )}
+            {isGenerating ? (
+              <Button variant="destructive" size="sm" onClick={handleAbort}>
+                Parar
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                onClick={handleGenerate}
+                disabled={selectedCodes.length === 0}
+              >
+                <Play className="h-3.5 w-3.5 mr-1.5" />
+                Importar
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Extension not connected warning */}
+        {!isConnected && (
+          <div className="flex items-center gap-2 p-3 rounded-md bg-amber-50 border border-amber-200">
+            <ExternalLink className="h-4 w-4 text-amber-600" />
+            <div className="text-xs text-amber-700">
+              {!extensionInstalled && "Extensão não detectada. "}
+              {extensionInstalled && !extensionConfigured && "Token não configurado. "}
+              {extensionInstalled && extensionConfigured && !empoderaAuthActive && (
+                <>
+                  Autenticação Empodera não detectada.{" "}
+                  <a href="https://empodera.totvs.com" target="_blank" rel="noopener noreferrer" className="underline font-medium">
+                    Abrir Empodera
+                  </a>
+                  {" "}e navegue em qualquer página para capturar os headers.
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Progress */}
+        {isGenerating && progressData && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-semibold flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {progressData.processed_clients} / {progressData.total_clients}
+              </span>
+              <span className="text-muted-foreground flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" />
+                {estimatedRemainingMs > 0
+                  ? `${formatDuration(estimatedRemainingMs)} restantes`
+                  : "Calculando..."}
+              </span>
+            </div>
+            <Progress value={(progressData.processed_clients / progressData.total_clients) * 100} />
+            <div className="flex gap-4 text-xs text-muted-foreground">
+              <span className="text-green-600">✓ {progressData.success_count} sucesso</span>
+              <span className="text-red-600">✗ {progressData.error_count} erros</span>
+              <span>{progressData.total_records} registros</span>
+            </div>
+          </div>
+        )}
+
+        {isGenerating && !progressData && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Iniciando importação...
+          </div>
+        )}
+
+        {/* Stale warning */}
+        {isGenerating && showStaleWarning && (
+          <div className="flex items-center justify-between p-3 rounded-md bg-amber-50 border border-amber-200">
+            <div className="flex items-center gap-2 text-xs text-amber-700">
+              <WifiOff className="h-4 w-4 text-amber-600" />
+              <span>A importação parece travada (sem progresso há mais de 2 minutos). A extensão pode ter perdido a conexão com o Empodera.</span>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => {
+                  setShowStaleWarning(false);
+                  setLastProgressUpdate(Date.now());
+                  window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+                  toast.info("Verificando conexão com a extensão...");
+                }}
+              >
+                Verificar
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs text-red-600 hover:text-red-700"
+                onClick={() => {
+                  setIsGenerating(false);
+                  setShowStaleWarning(false);
+                  toast.info("Importação marcada como parada. Os registros já salvos estão seguros.");
+                }}
+              >
+                Parar
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Completed job summary */}
+        {!isGenerating && progressData && (progressData.status === "completed" || progressData.status === "stopped") && (
+          <div className="space-y-2">
+            <div className={`flex items-center gap-2 text-sm font-medium ${progressData.status === "completed" ? "text-green-700" : "text-amber-700"}`}>
+              <CheckCircle2 className="h-4 w-4" />
+              {progressData.status === "completed" ? "Importação concluída" : "Importação interrompida"}
+            </div>
+            <div className="flex gap-4 text-xs text-muted-foreground">
+              <span className="text-green-600">✓ {progressData.success_count} clientes ok</span>
+              <span className="text-red-600">✗ {progressData.error_count} com erro</span>
+              <span>{progressData.total_records} registros salvos</span>
+            </div>
+            {progressData.errors_json && Array.isArray(progressData.errors_json) && progressData.errors_json.length > 0 && (
+              <div className="max-h-[150px] overflow-y-auto border rounded-md p-2 bg-red-50/50 space-y-0.5 mt-2">
+                {progressData.errors_json.map((e: any, i: number) => (
+                  <div key={i} className="text-xs font-mono flex gap-2">
+                    <span className="font-medium">{e.code}</span>
+                    <span className="text-red-600">{e.error}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Job History */}
+      {jobsList.data && jobsList.data.length > 0 && (
+        <Card className="p-4 space-y-3">
+          <h3 className="text-sm font-medium flex items-center gap-2">
+            <History className="h-4 w-4" />
+            Histórico de Importações
+          </h3>
+          <div className="space-y-2">
+            {jobsList.data.slice(0, 10).map((job: any) => (
+              <div
+                key={job.job_id}
+                className="flex items-center justify-between p-3 border rounded-md hover:bg-muted/30 transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <Badge
+                    variant="outline"
+                    className={
+                      job.status === "completed"
+                        ? "text-green-600 border-green-200 bg-green-50"
+                        : job.status === "stopped"
+                        ? "text-red-600 border-red-200 bg-red-50"
+                        : "text-amber-600 border-amber-200 bg-amber-50"
+                    }
+                  >
+                    {job.status === "completed" ? "Concluído" : job.status === "stopped" ? "Parado" : "Em andamento"}
+                  </Badge>
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-medium">{job.total_records} registros</span>
+                    {" • "}
+                    {job.success_count} clientes ok
+                    {job.error_count > 0 && `, ${job.error_count} erros`}
+                    {" • "}
+                    {new Date(job.started_at).toLocaleString("pt-BR")}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {job.status === "running" && !isGenerating && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => {
+                        setCurrentJobId(job.job_id);
+                        setIsGenerating(true);
+                        toast.info("Reatachado ao job em andamento. Monitorando progresso...");
+                      }}
+                    >
+                      Monitorar
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs text-red-600 hover:text-red-700"
+                    onClick={() => deleteJob.mutate({ jobId: job.job_id })}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Setup Dialog */}
+      <Dialog open={showSetupDialog} onOpenChange={setShowSetupDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5" />
+              Configurar Extensão para Contratos
+            </DialogTitle>
+            <DialogDescription>
+              A extensão Chrome captura a autenticação do Empodera e extrai os contratos diretamente da API.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionInstalled ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Extensão instalada</span>
+              </div>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionConfigured ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Token configurado</span>
+              </div>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {empoderaAuthActive ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Autenticação Empodera capturada</span>
+              </div>
+            </div>
+
+            <div className="space-y-3 p-4 rounded-md border bg-muted/30">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">1</div>
+                  <span className="text-sm font-medium">Instalar extensão</span>
+                </div>
+                <div className="ml-8">
+                  <a
+                    href="/api/totvs-extension/download"
+                    className="text-xs text-primary underline hover:no-underline"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toast.info("Baixe o .zip, descompacte e instale em chrome://extensions com Modo Desenvolvedor.");
+                      window.open("/api/totvs-extension/download", "_blank");
+                    }}
+                  >
+                    Baixar extensão (.zip)
+                  </a>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">2</div>
+                  <span className="text-sm font-medium">Configurar token</span>
+                </div>
+                <div className="ml-8">
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleConfigureExtension}>
+                    Configurar Token na Extensão
+                  </Button>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Abre uma nova aba que configura automaticamente o token na extensão.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">3</div>
+                  <span className="text-sm font-medium">Login no Empodera</span>
+                </div>
+                <div className="ml-8">
+                  <a href="https://empodera.totvs.com" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline hover:no-underline">
+                    Abrir Empodera TOTVS →
+                  </a>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Faça login e navegue em qualquer página. A extensão capturará os headers de autenticação automaticamente.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Após os 3 passos, volte aqui e clique em "Importar". A extensão fará as requisições diretamente usando sua sessão do Empodera.
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowSetupDialog(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

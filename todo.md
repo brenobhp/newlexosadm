@@ -270,3 +270,34 @@
 - [x] Botão "Monitorar" no histórico para reatach manual a jobs running
 - [x] Fix: Botão "Parar" deve atualizar status do job no banco para "stopped" (não apenas limpar localStorage)
 - [x] Fix: Extensão v3.4 - retry agressivo (5 tentativas, backoff exponencial até 16s), handler ABORT, pausa após 5 falhas consecutivas, detecção de servidor indisponível
+
+## Tela Contratos TOTVS
+- [ ] Adicionar coluna `item` na tabela contratos
+- [ ] Alterar unique key para incluir item e data_assinatura_item: (codigo_t, codigo_produto, numero_contrato, item, data_assinatura_item)
+- [ ] Criar backend: listagem de contratos com filtros e paginação, JOIN com planos para Tipo Contrato
+- [ ] Criar backend: endpoints de importação (createJob, receiveResults, completeJob) para contratos via extensão
+- [ ] Atualizar extensão: adicionar suporte a extração de contratos do Empodera (captura auth, fetch contratos)
+- [ ] Criar frontend: tela Contratos com aba principal (listagem) e aba Importação
+- [ ] Adicionar coluna updated_at visível na listagem de contratos
+- [ ] Menu lateral: adicionar "Contratos" no grupo TOTVS
+
+## Tela Contratos (Menu TOTVS)
+- [x] Rota /contratos registrada no App.tsx
+- [x] Menu "Contratos" adicionado no DashboardLayout sob seção TOTVS
+- [x] Aba Contratos: listagem paginada com filtros (produto, tipo contrato, status, busca, período atualização)
+- [x] Aba Contratos: coluna "Tipo Contrato" via join com planos.tipo_contrato pelo codigo_produto
+- [x] Aba Contratos: coluna "Atualizado" (data/hora última atualização via updated_at)
+- [x] Aba Contratos: exportação (copiar para clipboard) com todos os filtros aplicados
+- [x] Aba Importação: seleção de clientes (manual, todos, contratos recentes, por produto, desatualizados)
+- [x] Aba Importação: comunicação com extensão via BA360_START_CONTRATOS / BA360_ABORT_CONTRATOS
+- [x] Aba Importação: progresso em tempo real (processados/total, sucesso/erros, ETA)
+- [x] Aba Importação: detecção de stale (2min sem progresso) com aviso
+- [x] Aba Importação: histórico de jobs com opção de monitorar/deletar
+- [x] Aba Importação: dialog de setup (extensão + Empodera auth)
+- [x] Extensão: background.js com lógica de extração de contratos do Empodera (adaptive rate limiting)
+- [x] Extensão: app-bridge.js com handlers para BA360_START_CONTRATOS, BA360_ABORT_CONTRATOS, BA360_CHECK_EMPODERA_AUTH
+- [x] Extensão: upsert direto no banco (sem necessidade de copiar/colar) via API /api/contratos-extension/receive-results
+- [x] Extensão: chave de upsert composta (codigo_t, codigo_produto, numero_contrato, item, data_assinatura_item)
+- [x] Extensão: campo item incluído na extração e envio
+- [x] Extensão reempacotada e URL de download atualizada
+- [x] Testes vitest para contratosRouter (12 testes passando)

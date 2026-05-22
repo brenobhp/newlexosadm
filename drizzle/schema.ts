@@ -89,11 +89,12 @@ export const contratos = mysqlTable(
     valorTotalContrato: decimal("valor_total_contrato", { precision: 14, scale: 2 }),
     statusContrato: varchar("status_contrato", { length: 50 }),
     dataSituacao: date("data_situacao"),
+    item: varchar("item", { length: 100 }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
-    uniqueIndex("uq_contrato").on(table.numeroContrato, table.codigoProduto, table.codigoT),
+    uniqueIndex("uq_contrato_v2").on(table.codigoT, table.codigoProduto, table.numeroContrato, table.item, table.dataAssinaturaItem),
     index("idx_contrato_cliente").on(table.codigoT),
     index("idx_contrato_status").on(table.statusContrato),
   ]

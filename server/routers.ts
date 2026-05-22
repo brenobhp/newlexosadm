@@ -54,6 +54,7 @@ import {
   getDistinctErps,
 } from "./db";
 import { totvsRouter } from "./totvs";
+import { contratosRouter } from "./contratos";
 
 // Admin-only procedure
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -469,6 +470,8 @@ export const appRouter = router({
 
   // ========== TOTVS FICHA DE FATURAMENTO ==========
   totvs: totvsRouter,
+  // ========== CONTRATOS TOTVS ==========
+  contratos: contratosRouter,
 });
 
 export type AppRouter = typeof appRouter;
