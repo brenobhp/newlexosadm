@@ -305,3 +305,8 @@
 ## Melhorias Importação Faturamento
 - [x] Fix: Progresso da importação para de atualizar quando aba perde foco (backend continua, frontend não)
 - [x] Performance: Processar múltiplos clientes simultaneamente (3-5 concorrentes) para acelerar importação
+
+## Fix Service Worker restart perde estado
+- [x] Persistir estado do job (jobId, clients, index, config) em chrome.storage.local
+- [x] Auto-resume na inicialização do Service Worker quando há job pendente
+- [x] Usar chrome.alarms para manter SW vivo (mais confiável que setInterval)
