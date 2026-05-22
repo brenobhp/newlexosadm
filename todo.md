@@ -269,3 +269,4 @@
 - [x] Detecção de stale (sem progresso 2+ min): aviso com botões "Verificar" e "Parar"
 - [x] Botão "Monitorar" no histórico para reatach manual a jobs running
 - [x] Fix: Botão "Parar" deve atualizar status do job no banco para "stopped" (não apenas limpar localStorage)
+- [x] Fix: Extensão v3.4 - retry agressivo (5 tentativas, backoff exponencial até 16s), handler ABORT, pausa após 5 falhas consecutivas, detecção de servidor indisponível
