@@ -268,3 +268,4 @@
 - [x] Ao voltar à tela de importação, detecta job ativo e mostra progresso em tempo real
 - [x] Detecção de stale (sem progresso 2+ min): aviso com botões "Verificar" e "Parar"
 - [x] Botão "Monitorar" no histórico para reatach manual a jobs running
+- [x] Fix: Botão "Parar" deve atualizar status do job no banco para "stopped" (não apenas limpar localStorage)

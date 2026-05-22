@@ -775,7 +775,14 @@ function ImportacaoTab() {
     }, "*");
   };
 
+  const stopJob = trpc.totvs.stopJob.useMutation({
+    onSuccess: () => { jobsList.refetch(); },
+  });
+
   const handleAbort = () => {
+    if (currentJobId) {
+      stopJob.mutate({ jobId: currentJobId });
+    }
     setIsGenerating(false);
     setShowStaleWarning(false);
     window.postMessage({ type: "BA360_ABORT_GENERATION" }, "*");

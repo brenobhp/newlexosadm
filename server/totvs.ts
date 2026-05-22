@@ -516,6 +516,21 @@ export const totvsRouter = router({
       return { success: true };
     }),
 
+  // Stop a running job
+  stopJob: adminProcedure
+    .input(z.object({ jobId: z.string() }))
+    .mutation(async ({ input }) => {
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+
+      await db
+        .update(totvsJobs)
+        .set({ status: "stopped" })
+        .where(eq(totvsJobs.id, input.jobId));
+
+      return { success: true };
+    }),
+
   // Get the latest active (running) job so the frontend can reattach after navigation
   getActiveJob: adminProcedure.query(async () => {
     const db = await getDb();
