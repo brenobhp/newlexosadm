@@ -336,3 +336,7 @@
 - [x] Fix: Faturamento na tela de Clientes (expandido) deve fazer JOIN com planos (tipo contrato) para filtrar apenas produtos cadastrados
 - [x] Renomear MRR para "Contrato Lexos" em todo o sistema (backend, frontend, gráficos, totalizadores)
 - [x] Remover gráfico MRR Mensal do Analytics
+
+## Bug Registros Duplicados Faturamento
+- [x] Bug: Tabela de faturamento com registros duplicados (ex: nota 912 do TDCKF6 aparece 3x no mês 05/2026) - corrigir lógica de upsert na importação
+- [x] Limpar registros duplicados existentes no banco

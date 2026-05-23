@@ -72,14 +72,6 @@ export async function appendJobResults(
     `);
   } else {
     if (records.length > 0) {
-      // Remove old records for this client in this date range to avoid duplicates
-      await db.execute(sql`
-        DELETE FROM totvs_faturamento 
-        WHERE cliente_fatu = ${cleanCode} 
-          AND date_from = ${dateFrom} 
-          AND date_to = ${dateTo}
-      `);
-
       const trunc = (val: any, maxLen: number): string | null => {
         if (val == null || val === '') return null;
         const s = String(val).trim();
@@ -130,7 +122,32 @@ export async function appendJobResults(
         }));
 
         try {
-          await db.insert(totvsFaturamento).values(values);
+          // Use INSERT ... ON DUPLICATE KEY UPDATE to prevent duplicates
+          // Unique key: (cliente_fatu, compet, contrato, produto, nf_eletr, parcela)
+          await db.insert(totvsFaturamento).values(values)
+            .onDuplicateKeyUpdate({
+              set: {
+                userId: sql`VALUES(user_id)`,
+                jobId: sql`VALUES(job_id)`,
+                nomeClien: sql`VALUES(nome_clien)`,
+                proposta: sql`VALUES(proposta)`,
+                condPagto: sql`VALUES(cond_pagto)`,
+                descpro: sql`VALUES(descpro)`,
+                quant: sql`VALUES(quant)`,
+                un: sql`VALUES(un)`,
+                valUnit: sql`VALUES(val_unit)`,
+                valTotal: sql`VALUES(val_total)`,
+                perRateio: sql`VALUES(per_rateio)`,
+                qtdRateio: sql`VALUES(qtd_rateio)`,
+                rps: sql`VALUES(rps)`,
+                emissao: sql`VALUES(emissao)`,
+                vencto: sql`VALUES(vencto)`,
+                valLiqd: sql`VALUES(val_liqd)`,
+                mennota: sql`VALUES(mennota)`,
+                dateFrom: sql`VALUES(date_from)`,
+                dateTo: sql`VALUES(date_to)`,
+              },
+            });
         } catch (batchErr: any) {
           console.error(`[TOTVS] Batch insert failed for ${clientCode}, batch ${i}/${records.length}:`, batchErr?.message);
           throw batchErr;

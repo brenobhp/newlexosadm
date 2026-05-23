@@ -314,6 +314,7 @@ export const totvsFaturamento = mysqlTable(
   (table) => [
     index("idx_totvs_fat_user_job").on(table.userId, table.jobId),
     index("idx_totvs_fat_cliente").on(table.clienteFatu),
+    uniqueIndex("uq_fat_natural_key").on(table.clienteFatu, table.compet, table.contrato, table.produto, table.nfEletr, table.parcela),
   ]
 );
 
