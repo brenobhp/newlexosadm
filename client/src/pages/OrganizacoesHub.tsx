@@ -152,7 +152,7 @@ export default function OrganizacoesHub() {
             {filtered.length} organizações{debouncedSearch && " encontradas"}
             {totalMRR > 0 && (
               <span className="ml-3 font-medium text-foreground">
-                MRR: {formatCurrency(totalMRR)}
+                Contrato Lexos: {formatCurrency(totalMRR)}
               </span>
             )}
             {totalGMV > 0 && (
@@ -191,7 +191,7 @@ export default function OrganizacoesHub() {
               </TableHead>
               <TableHead className="font-medium text-xs">Plano</TableHead>
               <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('mrr')}>
-                <span className="flex items-center justify-end">MRR<SortIcon col="mrr" /></span>
+                <span className="flex items-center justify-end">Contrato Lexos<SortIcon col="mrr" /></span>
               </TableHead>
               <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('faturamento')}>
                 <span className="flex items-center justify-end">
@@ -409,10 +409,10 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
               <p className="text-xs font-medium tabular-nums">{data.pedidoColeta > 0 ? formatCurrency(data.pedidoColeta) : '—'}</p>
             </div>
           </div>
-          {/* Composição MRR por agrupador */}
+          {/* Composição Contrato Lexos por agrupador */}
           {data.agrupadorTotals && data.agrupadorTotals.length > 0 && (
             <div className="pt-1">
-              <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Composição MRR</p>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Composição Contrato Lexos</p>
               <div className="space-y-0.5">
                 {data.agrupadorTotals.map((item: any) => (
                   <div key={item.agrupador} className="flex items-center justify-between text-xs gap-2">

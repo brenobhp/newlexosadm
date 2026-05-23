@@ -592,16 +592,17 @@ export async function getClienteDetail(codigoT: string) {
   const db = await getDb();
   if (!db) return null;
 
-  // Get faturamento by month (from totvs_faturamento, grouped by compet)
+  // Get faturamento by month (from totvs_faturamento, only products registered in planos/tipo contrato)
   const fatResult = await db.execute(sql`
     SELECT 
-      compet,
-      SUM(CAST(val_total AS DECIMAL(14,2))) as total
-    FROM totvs_faturamento
-    WHERE cliente_fatu = ${codigoT}
-    AND compet IS NOT NULL AND compet != ''
-    GROUP BY compet
-    ORDER BY SUBSTRING(compet, 4, 4) ASC, SUBSTRING(compet, 1, 2) ASC
+      tf.compet,
+      SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.cliente_fatu = ${codigoT}
+    AND tf.compet IS NOT NULL AND tf.compet != ''
+    GROUP BY tf.compet
+    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
   `);
   const faturamento = ((fatResult as any)[0] || []).map((r: any) => {
     // compet is MM/YYYY format, convert to mes/ano for compatibility
@@ -1950,12 +1951,13 @@ export async function getReceitaMensal(): Promise<{ mes: string; ano: number; va
   if (!db) return [];
   const result = await db.execute(sql`
     SELECT 
-      compet,
-      COALESCE(SUM(CAST(val_total AS DECIMAL(14,2))), 0) as valor
-    FROM totvs_faturamento
-    WHERE compet IS NOT NULL AND compet != ''
-    GROUP BY compet
-    ORDER BY SUBSTRING(compet, 4, 4) ASC, SUBSTRING(compet, 1, 2) ASC
+      tf.compet,
+      COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0) as valor
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet IS NOT NULL AND tf.compet != ''
+    GROUP BY tf.compet
+    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
   `);
   const MONTHS = ['', 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
   return ((result as any)[0] || []).map((r: any) => {

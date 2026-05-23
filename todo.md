@@ -330,3 +330,9 @@
 - [x] Filtrar contratos com status "trocado" no gráfico MRR do Analytics
 - [x] TROCADO removido de todos os filtros de "contrato ativo" (inconsistências, filtros de produto/tipo/agrupador)
 - [x] Expansion (NMRR) desativada (era baseada em TROCADO)
+
+## Bug Faturamento Divergente
+- [x] Fix: Faturamento exibido na tela de Clientes (expandido) difere do faturamento na Organizações Hub (expandido) para mesmos clientes (TFDRPM, TFDOY9)
+- [x] Fix: Faturamento na tela de Clientes (expandido) deve fazer JOIN com planos (tipo contrato) para filtrar apenas produtos cadastrados
+- [x] Renomear MRR para "Contrato Lexos" em todo o sistema (backend, frontend, gráficos, totalizadores)
+- [x] Remover gráfico MRR Mensal do Analytics

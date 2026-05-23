@@ -29,8 +29,6 @@ import {
   PieChart,
   Pie,
   Legend,
-  LineChart,
-  Line,
   Area,
   AreaChart,
 } from "recharts";
@@ -98,7 +96,7 @@ function MovementsTooltip({ active, payload, label, onDrillDown }: any) {
               onClick={(e) => { e.stopPropagation(); onDrillDown('newMRR', mes); }}
               className="text-xs px-2 py-1 rounded bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
             >
-              New MRR
+              Novos Contratos
             </button>
             <button
               onClick={(e) => { e.stopPropagation(); onDrillDown('churn', mes); }}
@@ -128,7 +126,7 @@ function formatMonthLabel(mes: string) {
 }
 
 const TIPO_LABELS: Record<string, string> = {
-  newMRR: 'New MRR',
+  newMRR: 'Novos Contratos',
   churn: 'Churn',
   expansion: 'Expansion',
 };
@@ -152,8 +150,7 @@ export default function Analytics() {
     trpc.analytics.mrrByPlano.useQuery();
   const { data: receitaMensal, isLoading: loadingReceita, error: errorReceita, refetch: refetchReceita } =
     trpc.analytics.receitaMensal.useQuery();
-  const { data: mrrMensal, isLoading: loadingMrrMensal, error: errorMrrMensal, refetch: refetchMrrMensal } =
-    trpc.analytics.mrrMensal.useQuery();
+
   const { data: mrrMovements, isLoading: loadingMovements, error: errorMovements, refetch: refetchMovements } =
     trpc.analytics.mrrMovements.useQuery();
   const { data: detailData, isLoading: loadingDetail } =
@@ -172,14 +169,11 @@ export default function Analytics() {
     label: `${item.mes}/${item.ano}`,
     valor: item.valor,
   })) || [];
-  const mrrMensalData = mrrMensal?.map((item) => ({
-    label: formatMonthLabel(item.mes),
-    mrr: item.mrr,
-  })) || [];
+
   const movementsData = mrrMovements?.map((item) => ({
     label: formatMonthLabel(item.mes),
     mes: item.mes,
-    'New MRR': item.newMRR,
+    'Novos Contratos': item.newMRR,
     'Churn': item.churn,
     'Expansion': item.expansion,
   })) || [];
@@ -200,12 +194,12 @@ export default function Analytics() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Analytics</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            Visão analítica da receita recorrente mensal (MRR)
+            Visão analítica dos contratos Lexos e faturamento
           </p>
         </div>
         {totalMRR > 0 && (
           <div className="text-right">
-            <p className="text-sm text-muted-foreground">MRR Total</p>
+            <p className="text-sm text-muted-foreground">Contrato Lexos Total</p>
             <p className="text-2xl font-bold text-primary">
               {formatCurrency(totalMRR)}
             </p>
@@ -250,47 +244,12 @@ export default function Analytics() {
         </CardContent>
       </Card>
 
-      {/* MRR Mensal (a partir de Jan/2026) */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">MRR Mensal (a partir de Jan/2026)</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loadingMrrMensal ? (
-            <Skeleton className="h-[300px] w-full" />
-          ) : errorMrrMensal ? (
-            <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
-              <p className="text-sm">Erro ao carregar dados</p>
-              <button onClick={() => refetchMrrMensal()} className="text-xs underline hover:no-underline">Tentar novamente</button>
-            </div>
-          ) : mrrMensalData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={mrrMensalData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
-                <defs>
-                  <linearGradient id="colorMrrMensal" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#00994D" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#00994D" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
-                <Tooltip content={<CustomTooltip />} />
-                <Area type="monotone" dataKey="mrr" stroke="#00994D" strokeWidth={2} fill="url(#colorMrrMensal)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="h-[300px] flex items-center justify-center text-muted-foreground">
-              Nenhum dado disponível
-            </div>
-          )}
-        </CardContent>
-      </Card>
+
 
       {/* NMRR, Churn e Expansion */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">New MRR, Churn e Expansion (a partir de Jan/2026)</CardTitle>
+          <CardTitle className="text-lg">Novos Contratos, Churn e Expansion (a partir de Jan/2026)</CardTitle>
         </CardHeader>
         <CardContent>
           {loadingMovements ? (
@@ -317,7 +276,7 @@ export default function Analytics() {
                   <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
                   <Tooltip content={<MultiLineTooltip />} />
                   <Legend />
-                  <Bar dataKey="New MRR" fill="#00994D" radius={[4, 4, 0, 0]} cursor="pointer" />
+                  <Bar dataKey="Novos Contratos" fill="#00994D" radius={[4, 4, 0, 0]} cursor="pointer" />
                   <Bar dataKey="Churn" fill="#CC3333" radius={[4, 4, 0, 0]} cursor="pointer" />
                   <Bar dataKey="Expansion" fill="#0066CC" radius={[4, 4, 0, 0]} cursor="pointer" />
                 </BarChart>
@@ -333,7 +292,7 @@ export default function Analytics() {
                       onClick={() => setDrillDown({ tipo: 'newMRR', mes: selectedMonth })}
                       className="text-xs px-3 py-1.5 rounded-md bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
                     >
-                      Ver New MRR
+                      Ver Novos Contratos
                     </button>
                     <button
                       onClick={() => setDrillDown({ tipo: 'churn', mes: selectedMonth })}
@@ -389,7 +348,7 @@ export default function Analytics() {
                       <TableRow>
                         <TableHead className="min-w-[200px]">Cliente</TableHead>
                         <TableHead className="min-w-[140px]">Plano</TableHead>
-                        <TableHead className="text-right min-w-[120px]">MRR</TableHead>
+                        <TableHead className="text-right min-w-[120px]">Contrato Lexos</TableHead>
                         <TableHead className="min-w-[120px]">Data Assinatura</TableHead>
                         <TableHead className="min-w-[120px]">Data Situação</TableHead>
                         <TableHead className="min-w-[100px]">Status</TableHead>
@@ -460,10 +419,10 @@ export default function Analytics() {
       </Dialog>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* MRR por Produto - Bar Chart */}
+        {/* Contrato Lexos por Produto - Bar Chart */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">MRR por Produto</CardTitle>
+            <CardTitle className="text-lg">Contrato Lexos por Produto</CardTitle>
           </CardHeader>
           <CardContent>
             {loadingProduto ? (
@@ -511,10 +470,10 @@ export default function Analytics() {
           </CardContent>
         </Card>
 
-        {/* MRR por Agrupador - Pie Chart */}
+        {/* Contrato Lexos por Agrupador - Pie Chart */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">MRR por Agrupador</CardTitle>
+            <CardTitle className="text-lg">Contrato Lexos por Agrupador</CardTitle>
           </CardHeader>
           <CardContent>
             {loadingAgrupador ? (
@@ -580,7 +539,7 @@ export default function Analytics() {
                   <thead>
                     <tr className="border-b">
                       <th className="text-left py-2 font-medium">Produto</th>
-                      <th className="text-right py-2 font-medium">MRR</th>
+                      <th className="text-right py-2 font-medium">Contrato Lexos</th>
                       <th className="text-right py-2 font-medium">%</th>
                     </tr>
                   </thead>
@@ -638,7 +597,7 @@ export default function Analytics() {
                   <thead>
                     <tr className="border-b">
                       <th className="text-left py-2 font-medium">Agrupador</th>
-                      <th className="text-right py-2 font-medium">MRR</th>
+                      <th className="text-right py-2 font-medium">Contrato Lexos</th>
                       <th className="text-right py-2 font-medium">%</th>
                     </tr>
                   </thead>
@@ -688,11 +647,11 @@ export default function Analytics() {
           </CardContent>
         </Card>
       </div>
-      {/* MRR por Plano */}
+      {/* Contrato Lexos por Plano */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">MRR por Plano</CardTitle>
+            <CardTitle className="text-base">Contrato Lexos por Plano</CardTitle>
           </CardHeader>
           <CardContent>
             {loadingPlano ? (
@@ -703,7 +662,7 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
                   <XAxis type="number" tickFormatter={(v: number) => `R$ ${(v / 1000).toFixed(0)}k`} />
                   <YAxis type="category" dataKey="plano" width={80} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(v: number) => [`R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`, "MRR"]} />
+                  <Tooltip formatter={(v: number) => [`R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`, "Contrato Lexos"]} />
                   <Bar dataKey="mrr" radius={[0, 4, 4, 0]}>
                     {mrrByPlano.map((_: any, index: number) => (
                       <Cell key={index} fill={COLORS[index % COLORS.length]} />
@@ -721,7 +680,7 @@ export default function Analytics() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Detalhamento MRR por Plano</CardTitle>
+            <CardTitle className="text-base">Detalhamento Contrato Lexos por Plano</CardTitle>
           </CardHeader>
           <CardContent>
             {loadingPlano ? (
@@ -733,7 +692,7 @@ export default function Analytics() {
                     <tr className="border-b">
                       <th className="text-left py-2 font-medium">Plano</th>
                       <th className="text-right py-2 font-medium">Clientes</th>
-                      <th className="text-right py-2 font-medium">MRR</th>
+                      <th className="text-right py-2 font-medium">Contrato Lexos</th>
                       <th className="text-right py-2 font-medium">%</th>
                     </tr>
                   </thead>

@@ -45,7 +45,7 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
     "Unidade": "unidade",
     "CNPJ": "cnpj",
     "Ativo": "ativo",
-    "MRR Real": "mrr_real",
+    "Contrato Lexos Real": "mrr_real",
   },
   planos: {
     "Código do Produto": "codigo_produto",
@@ -115,7 +115,7 @@ const TARGET_FIELDS: Record<string, { key: string; label: string }[]> = {
     { key: "unidade", label: "Unidade" },
     { key: "cnpj", label: "CNPJ" },
     { key: "ativo", label: "Ativo" },
-    { key: "mrr_real", label: "MRR Real" },
+    { key: "mrr_real", label: "Contrato Lexos Real" },
   ],
   planos: [
     { key: "codigo_produto", label: "Código do Produto" },
@@ -707,7 +707,7 @@ export default function AdminImportacao() {
           <ImportTab
             entity="clientes"
             label="Clientes"
-            description="Importe dados de clientes. Colunas esperadas: Código, Nome, Nome Fantasia, Unidade, CNPJ, Ativo, MRR Real"
+            description="Importe dados de clientes. Colunas esperadas: Código, Nome, Nome Fantasia, Unidade, CNPJ, Ativo, Contrato Lexos Real"
           />
         </TabsContent>
 

@@ -169,7 +169,7 @@ export default function Home() {
       // Build headers
       const headers = [
         'OrganizacaoId', 'Nome Organização', 'TenantId', 'Código', 'Nome', 'CNPJ',
-        'Produto', 'Plano', 'MRR', 'Contratação', 'Status',
+        'Produto', 'Plano', 'Contrato Lexos', 'Contratação', 'Status',
       ];
       // Add month headers
       for (const m of months) {
@@ -245,7 +245,7 @@ export default function Home() {
           )}
           {data?.totalMRR !== undefined && (
             <Badge variant="outline" className="text-xs font-normal">
-              MRR Total: {formatCurrency(data.totalMRR)}
+              Contrato Lexos: {formatCurrency(data.totalMRR)}
             </Badge>
           )}
           {data?.totalReceita !== undefined && data.totalReceita > 0 && (
@@ -489,7 +489,7 @@ export default function Home() {
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right"
                     onClick={() => handleSort("valor_contrato")}
                   >
-                    MRR <SortIndicator col="valor_contrato" />
+                    Contrato Lexos <SortIndicator col="valor_contrato" />
                   </TableHead>
                   <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-center hidden md:table-cell"
@@ -750,7 +750,7 @@ function ClienteDetailRow({
             </div>
           )}
 
-          {/* Info rápida + Receita Contábil + Composição MRR */}
+          {/* Info rápida + Faturamento + Composição Contrato Lexos */
           <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-4">
             {/* Coluna esquerda: dados complementares */}
             <div className="space-y-2 min-w-[180px]">
@@ -784,10 +784,10 @@ function ClienteDetailRow({
                   </a>
                 </div>
               </div>
-              {/* Composição MRR */}
+              {/* Composição Contrato Lexos */}
               {agrupadorTotals.length > 0 && (
                 <div className="pt-1">
-                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Composição MRR</p>
+                  <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Composição Contrato Lexos</p>
                   <div className="space-y-0.5">
                     {agrupadorTotals.map(([agr, total]) => (
                       <div key={agr} className="flex items-center justify-between text-xs gap-2">
