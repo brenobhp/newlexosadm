@@ -340,3 +340,7 @@
 ## Bug Registros Duplicados Faturamento
 - [x] Bug: Tabela de faturamento com registros duplicados (ex: nota 912 do TDCKF6 aparece 3x no mês 05/2026) - corrigir lógica de upsert na importação
 - [x] Limpar registros duplicados existentes no banco
+
+## Exportação Organizações Hub
+- [x] Botão "Copiar tudo" na tela Organizações Hub que copia todos os registros (com filtros aplicados) em TSV
+- [x] Colunas: Organização ID, Tenant ID, Nome Organização, Plano, Contrato Lexos, GMV (último mês), Faturamento (último mês), Qtd Clientes

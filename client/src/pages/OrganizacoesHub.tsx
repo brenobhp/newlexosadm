@@ -25,8 +25,11 @@ import {
   CheckCircle2,
   XCircle,
   FileText,
+  Copy,
+  Loader2,
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 
@@ -39,6 +42,7 @@ export default function OrganizacoesHub() {
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('mrr');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [isCopying, setIsCopying] = useState(false);
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -115,6 +119,34 @@ export default function OrganizacoesHub() {
     return filtered.reduce((sum: number, o: any) => sum + Number(o.faturamento || 0), 0);
   }, [filtered]);
 
+  const handleCopyToClipboard = async () => {
+    setIsCopying(true);
+    try {
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes'];
+      const lines = [headers.join('\t')];
+      for (const org of filtered as any[]) {
+        const cells = [
+          org.organizacao_id || '',
+          org.tenant_id || '',
+          org.nome || '',
+          org.plano || '',
+          org.mrr ? String(Number(org.mrr).toFixed(2)).replace('.', ',') : '0',
+          org.ultimo_gmv ? String(Number(org.ultimo_gmv).toFixed(2)).replace('.', ',') : '0',
+          org.faturamento ? String(Number(org.faturamento).toFixed(2)).replace('.', ',') : '0',
+          String(org.total_clientes || 0),
+        ];
+        lines.push(cells.join('\t'));
+      }
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success(`${filtered.length} organizações copiadas para a área de transferência`);
+    } catch (err) {
+      toast.error('Erro ao copiar dados', { duration: 10000 });
+      console.error(err);
+    } finally {
+      setIsCopying(false);
+    }
+  };
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
       setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -168,15 +200,25 @@ export default function OrganizacoesHub() {
           </p>
         </div>
 
-        {/* Search */}
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Nome, código, CNPJ, tenant ID..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 h-9"
-          />
+        {/* Search + Copy */}
+        <div className="flex items-center gap-2">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Nome, código, CNPJ, tenant ID..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9 h-9"
+            />
+          </div>
+          <Button variant="outline" size="sm" onClick={handleCopyToClipboard} disabled={isCopying || filtered.length === 0}>
+            {isCopying ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 mr-1.5" />
+            )}
+            {isCopying ? "Copiando..." : "Copiar tudo"}
+          </Button>
         </div>
       </div>
 
