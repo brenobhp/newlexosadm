@@ -164,17 +164,14 @@ export default function Home() {
         return;
       }
 
-      const { rows, months, agrupadores } = exportData;
+      const { rows, agrupadores, faturamentoCompet } = exportData;
 
       // Build headers
       const headers = [
         'OrganizacaoId', 'Nome Organização', 'TenantId', 'Código', 'Nome', 'CNPJ',
         'Produto', 'Plano', 'Contrato Lexos', 'Contratação', 'Status',
+        `Faturamento (${faturamentoCompet || 'N/A'})`,
       ];
-      // Add month headers
-      for (const m of months) {
-        headers.push(`${m.mes}/${m.ano}`);
-      }
       // Add agrupador headers
       for (const agr of agrupadores) {
         headers.push(`Receita ${agr}`);
@@ -196,13 +193,8 @@ export default function Home() {
           Number(row.mrr).toFixed(2).replace('.', ','),
           row.data_contratacao ? new Date(row.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : '',
           row.status,
+          Number(row.faturamento || 0) ? Number(row.faturamento).toFixed(2).replace('.', ',') : '',
         ];
-        // Add month values
-        for (const m of months) {
-          const key = `receita_${m.mes}-${m.ano}`;
-          const val = Number(row[key] || 0);
-          cells.push(val ? val.toFixed(2).replace('.', ',') : '');
-        }
         // Add agrupador values
         for (const agr of agrupadores) {
           const val = Number(row[`agrup_${agr}`] || 0);

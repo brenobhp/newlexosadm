@@ -344,3 +344,6 @@
 ## Exportação Organizações Hub
 - [x] Botão "Copiar tudo" na tela Organizações Hub que copia todos os registros (com filtros aplicados) em TSV
 - [x] Colunas: Organização ID, Tenant ID, Nome Organização, Plano, Contrato Lexos, GMV (último mês), Faturamento (último mês), Qtd Clientes
+
+## Usar Faturamento na Exportação de Clientes
+- [x] Substituir colunas de receita contábil (meses) na exportação de Clientes por coluna de Faturamento (último mês disponível)

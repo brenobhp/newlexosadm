@@ -2466,16 +2466,14 @@ export async function getClientesExport(params: ClienteListParams) {
     whereClause = sql`${whereClause} AND ${dataContratacaoAteCondition}`;
   }
 
-  // 1. Get the last 13 months available in receita_contabil
-  const monthsResult = await db.execute(sql`
-    SELECT DISTINCT mes, ano FROM receita_contabil
-    ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-    LIMIT 13
+  // 1. Get the latest faturamento competencia available
+  const latestFatResult = await db.execute(sql`
+    SELECT compet FROM totvs_faturamento ORDER BY compet DESC LIMIT 1
   `);
-  const months: { mes: string; ano: number }[] = ((monthsResult as any)[0] || []).map((r: any) => ({
-    mes: r.mes,
-    ano: r.ano,
-  })).reverse(); // chronological order
+  const latestFatRows = (latestFatResult as any)[0] || [];
+  const latestFatCompet: string = latestFatRows.length > 0 ? latestFatRows[0].compet : '';
+  // Keep months empty - we no longer export monthly receita columns
+  const months: { mes: string; ano: number }[] = [];
 
   // 2. Get all distinct agrupadores from planos
   const agrupResult = await db.execute(sql`
@@ -2562,31 +2560,23 @@ export async function getClientesExport(params: ClienteListParams) {
   const codigoTs = clientRows.map((r: any) => r.codigo_t);
 
   if (codigoTs.length === 0) {
-    return { rows: [], months, agrupadores: allAgrupadores };
+    return { rows: [], months, agrupadores: allAgrupadores, faturamentoCompet: latestFatCompet };
   }
 
-  // 4. Get receita contabil for all clients in the last 13 months
-  let receitaMap: Record<string, Record<string, number>> = {};
-  if (months.length > 0) {
-    // Build month conditions
-    let monthConditions = sql`(`;
-    months.forEach((m, idx) => {
-      const cond = sql`(rc.mes = ${m.mes} AND rc.ano = ${m.ano})`;
-      monthConditions = idx === 0 ? sql`${monthConditions}${cond}` : sql`${monthConditions} OR ${cond}`;
-    });
-    monthConditions = sql`${monthConditions})`;
-
-    const receitaResult = await db.execute(sql`
-      SELECT rc.codigo_t, rc.mes, rc.ano, rc.valor
-      FROM receita_contabil rc
-      WHERE rc.codigo_t IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
-      AND ${monthConditions}
+  // 4. Get faturamento for all clients in the latest competencia (JOIN with planos)
+  let faturamentoMap: Record<string, number> = {};
+  if (latestFatCompet) {
+    const fatResult = await db.execute(sql`
+      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(tf.valor_liquido), 0) as total
+      FROM totvs_faturamento tf
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
+      AND tf.compet = ${latestFatCompet}
+      GROUP BY tf.cliente_fatu
     `);
-    const receitaRows = (receitaResult as any)[0] || [];
-    for (const r of receitaRows) {
-      const key = `${r.mes}-${r.ano}`;
-      if (!receitaMap[r.codigo_t]) receitaMap[r.codigo_t] = {};
-      receitaMap[r.codigo_t][key] = Number(r.valor || 0);
+    const fatRows = (fatResult as any)[0] || [];
+    for (const r of fatRows) {
+      faturamentoMap[r.codigo_t] = Number(r.total || 0);
     }
   }
 
@@ -2623,13 +2613,8 @@ export async function getClientesExport(params: ClienteListParams) {
       mrr: Number(c.valor_contrato || 0),
       data_contratacao: c.data_contratacao || '',
       status: c.status_calculado || '',
+      faturamento: faturamentoMap[c.codigo_t] || 0,
     };
-
-    // Add monthly receita
-    for (const m of months) {
-      const key = `${m.mes}-${m.ano}`;
-      row[`receita_${key}`] = receitaMap[c.codigo_t]?.[key] || 0;
-    }
 
     // Add agrupador receita
     for (const agr of allAgrupadores) {
@@ -2643,7 +2628,7 @@ export async function getClientesExport(params: ClienteListParams) {
     return row;
   });
 
-  return { rows, months, agrupadores: allAgrupadores };
+  return { rows, months, agrupadores: allAgrupadores, faturamentoCompet: latestFatCompet };
 }
 
 // ===== GMV Hub =====
