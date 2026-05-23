@@ -750,7 +750,7 @@ function ClienteDetailRow({
             </div>
           )}
 
-          {/* Info rápida + Faturamento + Composição Contrato Lexos */
+          {/* Info rápida + Faturamento + Composição Contrato Lexos */}
           <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-4">
             {/* Coluna esquerda: dados complementares */}
             <div className="space-y-2 min-w-[180px]">
