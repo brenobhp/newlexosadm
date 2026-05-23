@@ -216,7 +216,7 @@ export default function Analytics() {
       {/* Receita Contábil ao longo dos meses */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Receita Contábil ao Longo dos Meses</CardTitle>
+          <CardTitle className="text-lg">Faturamento ao Longo dos Meses</CardTitle>
         </CardHeader>
         <CardContent>
           {loadingReceita ? (

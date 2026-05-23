@@ -313,3 +313,20 @@
 
 ## Fix Faturamento campos faltando
 - [x] Corrigir parseSpreadsheetML: adicionar todos os 21 campos (proposta, cond_pagto, descpro, quant, un, val_unit, per_rateio, qtd_rateio, rps, nf_eletr, parcela, mennota)
+
+## Substituir Receita Contábil por Faturamento + Melhorias
+- [x] Organizações Hub: adicionar coluna de faturamento na listagem
+- [x] Organizações Hub: permitir ordenação nas colunas
+- [x] Clientes: trocar totalizador de receita contábil por faturamento
+- [x] Clientes: trocar tabela expandida de receita contábil por faturamento
+- [x] Analytics: trocar gráfico de receita contábil por faturamento
+- [x] Importação: remover aba receita contábil
+- [x] Fix: data de atualização com fuso horário incorreto
+- [x] Fix: registros de faturamento sem descrição, quantidade, valor total, valor líquido e NF (corrigido mapeamento snake_case no servidor)
+
+## Ignorar contratos "trocado" no MRR
+- [x] Filtrar contratos com status "trocado" no totalizador MRR da tela de clientes (topo)
+- [x] Filtrar contratos com status "trocado" no MRR por linha de cliente
+- [x] Filtrar contratos com status "trocado" no gráfico MRR do Analytics
+- [x] TROCADO removido de todos os filtros de "contrato ativo" (inconsistências, filtros de produto/tipo/agrupador)
+- [x] Expansion (NMRR) desativada (era baseada em TROCADO)

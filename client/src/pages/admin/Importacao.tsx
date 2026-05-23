@@ -695,11 +695,10 @@ export default function AdminImportacao() {
       </div>
 
       <Tabs defaultValue="clientes" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-6">
+        <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
           <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
-          <TabsTrigger value="receitaContabil" className="text-xs">Receita Contábil</TabsTrigger>
           <TabsTrigger value="organizacoes" className="text-xs">Organizações</TabsTrigger>
           <TabsTrigger value="erpIntegracoes" className="text-xs">ERPs</TabsTrigger>
         </TabsList>
@@ -728,13 +727,7 @@ export default function AdminImportacao() {
           />
         </TabsContent>
 
-        <TabsContent value="receitaContabil">
-          <ImportTab
-            entity="receitaContabil"
-            label="Receita Contábil"
-            description="Importe receita contábil. Colunas esperadas: Código T, Cliente, e colunas de meses (JAN, FEV, MAR...). O sistema detecta automaticamente os meses e anos."
-          />
-        </TabsContent>
+
 
         <TabsContent value="organizacoes">
           <ImportTab

@@ -248,9 +248,9 @@ export default function Home() {
               MRR Total: {formatCurrency(data.totalMRR)}
             </Badge>
           )}
-          {data?.totalReceita !== undefined && (
+          {data?.totalReceita !== undefined && data.totalReceita > 0 && (
             <Badge variant="outline" className="text-xs font-normal">
-              Receita Contábil{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
+              Faturamento{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
             </Badge>
           )}
           <Button
@@ -844,7 +844,7 @@ function ClienteDetailRow({
                     {/* Receita row */}
                     {sortedReceita.length > 0 && (
                       <tr className="border-b border-border/30">
-                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background">Receita</td>
+                        <td className="py-1.5 pr-3 font-medium text-muted-foreground whitespace-nowrap sticky left-0 z-10 bg-background">Faturamento</td>
                         {(() => {
                           const normalizeKey = (mes: string, ano: number) => `${mes.substring(0,3).toUpperCase()}/${ano}`;
                           const allKeys = new Map<string, number>();

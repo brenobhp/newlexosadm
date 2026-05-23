@@ -75,9 +75,16 @@ function normalizeDateField(val: any): string | null {
 
 function formatDateTimeBR(val: any): string {
   if (!val) return "—";
-  const d = new Date(val);
+  // If the value is a string without timezone indicator, treat as UTC
+  let dateStr = String(val);
+  if (typeof val === 'string' && !val.endsWith('Z') && !val.includes('+') && !val.includes('T')) {
+    dateStr = val.replace(' ', 'T') + 'Z';
+  } else if (typeof val === 'string' && val.includes('T') && !val.endsWith('Z') && !val.includes('+')) {
+    dateStr = val + 'Z';
+  }
+  const d = new Date(dateStr);
   if (isNaN(d.getTime())) return String(val);
-  return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 }
 
 function parseDecimalBR(val: string | null): number {

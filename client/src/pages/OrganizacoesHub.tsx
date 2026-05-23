@@ -28,11 +28,17 @@ import {
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+
+type SortKey = 'nome' | 'mrr' | 'ultimo_gmv' | 'faturamento' | 'total_clientes';
+type SortDir = 'asc' | 'desc';
 
 export default function OrganizacoesHub() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey>('mrr');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -59,7 +65,28 @@ export default function OrganizacoesHub() {
     return "";
   }, [result]);
 
-  const filtered = orgs;
+  const latestFatLabel = useMemo(() => {
+    if (!result || Array.isArray(result)) return "";
+    return (result as any).latestFatCompet || "";
+  }, [result]);
+
+  const filtered = useMemo(() => {
+    const sorted = [...orgs].sort((a: any, b: any) => {
+      let aVal: any, bVal: any;
+      switch (sortKey) {
+        case 'nome': aVal = (a.nome || '').toLowerCase(); bVal = (b.nome || '').toLowerCase(); break;
+        case 'mrr': aVal = Number(a.mrr || 0); bVal = Number(b.mrr || 0); break;
+        case 'ultimo_gmv': aVal = Number(a.ultimo_gmv || 0); bVal = Number(b.ultimo_gmv || 0); break;
+        case 'faturamento': aVal = Number(a.faturamento || 0); bVal = Number(b.faturamento || 0); break;
+        case 'total_clientes': aVal = Number(a.total_clientes || 0); bVal = Number(b.total_clientes || 0); break;
+        default: aVal = 0; bVal = 0;
+      }
+      if (aVal < bVal) return sortDir === 'asc' ? -1 : 1;
+      if (aVal > bVal) return sortDir === 'asc' ? 1 : -1;
+      return 0;
+    });
+    return sorted;
+  }, [orgs, sortKey, sortDir]);
 
   // Pagination
   const PAGE_SIZE = 50;
@@ -83,6 +110,24 @@ export default function OrganizacoesHub() {
   const totalGMV = useMemo(() => {
     return filtered.reduce((sum: number, o: any) => sum + Number(o.ultimo_gmv || 0), 0);
   }, [filtered]);
+
+  const totalFat = useMemo(() => {
+    return filtered.reduce((sum: number, o: any) => sum + Number(o.faturamento || 0), 0);
+  }, [filtered]);
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+  }
+
+  function SortIcon({ col }: { col: SortKey }) {
+    if (sortKey !== col) return <ArrowUpDown className="h-3 w-3 ml-1 opacity-40" />;
+    return sortDir === 'asc' ? <ArrowUp className="h-3 w-3 ml-1" /> : <ArrowDown className="h-3 w-3 ml-1" />;
+  }
 
   if (isLoading) {
     return (
@@ -115,6 +160,11 @@ export default function OrganizacoesHub() {
                 GMV ({latestGmvLabel}): {formatCurrency(totalGMV)}
               </span>
             )}
+            {totalFat > 0 && (
+              <span className="ml-3 font-medium text-foreground">
+                Faturamento ({latestFatLabel}): {formatCurrency(totalFat)}
+              </span>
+            )}
           </p>
         </div>
 
@@ -136,20 +186,35 @@ export default function OrganizacoesHub() {
           <TableHeader>
             <TableRow className="bg-muted/30">
               <TableHead className="w-8"></TableHead>
-              <TableHead className="font-medium text-xs">Organização</TableHead>
+              <TableHead className="font-medium text-xs cursor-pointer select-none" onClick={() => toggleSort('nome')}>
+                <span className="flex items-center">Organização<SortIcon col="nome" /></span>
+              </TableHead>
               <TableHead className="font-medium text-xs">Plano</TableHead>
-              <TableHead className="font-medium text-xs text-right">MRR</TableHead>
-              <TableHead className="font-medium text-xs text-right">
-                GMV {latestGmvLabel && <span className="text-muted-foreground">({latestGmvLabel})</span>}
+              <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('mrr')}>
+                <span className="flex items-center justify-end">MRR<SortIcon col="mrr" /></span>
+              </TableHead>
+              <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('faturamento')}>
+                <span className="flex items-center justify-end">
+                  Faturamento {latestFatLabel && <span className="text-muted-foreground ml-1">({latestFatLabel})</span>}
+                  <SortIcon col="faturamento" />
+                </span>
+              </TableHead>
+              <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('ultimo_gmv')}>
+                <span className="flex items-center justify-end">
+                  GMV {latestGmvLabel && <span className="text-muted-foreground ml-1">({latestGmvLabel})</span>}
+                  <SortIcon col="ultimo_gmv" />
+                </span>
               </TableHead>
               <TableHead className="font-medium text-xs text-center">Contrato</TableHead>
-              <TableHead className="font-medium text-xs text-center">Clientes</TableHead>
+              <TableHead className="font-medium text-xs text-center cursor-pointer select-none" onClick={() => toggleSort('total_clientes')}>
+                <span className="flex items-center justify-center">Clientes<SortIcon col="total_clientes" /></span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {paginatedOrgs.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                   Nenhuma organização encontrada.
                 </TableCell>
               </TableRow>
@@ -242,6 +307,9 @@ function OrgRow({
           {Number(org.mrr) > 0 ? formatCurrency(org.mrr) : "—"}
         </TableCell>
         <TableCell className="text-right text-sm tabular-nums font-medium">
+          {Number(org.faturamento) > 0 ? formatCurrency(org.faturamento) : "—"}
+        </TableCell>
+        <TableCell className="text-right text-sm tabular-nums font-medium">
           {Number(org.ultimo_gmv) > 0 ? formatCurrency(org.ultimo_gmv) : "—"}
         </TableCell>
         <TableCell className="text-center">
@@ -260,7 +328,7 @@ function OrgRow({
       </TableRow>
       {isExpanded && (
         <TableRow>
-          <TableCell colSpan={7} className="p-0 bg-muted/10">
+          <TableCell colSpan={8} className="p-0 bg-muted/10">
             <OrgDetail organizacaoId={org.organizacao_id} />
           </TableCell>
         </TableRow>
