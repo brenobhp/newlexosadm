@@ -2228,7 +2228,7 @@ export async function getMRRMovementDetail(
 
 export async function getClientesExport(params: ClienteListParams) {
   const db = await getDb();
-  if (!db) return { rows: [], months: [], agrupadores: [] };
+  if (!db) return { rows: [], months: [], agrupadores: [], faturamentoCompet: '' };
 
   // Reuse the same WHERE clause logic from getClientesList
   let whereClause = sql`1=1`;
@@ -2567,7 +2567,7 @@ export async function getClientesExport(params: ClienteListParams) {
   let faturamentoMap: Record<string, number> = {};
   if (latestFatCompet) {
     const fatResult = await db.execute(sql`
-      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(tf.valor_liquido), 0) as total
+      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
