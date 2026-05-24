@@ -1421,7 +1421,7 @@ export async function upsertContratos(rows: any[]) {
       }
 
       const itemVal = row.item || "";
-      const dataAssinaturaVal = parseBrDate(row.data_assinatura_item) || "1900-01-01";
+      const dataAssinaturaVal = parseBrDate(row.data_assinatura_item) || new Date(1900, 0, 1);
 
       const existing = await db
         .select()
