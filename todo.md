@@ -352,3 +352,13 @@
 - [x] Implementar retry automático no backend para clientes que falharam com HTTP 500 (re-tentar automaticamente ao final do batch)
 - [x] Bug: Contratos duplicados (TDCM0Q item 000002 aparece 2x) - mesmo problema de NULL na chave única
 - [x] Fix: Limpar NULLs na chave única de contratos, deduplicar, recriar índice
+
+## Extensão v5.3.0 - Resiliência contra Timeouts
+- [x] Aumentar timeout do fetch de 30s para 60s (AbortController com 60s)
+- [x] Backoff mais agressivo no retry (5s, 15s, 30s, 45s, 60s entre tentativas)
+- [x] Máximo de 5 tentativas por cliente (era 3)
+- [x] Aumentar delay entre clientes para evitar sobrecarga no TOTVS (1.5s entre batches, min 800ms, concorrência reduzida 2)
+- [x] Logs detalhados de cada tentativa com tempo de backoff no console
+- [x] Pausa de 500ms entre criação de sessão e download
+- [x] Retry pass: espera 15s antes de começar, 3s entre clientes (era 5s/1s)
+- [x] Ritmo reduzido automaticamente quando há erros de download (não só de envio)
