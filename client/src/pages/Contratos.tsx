@@ -57,7 +57,9 @@ import { toast } from "sonner";
 // ========== Helper Functions ==========
 function normalizeDateField(val: any): string | null {
   if (!val) return null;
+  if (typeof val === "string" && val.startsWith("1900-01-01")) return null;
   if (val instanceof Date) {
+    if (val.getFullYear() === 1900) return null;
     const d = val.getDate().toString().padStart(2, "0");
     const m = (val.getMonth() + 1).toString().padStart(2, "0");
     const y = val.getFullYear();

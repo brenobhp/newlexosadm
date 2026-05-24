@@ -1420,8 +1420,8 @@ export async function upsertContratos(rows: any[]) {
         continue;
       }
 
-      const itemVal = row.item || null;
-      const dataAssinaturaVal = parseBrDate(row.data_assinatura_item);
+      const itemVal = row.item || "";
+      const dataAssinaturaVal = parseBrDate(row.data_assinatura_item) || "1900-01-01";
 
       const existing = await db
         .select()
@@ -1431,8 +1431,8 @@ export async function upsertContratos(rows: any[]) {
             eq(contratos.codigoT, row.codigo_t),
             eq(contratos.codigoProduto, row.codigo_produto),
             eq(contratos.numeroContrato, row.numero_contrato),
-            itemVal ? eq(contratos.item, itemVal) : isNull(contratos.item),
-            dataAssinaturaVal ? eq(contratos.dataAssinaturaItem, dataAssinaturaVal) : isNull(contratos.dataAssinaturaItem)
+            eq(contratos.item, itemVal),
+            eq(contratos.dataAssinaturaItem, dataAssinaturaVal)
           )
         )
         .limit(1);
@@ -1454,7 +1454,7 @@ export async function upsertContratos(rows: any[]) {
         valorTotalContrato: normalizeDecimal(row.valor_total_contrato),
         statusContrato: row.status_contrato || null,
         dataSituacao: parseBrDate(row.data_situacao),
-        item: itemVal,
+        item: itemVal || "",
       };
 
       if (existing.length > 0) {

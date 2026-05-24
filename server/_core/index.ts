@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/base-ativa-360-totvs-extension_3b96f495.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension_a54e3819.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -145,6 +145,36 @@ async function startServer() {
     }
   });
 
+  // TOTVS Extension - get failed clients for retry pass
+  app.get("/api/totvs-extension/failed-clients", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId } = req.query;
+      if (!jobId || typeof jobId !== "string") {
+        return res.status(400).json({ error: "jobId é obrigatório" });
+      }
+
+      const { getDb } = await import("../db");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "DB indisponível" });
+
+      const { sql } = await import("drizzle-orm");
+      const [job] = await db.execute(sql`SELECT errors_json FROM totvs_jobs WHERE id = ${jobId}`);
+      if (!job || !job.errors_json) {
+        return res.json({ failedClients: [] });
+      }
+
+      const errors = typeof job.errors_json === "string" ? JSON.parse(job.errors_json) : job.errors_json;
+      const failedClients = errors.map((e: any) => e.code).filter(Boolean);
+      return res.json({ failedClients });
+    } catch (err: any) {
+      console.error("[TOTVS Extension failed-clients]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
   // TOTVS Extension - check session status (extension pings this to confirm token is valid)
   app.get("/api/totvs-extension/session-status", async (req, res) => {
     try {
@@ -229,7 +259,7 @@ async function startServer() {
           numero_contrato: r.numeroContrato || "",
           codigo_agrupador: r.codigoAgrupador || null,
           agrupador: r.agrupador || null,
-          data_assinatura_item: r.dataAssinaturaItem || null,
+          data_assinatura_item: r.dataAssinaturaItem || "1900-01-01",
           centro_custo: r.centroCusto || null,
           codigo_produto: r.codigoProduto || "",
           descricao_produto: r.descricaoProduto || null,
@@ -241,7 +271,7 @@ async function startServer() {
           valor_total_contrato: r.valorTotalContrato || null,
           status_contrato: r.statusContrato || null,
           data_situacao: r.dataSituacao || null,
-          item: r.item || null,
+          item: r.item || "",
         }));
 
         const result = await upsertContratos(mapped);

@@ -347,3 +347,8 @@
 
 ## Usar Faturamento na Exportação de Clientes
 - [x] Substituir colunas de receita contábil (meses) na exportação de Clientes por coluna de Faturamento (último mês disponível)
+
+## Retry Automático na Importação de Faturamento
+- [x] Implementar retry automático no backend para clientes que falharam com HTTP 500 (re-tentar automaticamente ao final do batch)
+- [x] Bug: Contratos duplicados (TDCM0Q item 000002 aparece 2x) - mesmo problema de NULL na chave única
+- [x] Fix: Limpar NULLs na chave única de contratos, deduplicar, recriar índice
