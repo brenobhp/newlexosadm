@@ -162,7 +162,7 @@ async function startServer() {
 
       const { sql } = await import("drizzle-orm");
       const result = await db.execute(sql`SELECT errors_json FROM totvs_jobs WHERE id = ${jobId}`);
-      const rows = result[0] as any[];
+      const rows = (result as unknown as any[][])[0];
       if (!rows || !rows.length || !rows[0]?.errors_json) {
         return res.json({ failedClients: [] });
       }
