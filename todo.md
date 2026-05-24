@@ -362,3 +362,7 @@
 - [x] Pausa de 500ms entre criação de sessão e download
 - [x] Retry pass: espera 15s antes de começar, 3s entre clientes (era 5s/1s)
 - [x] Ritmo reduzido automaticamente quando há erros de download (não só de envio)
+
+## Coluna Faturamento na Tela de Clientes
+- [x] Adicionar coluna Faturamento (último mês disponível) na tabela principal de Clientes
+- [x] Garantir que a coluna Faturamento esteja na exportação de Clientes (já existia)

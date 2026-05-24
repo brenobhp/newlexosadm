@@ -484,6 +484,12 @@ export default function Home() {
                     Contrato Lexos <SortIndicator col="valor_contrato" />
                   </TableHead>
                   <TableHead
+                    className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right hidden lg:table-cell"
+                    onClick={() => handleSort("faturamento")}
+                  >
+                    Faturamento <SortIndicator col="faturamento" />
+                  </TableHead>
+                  <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-center hidden md:table-cell"
                     onClick={() => handleSort("data_contratacao")}
                   >
@@ -495,7 +501,7 @@ export default function Home() {
               <TableBody>
                 {filteredData.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
                       Nenhum cliente encontrado
                     </TableCell>
                   </TableRow>
@@ -629,6 +635,9 @@ function ClienteRow({
         </TableCell>
         <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">
           {formatCurrency(cliente.valor_contrato)}
+        </TableCell>
+        <TableCell className="text-right text-sm tabular-nums whitespace-nowrap hidden lg:table-cell">
+          {Number(cliente.faturamento) ? formatCurrency(cliente.faturamento) : <span className="text-muted-foreground">—</span>}
         </TableCell>
         <TableCell className="text-center text-sm whitespace-nowrap hidden md:table-cell">
           {cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : <span className="text-muted-foreground">—</span>}

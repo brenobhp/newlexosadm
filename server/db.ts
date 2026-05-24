@@ -577,10 +577,17 @@ export async function getClientesList(params: ClienteListParams) {
         JOIN organizacoes o2 ON o2.organizacao_id = o1.organizacao_id
         WHERE o1.codigo_t = c.codigo_t
         AND o2.codigo_t IS NOT NULL
-      ) as org_outros_clientes
+      ) as org_outros_clientes,
+      (
+        SELECT COALESCE(SUM(CAST(tf_fat.val_liqd AS DECIMAL(14,2))), 0)
+        FROM totvs_faturamento tf_fat
+        JOIN planos p_fat ON p_fat.codigo_produto = tf_fat.produto
+        WHERE tf_fat.cliente_fatu = c.codigo_t
+        AND tf_fat.compet = ${latestCompet || ''}
+      ) as faturamento
     FROM clientes c
     WHERE ${whereClause}
-    ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
+    ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : params.sortBy === 'faturamento' ? sql`faturamento` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
     LIMIT ${pageSize} OFFSET ${offset}
   `);
 
