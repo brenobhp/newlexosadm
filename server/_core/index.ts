@@ -161,12 +161,12 @@ async function startServer() {
       if (!db) return res.status(500).json({ error: "DB indisponível" });
 
       const { sql } = await import("drizzle-orm");
-      const [job] = await db.execute(sql`SELECT errors_json FROM totvs_jobs WHERE id = ${jobId}`);
-      if (!job || !job.errors_json) {
+      const result = await db.execute(sql`SELECT errors_json FROM totvs_jobs WHERE id = ${jobId}`);
+      const rows = result[0] as any[];
+      if (!rows || !rows.length || !rows[0]?.errors_json) {
         return res.json({ failedClients: [] });
       }
-
-      const errors = typeof job.errors_json === "string" ? JSON.parse(job.errors_json) : job.errors_json;
+      const errors = typeof rows[0].errors_json === "string" ? JSON.parse(rows[0].errors_json) : rows[0].errors_json;
       const failedClients = errors.map((e: any) => e.code).filter(Boolean);
       return res.json({ failedClients });
     } catch (err: any) {
