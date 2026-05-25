@@ -392,3 +392,13 @@
 - [x] Fix contador "5/4": retry pass envia flag isRetry=true ao servidor, que não incrementa processed_clients novamente (evita ultrapassar totalClients)
 - [x] Server: appendJobResults aceita isRetry param — não incrementa processed_clients no retry, ajusta success/error counts corretamente
 - [x] Extensão v5.4.0 empacotada e URL de download atualizada
+
+## Extensão v5.5.0 - Fallback NF Consulta
+- [x] Implementar fallback automático: quando generateBillingReportPlatDig falhar, usar nextPayment + pendingInvoiceDetail
+- [x] Adicionar função fetchNFConsulta (POST /api/rest/cst/header com filtro por período)
+- [x] Adicionar função fetchInvoiceDetail (POST /api/rest/cst/pendingInvoiceDetail)
+- [x] Mapear campos do pendingInvoiceDetail para formato totvs_faturamento
+- [x] Integrar fallback no fluxo principal do startFaturamentoJob (após todas as tentativas falharem)
+- [x] Atualizar manifest.json para v5.5.0
+- [x] Empacotar e fazer upload da extensão
+- [x] Atualizar URL de download no servidor
