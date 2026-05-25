@@ -3329,3 +3329,92 @@ export async function getDistinctErps(): Promise<string[]> {
   `);
   return ((result as any)[0] || []).map((r: any) => r.nome);
 }
+
+
+/**
+ * Get inconsistency counts for Organizações Hub:
+ * 1. semPlanoPrincipal: Orgs Hub where none of the linked clients have a main plan (Lexos RP / Lexos HUB Principal / Lexos ERP)
+ * 2. pedidosSemFaturamento: Orgs Hub with pedidos in the latest available month but no faturamento in the corresponding competencia
+ */
+export async function getOrganizacoesHubInconsistencies() {
+  const db = await getDb();
+  if (!db) return { semPlanoPrincipal: 0, pedidosSemFaturamento: 0, semPlanoPrincipalIds: [], pedidosSemFaturamentoIds: [] };
+
+  // 1. Sem Plano Principal: orgs Hub where no linked client has a main plan active
+  const semPlanoPrincipalResult = await db.execute(sql`
+    SELECT o.organizacao_id
+    FROM organizacoes o
+    WHERE o.tenant_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM organizacoes o2
+      JOIN contratos ct ON ct.codigo_t = o2.codigo_t AND ct.status_contrato = 'ATIVO'
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE o2.organizacao_id = o.organizacao_id
+      AND (
+        p.tipo_contrato LIKE '%Lexos RP%' 
+        OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
+        OR p.tipo_contrato = 'Lexos ERP'
+        OR p.tipo_contrato LIKE '%Lexus RP%' 
+        OR p.tipo_contrato LIKE '%Lexus HUB Principal%'
+        OR p.tipo_contrato LIKE '%Lexus Hub Principal%'
+      )
+    )
+    GROUP BY o.organizacao_id
+  `);
+  const semPlanoPrincipalIds = ((semPlanoPrincipalResult as any)[0] || []).map((r: any) => r.organizacao_id);
+
+  // 2. Pedidos sem Faturamento: find the latest month in pedidos_hub globally, then find orgs with pedidos but no faturamento
+  // First get the latest pedidos month
+  const latestPedidoResult = await db.execute(sql`
+    SELECT mes, ano FROM pedidos_hub
+    WHERE quantidade > 0
+    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
+    LIMIT 1
+  `);
+  const latestPedido = (latestPedidoResult as any)[0]?.[0];
+  
+  let pedidosSemFaturamentoIds: string[] = [];
+  let latestPedidoMes = '';
+  let latestPedidoAno = 0;
+
+  if (latestPedido) {
+    latestPedidoMes = latestPedido.mes;
+    latestPedidoAno = latestPedido.ano;
+    
+    // Convert pedido month (Jan/Fev/Mar...) to compet format (MM/YYYY)
+    const mesMap: Record<string, string> = {
+      'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
+      'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12'
+    };
+    const competMes = mesMap[latestPedidoMes] || '01';
+    const competStr = `${competMes}/${latestPedidoAno}`;
+
+    const pedidosSemFatResult = await db.execute(sql`
+      SELECT DISTINCT o.organizacao_id
+      FROM organizacoes o
+      JOIN pedidos_hub ph ON ph.tenant_id = o.tenant_id
+      WHERE o.tenant_id IS NOT NULL
+      AND ph.mes = ${latestPedidoMes}
+      AND ph.ano = ${latestPedidoAno}
+      AND ph.quantidade > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o2
+        JOIN totvs_faturamento tf ON tf.cliente_fatu = o2.codigo_t
+        JOIN planos p ON p.codigo_produto = tf.produto
+        WHERE o2.organizacao_id = o.organizacao_id
+        AND tf.compet = ${competStr}
+        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      )
+    `);
+    pedidosSemFaturamentoIds = ((pedidosSemFatResult as any)[0] || []).map((r: any) => r.organizacao_id);
+  }
+
+  return {
+    semPlanoPrincipal: semPlanoPrincipalIds.length,
+    pedidosSemFaturamento: pedidosSemFaturamentoIds.length,
+    semPlanoPrincipalIds,
+    pedidosSemFaturamentoIds,
+    latestPedidoMes,
+    latestPedidoAno,
+  };
+}

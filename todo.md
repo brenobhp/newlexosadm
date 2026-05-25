@@ -370,3 +370,8 @@
 ## Inconsistência: Faturamento sem Receita Contábil + Fix Exportação
 - [x] Nova inconsistência: clientes com faturamento em MARÇO mas sem receita contábil em MARÇO
 - [x] Fix exportação: coluna faturamento usa último mês disponível na base geral (ORDER BY SUBSTRING correto)
+
+## Inconsistências na Tela de Organizações Hub
+- [x] Adicionar dropdown de inconsistências na tela OrganizacoesHub
+- [x] Inconsistência 1: Org Hub sem plano principal em nenhum dos clientes vinculados
+- [x] Inconsistência 2: Org Hub com pedidos no último mês disponível mas sem faturamento na competência correspondente

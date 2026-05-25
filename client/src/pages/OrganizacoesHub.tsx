@@ -31,7 +31,14 @@ import {
 import { useState, useMemo, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type SortKey = 'nome' | 'mrr' | 'ultimo_gmv' | 'faturamento' | 'total_clientes';
 type SortDir = 'asc' | 'desc';
@@ -43,6 +50,7 @@ export default function OrganizacoesHub() {
   const [sortKey, setSortKey] = useState<SortKey>('mrr');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [isCopying, setIsCopying] = useState(false);
+  const [inconsistencia, setInconsistencia] = useState<string>("none");
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -55,6 +63,8 @@ export default function OrganizacoesHub() {
   const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery(
     { search: debouncedSearch || undefined },
   );
+
+  const { data: inconsistencyCounts } = trpc.organizacoesHub.inconsistencias.useQuery();
 
   const orgs = useMemo(() => {
     if (!result || Array.isArray(result)) return [];
@@ -75,7 +85,17 @@ export default function OrganizacoesHub() {
   }, [result]);
 
   const filtered = useMemo(() => {
-    const sorted = [...orgs].sort((a: any, b: any) => {
+    let data = [...orgs];
+    // Apply inconsistency filter
+    if (inconsistencia !== 'none' && inconsistencyCounts) {
+      const ids = inconsistencia === 'semPlanoPrincipal'
+        ? inconsistencyCounts.semPlanoPrincipalIds
+        : inconsistencyCounts.pedidosSemFaturamentoIds;
+      const idSet = new Set(ids || []);
+      data = data.filter((o: any) => idSet.has(o.organizacao_id));
+    }
+    // Sort
+    data.sort((a: any, b: any) => {
       let aVal: any, bVal: any;
       switch (sortKey) {
         case 'nome': aVal = (a.nome || '').toLowerCase(); bVal = (b.nome || '').toLowerCase(); break;
@@ -89,8 +109,8 @@ export default function OrganizacoesHub() {
       if (aVal > bVal) return sortDir === 'asc' ? 1 : -1;
       return 0;
     });
-    return sorted;
-  }, [orgs, sortKey, sortDir]);
+    return data;
+  }, [orgs, sortKey, sortDir, inconsistencia, inconsistencyCounts]);
 
   // Pagination
   const PAGE_SIZE = 50;
@@ -220,6 +240,36 @@ export default function OrganizacoesHub() {
             {isCopying ? "Copiando..." : "Copiar tudo"}
           </Button>
         </div>
+      </div>
+
+      {/* Inconsistency filter */}
+      <div className="flex items-center gap-2">
+        <Select
+          value={inconsistencia}
+          onValueChange={(val: string) => {
+            setInconsistencia(val);
+            setPage(0);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[200px] md:w-[360px]">
+            <AlertTriangle className="h-3.5 w-3.5 mr-1.5 text-amber-500" />
+            <SelectValue placeholder="Inconsistências" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Sem filtro de inconsistência</SelectItem>
+            <SelectItem value="semPlanoPrincipal">
+              Sem plano principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
+            </SelectItem>
+            <SelectItem value="pedidosSemFaturamento">
+              Pedidos sem faturamento ({inconsistencyCounts?.pedidosSemFaturamento ?? "..."})
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        {inconsistencia !== 'none' && (
+          <span className="text-xs text-muted-foreground">
+            {filtered.length} organizações com inconsistência
+          </span>
+        )}
       </div>
 
       {/* Table */}

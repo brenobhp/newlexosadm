@@ -48,6 +48,7 @@ import {
   upsertPedidosHub,
   getPedidosHubData,
   getOrganizacoesHub,
+  getOrganizacoesHubInconsistencies,
   getOrganizacaoHubDetail,
   getGmvDistribution,
   upsertErpIntegracoes,
@@ -459,6 +460,11 @@ export const appRouter = router({
       .input(z.object({ search: z.string().optional() }).optional())
       .query(async ({ input }) => {
         return getOrganizacoesHub(input?.search || undefined);
+      }),
+
+    inconsistencias: protectedProcedure
+      .query(async () => {
+        return getOrganizacoesHubInconsistencies();
       }),
 
     detail: protectedProcedure
