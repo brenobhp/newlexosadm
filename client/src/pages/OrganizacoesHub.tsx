@@ -401,6 +401,7 @@ export default function OrganizacoesHub() {
                       expandedRow === org.organizacao_id ? null : org.organizacao_id
                     )
                   }
+                  latestFatLabel={latestFatLabel}
                 />
               ))
             )}
@@ -445,10 +446,12 @@ function OrgRow({
   org,
   isExpanded,
   onToggle,
+  latestFatLabel,
 }: {
   org: any;
   isExpanded: boolean;
   onToggle: () => void;
+  latestFatLabel: string;
 }) {
   return (
     <>
