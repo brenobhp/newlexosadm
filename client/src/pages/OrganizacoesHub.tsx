@@ -43,6 +43,15 @@ import {
 type SortKey = 'nome' | 'mrr' | 'ultimo_gmv' | 'faturamento' | 'total_clientes';
 type SortDir = 'asc' | 'desc';
 
+// Helper to determine the specific scenario for "sem faturamento"
+// Returns: 'nenhum' | 'sem_lexos' | 'ultimo_mes' | null
+function getFatScenario(o: any): string | null {
+  if (Number(o.tem_fat_qualquer) === 0) return 'nenhum';
+  if (Number(o.tem_fat_lexos) === 0) return 'sem_lexos';
+  if (Number(o.fat_principal) === 0) return 'ultimo_mes';
+  return null;
+}
+
 export default function OrganizacoesHub() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -84,14 +93,7 @@ export default function OrganizacoesHub() {
     return (result as any).latestFatCompet || "";
   }, [result]);
 
-  // Helper to determine the specific scenario for "sem faturamento"
-  // Returns: 'nenhum' | 'sem_lexos' | 'ultimo_mes' | null
-  const getFatScenario = (o: any): string | null => {
-    if (Number(o.tem_fat_qualquer) === 0) return 'nenhum';
-    if (Number(o.tem_fat_lexos) === 0) return 'sem_lexos';
-    if (Number(o.fat_principal) === 0) return 'ultimo_mes';
-    return null;
-  };
+
 
   const inconsistencyCounts = useMemo(() => {
     let pedidosSemFat = 0;
