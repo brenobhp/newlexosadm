@@ -431,3 +431,13 @@
 - [x] Match descrição da Guia com descricao_produto da tabela de planos (via servidor)
 - [x] Gerar registros individuais por produto (em vez de 1 registro genérico por parcela)
 - [x] Empacotar v5.6.0 e atualizar URL de download
+
+## Inconsistência: Cliente não localizado no TOTVS (v5.6.1)
+- [x] Extensão: detectar createCustomerSession 500 / "Cliente não localizado" e enviar ao servidor
+- [x] Servidor: endpoint para registrar inconsistência client_not_found vinculada ao cliente
+- [x] Servidor: endpoint para resolver inconsistência (auto-resolve quando cliente é encontrado)
+- [x] Frontend: tag de inconsistência na lista de organizações (badge laranja)
+- [x] Frontend: filtro "Cliente não localizado no TOTVS" no filtro de inconsistências
+- [x] Frontend: mostrar qual cliente tem a inconsistência na visualização expandida da organização
+- [x] Exportação clipboard: incluir tag na coluna de inconsistências
+- [x] Empacotar v5.6.1 e atualizar URL de download

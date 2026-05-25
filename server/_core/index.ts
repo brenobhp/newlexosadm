@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.6.0_247cd8e0.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.6.1_cc461c41.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -217,6 +217,70 @@ async function startServer() {
       return res.json({ matches });
     } catch (err: any) {
       console.error("[TOTVS Extension match-planos]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  // TOTVS Extension - register client inconsistency (e.g. client_not_found)
+  app.post("/api/totvs-extension/report-inconsistency", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { clientCode, type, message, jobId } = req.body;
+      if (!clientCode || !type) {
+        return res.status(400).json({ error: "clientCode e type são obrigatórios" });
+      }
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      // Upsert: if already exists, update detected_at and message
+      await db.execute(sql`
+        INSERT INTO client_inconsistencies (codigo_t, type, message, job_id)
+        VALUES (${clientCode}, ${type}, ${message || null}, ${jobId || null})
+        ON DUPLICATE KEY UPDATE
+          message = VALUES(message),
+          job_id = VALUES(job_id),
+          detected_at = NOW(),
+          resolved_at = NULL
+      `);
+
+      console.log(`[TOTVS Extension] Inconsistency reported: ${type} for ${clientCode}`);
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[TOTVS Extension report-inconsistency]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  // TOTVS Extension - resolve client inconsistency (when client is found again)
+  app.post("/api/totvs-extension/resolve-inconsistency", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { clientCode, type } = req.body;
+      if (!clientCode || !type) {
+        return res.status(400).json({ error: "clientCode e type são obrigatórios" });
+      }
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      await db.execute(sql`
+        UPDATE client_inconsistencies
+        SET resolved_at = NOW()
+        WHERE codigo_t = ${clientCode} AND type = ${type} AND resolved_at IS NULL
+      `);
+
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[TOTVS Extension resolve-inconsistency]", err);
       return res.status(500).json({ error: "Erro interno" });
     }
   });

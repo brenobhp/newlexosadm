@@ -3014,6 +3014,7 @@ export async function getOrganizacoesHub(search?: string) {
       COALESCE(pedidos_agg.tem_pedidos, 0) as tem_pedidos,
       COALESCE(contrato_principal_agg.tem_contrato_principal, 0) as tem_contrato_principal,
       COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal,
+      COALESCE(incon_agg.cliente_nao_localizado, 0) as cliente_nao_localizado,
       base.codigos_clientes
     FROM (
       SELECT 
@@ -3152,6 +3153,17 @@ export async function getOrganizacoesHub(search?: string) {
       )
       GROUP BY o.organizacao_id
     ) fat_principal_agg ON fat_principal_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT 
+        o.organizacao_id,
+        COUNT(DISTINCT ci.codigo_t) as cliente_nao_localizado
+      FROM organizacoes o
+      JOIN client_inconsistencies ci ON ci.codigo_t = o.codigo_t
+      WHERE o.tenant_id IS NOT NULL
+      AND ci.type = 'client_not_found'
+      AND ci.resolved_at IS NULL
+      GROUP BY o.organizacao_id
+    ) incon_agg ON incon_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 
@@ -3184,11 +3196,15 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
   const org = (orgResult as any)[0]?.[0];
   if (!org) return null;
 
-  // Get linked clients
+  // Get linked clients (with inconsistency flags)
   const clientsResult = await db.execute(sql`
-    SELECT o.codigo_t, c.nome, c.nome_fantasia
+    SELECT o.codigo_t, c.nome, c.nome_fantasia,
+      ci.type as inconsistency_type,
+      ci.message as inconsistency_message,
+      ci.detected_at as inconsistency_detected_at
     FROM organizacoes o
     LEFT JOIN clientes c ON c.codigo_t = o.codigo_t
+    LEFT JOIN client_inconsistencies ci ON ci.codigo_t = o.codigo_t AND ci.resolved_at IS NULL
     WHERE o.organizacao_id = ${organizacaoId}
     AND o.codigo_t IS NOT NULL
     ORDER BY c.nome ASC
@@ -3523,11 +3539,24 @@ export async function getOrganizacoesHubInconsistencies() {
     pedidosSemFaturamentoIds = ((pedidosSemFatResult as any)[0] || []).map((r: any) => r.organizacao_id);
   }
 
+  // 3. Cliente não localizado no TOTVS: orgs where at least one linked client has an active (unresolved) client_not_found inconsistency
+  const clienteNaoLocalizadoResult = await db.execute(sql`
+    SELECT DISTINCT o.organizacao_id
+    FROM organizacoes o
+    JOIN client_inconsistencies ci ON ci.codigo_t = o.codigo_t
+    WHERE o.tenant_id IS NOT NULL
+    AND ci.type = 'client_not_found'
+    AND ci.resolved_at IS NULL
+  `);
+  const clienteNaoLocalizadoIds = ((clienteNaoLocalizadoResult as any)[0] || []).map((r: any) => r.organizacao_id);
+
   return {
     semPlanoPrincipal: semPlanoPrincipalIds.length,
     pedidosSemFaturamento: pedidosSemFaturamentoIds.length,
+    clienteNaoLocalizado: clienteNaoLocalizadoIds.length,
     semPlanoPrincipalIds,
     pedidosSemFaturamentoIds,
+    clienteNaoLocalizadoIds,
     latestPedidoMes,
     latestPedidoAno,
   };

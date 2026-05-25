@@ -348,3 +348,28 @@ export const totvsJobs = mysqlTable(
 
 export type TotvsJob = typeof totvsJobs.$inferSelect;
 export type InsertTotvsJob = typeof totvsJobs.$inferInsert;
+
+/**
+ * Inconsistências detectadas por cliente (ex: "Cliente não localizado no TOTVS")
+ * Upsert por (codigo_t, type) — uma inconsistência por tipo por cliente.
+ */
+export const clientInconsistencies = mysqlTable(
+  "client_inconsistencies",
+  {
+    id: serial("id").primaryKey(),
+    codigoT: varchar("codigo_t", { length: 50 }).notNull(),
+    type: varchar("type", { length: 50 }).notNull(),
+    message: text("message"),
+    detectedAt: timestamp("detected_at").defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at"),
+    jobId: varchar("job_id", { length: 50 }),
+  },
+  (table) => [
+    uniqueIndex("uq_client_type").on(table.codigoT, table.type),
+    index("idx_type").on(table.type),
+    index("idx_codigo_t").on(table.codigoT),
+  ]
+);
+
+export type ClientInconsistency = typeof clientInconsistencies.$inferSelect;
+export type InsertClientInconsistency = typeof clientInconsistencies.$inferInsert;
