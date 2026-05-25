@@ -225,6 +225,7 @@ function FaturamentoTab() {
   const [vencimentoTo, setVencimentoTo] = useState("");
   const [updatedFrom, setUpdatedFrom] = useState("");
   const [updatedTo, setUpdatedTo] = useState("");
+  const [competFilter, setCompetFilter] = useState("");
   const [sortBy, setSortBy] = useState<string>("updated_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -238,7 +239,7 @@ function FaturamentoTab() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo]);
+  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFilter]);
 
   const records = trpc.totvs.listRecords.useQuery({
     page,
@@ -254,6 +255,7 @@ function FaturamentoTab() {
     vencimentoTo: vencimentoTo || undefined,
     updatedFrom: updatedFrom || undefined,
     updatedTo: updatedTo || undefined,
+    competFilter: competFilter || undefined,
     sortBy: sortBy as any,
     sortDir,
   });
@@ -261,6 +263,7 @@ function FaturamentoTab() {
   const distinctProdutos = trpc.totvs.distinctProdutos.useQuery();
   const distinctTipoContrato = trpc.totvs.distinctTipoContrato.useQuery();
   const distinctDescricao = trpc.totvs.distinctDescricao.useQuery();
+  const distinctCompet = trpc.totvs.distinctCompet.useQuery();
 
   const totalPages = Math.ceil((records.data?.total || 0) / pageSize);
 
@@ -324,7 +327,7 @@ function FaturamentoTab() {
     }
   };
 
-  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo;
+  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFilter;
 
   const clearFilters = () => {
     setSearch("");
@@ -338,6 +341,7 @@ function FaturamentoTab() {
     setVencimentoTo("");
     setUpdatedFrom("");
     setUpdatedTo("");
+    setCompetFilter("");
   };
 
   return (
@@ -413,6 +417,17 @@ function FaturamentoTab() {
               <SelectItem value="all">Todas as descrições</SelectItem>
               {distinctDescricao.data?.map((d) => (
                 <SelectItem key={d} value={d}>{d}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={competFilter || "all"} onValueChange={(v) => setCompetFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-[150px] text-sm">
+              <SelectValue placeholder="Competência" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as competências</SelectItem>
+              {distinctCompet.data?.map((c) => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
               ))}
             </SelectContent>
           </Select>

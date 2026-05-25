@@ -199,6 +199,7 @@ export const totvsRouter = router({
       vencimentoTo: z.string().optional(),
       updatedFrom: z.string().optional(),
       updatedTo: z.string().optional(),
+      competFilter: z.string().optional(),
       sortBy: z.enum(['cliente_fatu', 'nome_clien', 'contrato', 'produto', 'descpro', 'quant', 'val_total', 'compet', 'nf_eletr', 'emissao', 'vencto', 'val_liqd', 'updated_at']).default('updated_at'),
       sortDir: z.enum(['asc', 'desc']).default('desc'),
     }))
@@ -248,6 +249,9 @@ export const totvsRouter = router({
       }
       if (input.updatedTo) {
         conditions.push(sql`tf.updated_at <= ${input.updatedTo}`);
+      }
+      if (input.competFilter) {
+        conditions.push(sql`tf.compet = ${input.competFilter}`);
       }
 
       const whereClause = conditions.length > 0
@@ -398,6 +402,16 @@ export const totvsRouter = router({
       SELECT DISTINCT descricao_produto FROM planos WHERE descricao_produto IS NOT NULL AND descricao_produto != '' ORDER BY descricao_produto
     `);
     return ((result as any)[0] as any[]).map(r => r.descricao_produto as string);
+  }),
+
+  // Get distinct competencias from totvs_faturamento
+  distinctCompet: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+    const result = await db.execute(sql`
+      SELECT DISTINCT compet FROM totvs_faturamento WHERE compet IS NOT NULL AND compet != '' ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC
+    `);
+    return ((result as any)[0] as any[]).map(r => r.compet as string);
   }),
 
   // ========== Client Selection for Import ==========
