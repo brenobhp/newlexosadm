@@ -52,9 +52,9 @@ function getFatScenario(o: any): string | null {
 }
 
 // Helper: checks if org qualifies for "Sem fat último mês" tag
-// Criteria: has contrato ativo (plano principal) AND has pedidos in latest month AND no Lexos faturamento in latest month
+// Criteria: has contrato ativo (plano principal) AND has pedidos in latest month AND already had Lexos faturamento before (tem_fat_lexos=1) AND no Lexos faturamento in latest month (fat_principal=0)
 function isSemFatUltimoMes(o: any): boolean {
-  return Number(o.tem_contrato_principal) === 1 && Number(o.tem_pedidos) === 1 && Number(o.fat_principal) === 0;
+  return Number(o.tem_contrato_principal) === 1 && Number(o.tem_pedidos) === 1 && Number(o.tem_fat_lexos) === 1 && Number(o.fat_principal) === 0;
 }
 
 export default function OrganizacoesHub() {
