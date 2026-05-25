@@ -84,14 +84,23 @@ export default function OrganizacoesHub() {
     return (result as any).latestFatCompet || "";
   }, [result]);
 
+  // Helper to determine the specific scenario for "sem faturamento"
+  // Returns: 'nenhum' | 'sem_lexos' | 'ultimo_mes' | null
+  const getFatScenario = (o: any): string | null => {
+    if (Number(o.tem_fat_qualquer) === 0) return 'nenhum';
+    if (Number(o.tem_fat_lexos) === 0) return 'sem_lexos';
+    if (Number(o.fat_principal) === 0) return 'ultimo_mes';
+    return null;
+  };
+
   const inconsistencyCounts = useMemo(() => {
     let pedidosSemFat = 0;
     let contratoSemFat = 0;
     let pedidosSemCliente = 0;
     let clienteNaoLocalizado = 0;
     for (const o of orgs as any[]) {
-      if (Number(o.tem_pedidos) === 1 && Number(o.fat_principal) === 0) pedidosSemFat++;
-      if (Number(o.tem_contrato_principal) === 1 && Number(o.fat_principal) === 0) contratoSemFat++;
+      if (Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null) pedidosSemFat++;
+      if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null) contratoSemFat++;
       if (Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0) pedidosSemCliente++;
       if (Number(o.cliente_nao_localizado) > 0) clienteNaoLocalizado++;
     }
@@ -102,9 +111,9 @@ export default function OrganizacoesHub() {
     let data = [...orgs];
     // Apply inconsistency filter based on tags
     if (inconsistencia === 'pedidosSemFat') {
-      data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && Number(o.fat_principal) === 0);
+      data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null);
     } else if (inconsistencia === 'contratoSemFat') {
-      data = data.filter((o: any) => Number(o.tem_contrato_principal) === 1 && Number(o.fat_principal) === 0);
+      data = data.filter((o: any) => Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null);
     } else if (inconsistencia === 'pedidosSemCliente') {
       data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0);
     } else if (inconsistencia === 'clienteNaoLocalizado') {
@@ -162,8 +171,10 @@ export default function OrganizacoesHub() {
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const tags: string[] = [];
-        if (Number(org.tem_pedidos) === 1 && Number(org.fat_principal) === 0) tags.push('Pedidos s/ Fat');
-        if (Number(org.tem_contrato_principal) === 1 && Number(org.fat_principal) === 0) tags.push('Contrato s/ Fat');
+        const scenario = getFatScenario(org);
+        const scenarioLabel = scenario === 'nenhum' ? '(nenhum)' : scenario === 'sem_lexos' ? '(s/ Lexos)' : scenario === 'ultimo_mes' ? '(último mês)' : '';
+        if (Number(org.tem_pedidos) === 1 && scenario !== null) tags.push(`Pedidos s/ Fat ${scenarioLabel}`);
+        if (Number(org.tem_contrato_principal) === 1 && scenario !== null) tags.push(`Contrato s/ Fat ${scenarioLabel}`);
         if (Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0) tags.push('Pedidos s/ Cliente');
         if (Number(org.cliente_nao_localizado) > 0) tags.push('Cliente não localizado TOTVS');
         const cells = [
@@ -415,14 +426,34 @@ function OrgRow({
         <TableCell className="font-medium text-sm">
           <div className="flex items-center gap-1.5 flex-wrap">
             {org.nome || "—"}
-            {Number(org.tem_pedidos) === 1 && Number(org.fat_principal) === 0 && (
+            {Number(org.tem_pedidos) === 1 && getFatScenario(org) === 'nenhum' && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-400 text-amber-600 bg-amber-50">
-                Pedidos s/ Fat
+                Pedidos s/ Fat (nenhum)
               </Badge>
             )}
-            {Number(org.tem_contrato_principal) === 1 && Number(org.fat_principal) === 0 && (
+            {Number(org.tem_pedidos) === 1 && getFatScenario(org) === 'sem_lexos' && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-400 text-amber-600 bg-amber-50">
+                Pedidos s/ Fat (s/ Lexos)
+              </Badge>
+            )}
+            {Number(org.tem_pedidos) === 1 && getFatScenario(org) === 'ultimo_mes' && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-300 text-amber-500 bg-amber-50">
+                Pedidos s/ Fat (último mês)
+              </Badge>
+            )}
+            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'nenhum' && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-400 text-red-600 bg-red-50">
-                Contrato s/ Fat
+                Contrato s/ Fat (nenhum)
+              </Badge>
+            )}
+            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'sem_lexos' && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-400 text-red-600 bg-red-50">
+                Contrato s/ Fat (s/ Lexos)
+              </Badge>
+            )}
+            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'ultimo_mes' && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-300 text-red-500 bg-red-50">
+                Contrato s/ Fat (último mês)
               </Badge>
             )}
             {Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0 && (

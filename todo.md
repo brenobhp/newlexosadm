@@ -449,3 +449,9 @@
 - [x] Frontend: badge "RPS" (amber) na coluna NF para registros com source='rps'
 - [x] Frontend: filtro por fonte (Todas / Ficha Faturamento / Importado RPS)
 - [x] Empacotar v5.6.2 e atualizar URL de download
+
+## Refatoração inconsistências Pedidos/Contrato s/ fat
+- [x] Quebrar "Pedidos s/ fat" em 3 cenários: nenhum faturamento, sem Lexos, sem Lexos último mês
+- [x] Quebrar "Contrato s/ fat" em 3 cenários: nenhum faturamento, sem Lexos, sem Lexos último mês
+- [x] Manter filtros atuais (2 opções), mas tags visuais mostram cenário específico
+- [x] Atualizar contagem de inconsistências para somar os 3 cenários de cada tipo

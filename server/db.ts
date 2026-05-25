@@ -3013,6 +3013,8 @@ export async function getOrganizacoesHub(search?: string) {
       COALESCE(fat_agg.faturamento, 0) as faturamento,
       COALESCE(pedidos_agg.tem_pedidos, 0) as tem_pedidos,
       COALESCE(contrato_principal_agg.tem_contrato_principal, 0) as tem_contrato_principal,
+      COALESCE(fat_qualquer_agg.tem_fat_qualquer, 0) as tem_fat_qualquer,
+      COALESCE(fat_lexos_agg.tem_fat_lexos, 0) as tem_fat_lexos,
       COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal,
       COALESCE(incon_agg.cliente_nao_localizado, 0) as cliente_nao_localizado,
       base.codigos_clientes
@@ -3119,6 +3121,21 @@ export async function getOrganizacoesHub(search?: string) {
       AND ph.mes = ${latestPedidoMes} AND ph.ano = ${latestPedidoAno}
       AND ph.quantidade > 0
     ) pedidos_agg ON pedidos_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT DISTINCT o.organizacao_id, 1 as tem_fat_qualquer
+      FROM organizacoes o
+      JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      WHERE o.tenant_id IS NOT NULL
+      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+    ) fat_qualquer_agg ON fat_qualquer_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT DISTINCT o.organizacao_id, 1 as tem_fat_lexos
+      FROM organizacoes o
+      JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE o.tenant_id IS NOT NULL
+      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+    ) fat_lexos_agg ON fat_lexos_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT DISTINCT o.organizacao_id, 1 as tem_contrato_principal
       FROM organizacoes o
