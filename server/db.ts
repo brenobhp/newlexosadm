@@ -204,7 +204,7 @@ export async function getClientesList(params: ClienteListParams) {
   // Status filter: only active clients (have at least one active contract linked to a registered plan)
   // Skip the "ativos" filter when looking for receitaSemContrato inconsistency
   // (those clients by definition don't have active contracts with registered plans)
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita') {
     const ativosCondition = sql`EXISTS (
       SELECT 1 FROM contratos ct_a
       JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
@@ -337,6 +337,21 @@ export async function getClientesList(params: ClienteListParams) {
         ) ult_psr3
         WHERE ct_psr.codigo_t = c.codigo_t
         AND ct_psr.data_assinatura_item <= ult_psr3.ultimo_dia
+      )`;
+    } else if (params.inconsistencia === 'faturamentoSemReceita') {
+      // Clientes com faturamento em Março 2025 mas sem receita contábil em MAR 2025
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_fsr
+        JOIN planos p_fsr ON p_fsr.codigo_produto = tf_fsr.produto
+        WHERE tf_fsr.cliente_fatu = c.codigo_t
+        AND tf_fsr.compet = '03/2025'
+        AND CAST(tf_fsr.val_liqd AS DECIMAL(14,2)) > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc_fsr
+        WHERE rc_fsr.codigo_t = c.codigo_t
+        AND rc_fsr.mes = 'MAR'
+        AND rc_fsr.ano = 2025
+        AND rc_fsr.valor > 0
       )`;
     }
   }
@@ -1014,6 +1029,28 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
+  // 7. Faturamento em Março sem receita contábil em Março
+  // Clientes que tiveram faturamento (totvs_faturamento com compet 03/2025) mas não têm receita contábil em MAR 2025
+  const faturamentoSemReceitaResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE ${baseWhere}
+    AND EXISTS (
+      SELECT 1 FROM totvs_faturamento tf
+      JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
+      WHERE tf.cliente_fatu = c.codigo_t
+      AND tf.compet = '03/2025'
+      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM receita_contabil rc
+      WHERE rc.codigo_t = c.codigo_t
+      AND rc.mes = 'MAR'
+      AND rc.ano = 2025
+      AND rc.valor > 0
+    )
+  `);
+
   return {
     semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
     semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
@@ -1021,6 +1058,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     hubSemPedidoColeta: Number((hubSemPedidoColetaResult as any)[0]?.[0]?.total || 0),
     receitaSemContrato: Number((receitaSemContratoResult as any)[0]?.[0]?.total || 0),
     pedidosSemReceita: Number((pedidosSemReceitaResult as any)[0]?.[0]?.total || 0),
+    faturamentoSemReceita: Number((faturamentoSemReceitaResult as any)[0]?.[0]?.total || 0),
   };
 }
 
@@ -1234,6 +1272,27 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         JOIN planos p_ps ON p_ps.codigo_produto = ct.codigo_produto
         WHERE ct.codigo_t = c.codigo_t
         AND ct.data_assinatura_item <= ultimo.ultimo_dia
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'faturamentoSemReceita') {
+    // Clientes com faturamento em Março 2025 mas sem receita contábil em MAR 2025
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM totvs_faturamento tf
+        JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
+        WHERE tf.cliente_fatu = c.codigo_t
+        AND tf.compet = '03/2025'
+        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc
+        WHERE rc.codigo_t = c.codigo_t
+        AND rc.mes = 'MAR'
+        AND rc.ano = 2025
+        AND rc.valor > 0
       )
       ${extraClauses}
     `;
@@ -2267,7 +2326,7 @@ export async function getClientesExport(params: ClienteListParams) {
     )`;
     whereClause = sql`${whereClause} AND ${lexosCondition}`;
   }
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita') {
     const ativosCondition = sql`EXISTS (
       SELECT 1 FROM contratos ct_a
       JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
@@ -2397,6 +2456,20 @@ export async function getClientesExport(params: ClienteListParams) {
         WHERE ct_psr.codigo_t = c.codigo_t
         AND ct_psr.data_assinatura_item <= ult_psr3.ultimo_dia
       )`;
+    } else if (params.inconsistencia === 'faturamentoSemReceita') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_fsr
+        JOIN planos p_fsr ON p_fsr.codigo_produto = tf_fsr.produto
+        WHERE tf_fsr.cliente_fatu = c.codigo_t
+        AND tf_fsr.compet = '03/2025'
+        AND CAST(tf_fsr.val_liqd AS DECIMAL(14,2)) > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM receita_contabil rc_fsr
+        WHERE rc_fsr.codigo_t = c.codigo_t
+        AND rc_fsr.mes = 'MAR'
+        AND rc_fsr.ano = 2025
+        AND rc_fsr.valor > 0
+      )`;
     }
   }
   if (params.produtoFilter) {
@@ -2473,9 +2546,12 @@ export async function getClientesExport(params: ClienteListParams) {
     whereClause = sql`${whereClause} AND ${dataContratacaoAteCondition}`;
   }
 
-  // 1. Get the latest faturamento competencia available
+  // 1. Get the latest faturamento competencia available (format MM/YYYY)
   const latestFatResult = await db.execute(sql`
-    SELECT compet FROM totvs_faturamento ORDER BY compet DESC LIMIT 1
+    SELECT compet FROM totvs_faturamento
+    WHERE compet IS NOT NULL AND compet != ''
+    ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC
+    LIMIT 1
   `);
   const latestFatRows = (latestFatResult as any)[0] || [];
   const latestFatCompet: string = latestFatRows.length > 0 ? latestFatRows[0].compet : '';

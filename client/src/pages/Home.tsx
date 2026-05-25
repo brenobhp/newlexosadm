@@ -445,6 +445,9 @@ export default function Home() {
             <SelectItem value="pedidosSemReceita">
               Pedidos sem receita contábil ({inconsistencyCounts?.pedidosSemReceita ?? "..."})
             </SelectItem>
+            <SelectItem value="faturamentoSemReceita">
+              Faturamento Mar sem receita contábil ({inconsistencyCounts?.faturamentoSemReceita ?? "..."})
+            </SelectItem>
           </SelectContent>
         </Select>
       </div>

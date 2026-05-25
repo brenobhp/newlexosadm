@@ -366,3 +366,7 @@
 ## Coluna Faturamento na Tela de Clientes
 - [x] Adicionar coluna Faturamento (último mês disponível) na tabela principal de Clientes
 - [x] Garantir que a coluna Faturamento esteja na exportação de Clientes (já existia)
+
+## Inconsistência: Faturamento sem Receita Contábil + Fix Exportação
+- [x] Nova inconsistência: clientes com faturamento em MARÇO mas sem receita contábil em MARÇO
+- [x] Fix exportação: coluna faturamento usa último mês disponível na base geral (ORDER BY SUBSTRING correto)
