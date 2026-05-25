@@ -804,6 +804,7 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                       <TableHead className="text-[10px] whitespace-nowrap">Cliente</TableHead>
                       <TableHead className="text-[10px] whitespace-nowrap">Produto</TableHead>
                       <TableHead className="text-[10px] whitespace-nowrap">Tipo Contrato</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap hidden md:table-cell">Assinatura</TableHead>
                       <TableHead className="text-[10px] whitespace-nowrap">Status</TableHead>
                       <TableHead className="text-[10px] text-right whitespace-nowrap">Valor</TableHead>
                     </TableRow>
@@ -819,6 +820,9 @@ function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {c.tipoContrato || "—"}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground hidden md:table-cell whitespace-nowrap">
+                          {c.dataAssinaturaItem ? new Date(c.dataAssinaturaItem).toLocaleDateString("pt-BR") : "—"}
                         </TableCell>
                         <TableCell>
                           <Badge variant="secondary" className="text-[10px]">

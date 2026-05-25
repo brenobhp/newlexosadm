@@ -968,6 +968,7 @@ function ClienteDetailRow({
                         <TableRow className="hover:bg-transparent">
                           <TableHead className="text-[10px]">Produto</TableHead>
                           <TableHead className="text-[10px]">Tipo Contrato</TableHead>
+                          <TableHead className="text-[10px] hidden md:table-cell">Assinatura</TableHead>
                           <TableHead className="text-[10px] hidden sm:table-cell">Status</TableHead>
                           <TableHead className="text-[10px] text-right">Valor</TableHead>
                         </TableRow>
@@ -979,7 +980,10 @@ function ClienteDetailRow({
                               {c.descricaoProduto || c.codigoProduto}
                             </TableCell>
                             <TableCell className="text-xs text-muted-foreground">
-                              {c.tipoContrato || "\u2014"}
+                              {c.tipoContrato || "—"}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground hidden md:table-cell whitespace-nowrap">
+                              {c.dataAssinaturaItem ? new Date(c.dataAssinaturaItem).toLocaleDateString("pt-BR") : "—"}
                             </TableCell>
                             <TableCell className="hidden sm:table-cell">
                               <Badge variant="secondary" className="text-[10px]">

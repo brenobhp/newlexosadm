@@ -455,3 +455,8 @@
 - [x] Quebrar "Contrato s/ fat" em 3 cenários: nenhum faturamento, sem Lexos, sem Lexos último mês
 - [x] Manter filtros atuais (2 opções), mas tags visuais mostram cenário específico
 - [x] Atualizar contagem de inconsistências para somar os 3 cenários de cada tipo
+
+## Coluna Data de Assinatura nos Contratos Ativos
+- [x] Coluna "Data de Assinatura" na lista de contratos ativos (expansão organização no Organizações Hub)
+- [x] Coluna "Data de Assinatura" na lista de contratos ativos (expansão cliente)
+- [x] Coluna oculta no mobile (hidden em telas pequenas)
