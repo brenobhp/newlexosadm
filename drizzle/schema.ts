@@ -308,6 +308,7 @@ export const totvsFaturamento = mysqlTable(
     mennota: text("mennota"),
     dateFrom: varchar("date_from", { length: 10 }),
     dateTo: varchar("date_to", { length: 10 }),
+    source: varchar("source", { length: 10 }).notNull().default('ficha'),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },

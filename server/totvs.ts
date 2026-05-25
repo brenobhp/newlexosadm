@@ -133,6 +133,7 @@ export async function appendJobResults(
           mennota: trunc(r.MENNOTA || r.mennota, 30),
           dateFrom,
           dateTo,
+          source: (r.SOURCE || r.source || 'ficha') as string,
         }));
 
         try {
@@ -160,6 +161,7 @@ export async function appendJobResults(
                 mennota: sql`VALUES(mennota)`,
                 dateFrom: sql`VALUES(date_from)`,
                 dateTo: sql`VALUES(date_to)`,
+                source: sql`VALUES(source)`,
               },
             });
         } catch (batchErr: any) {
@@ -219,6 +221,7 @@ export const totvsRouter = router({
       tipoContratoFilter: z.string().optional(), // tipo_contrato from planos
       descricaoFilter: z.string().optional(), // descricao_produto from planos
       lexosFilter: z.enum(["lexos", "todos"]).default("todos"), // lexos = only records with matching planos entry
+      sourceFilter: z.string().optional(), // 'ficha' or 'rps'
       emissaoFrom: z.string().optional(),
       emissaoTo: z.string().optional(),
       vencimentoFrom: z.string().optional(),
@@ -285,6 +288,9 @@ export const totvsRouter = router({
       if (input.competTo) {
         const [y, m] = input.competTo.split('-');
         conditions.push(sql`(SUBSTRING(tf.compet, 4, 4) < ${y} OR (SUBSTRING(tf.compet, 4, 4) = ${y} AND SUBSTRING(tf.compet, 1, 2) <= ${m}))`);
+      }
+      if (input.sourceFilter) {
+        conditions.push(sql`tf.source = ${input.sourceFilter}`);
       }
 
       const whereClause = conditions.length > 0

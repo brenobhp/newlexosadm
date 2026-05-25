@@ -219,6 +219,7 @@ function FaturamentoTab() {
   const [tipoContratoFilter, setTipoContratoFilter] = useState("");
   const [descricaoFilter, setDescricaoFilter] = useState("");
   const [lexosFilter, setLexosFilter] = useState<"lexos" | "todos">("todos");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "ficha" | "rps">("all");
   const [emissaoFrom, setEmissaoFrom] = useState("");
   const [emissaoTo, setEmissaoTo] = useState("");
   const [vencimentoFrom, setVencimentoFrom] = useState("");
@@ -240,7 +241,7 @@ function FaturamentoTab() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFrom, competTo]);
+  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, sourceFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFrom, competTo]);
 
   const records = trpc.totvs.listRecords.useQuery({
     page,
@@ -250,6 +251,7 @@ function FaturamentoTab() {
     tipoContratoFilter: tipoContratoFilter || undefined,
     descricaoFilter: descricaoFilter || undefined,
     lexosFilter,
+    sourceFilter: sourceFilter !== "all" ? sourceFilter : undefined,
     emissaoFrom: emissaoFrom || undefined,
     emissaoTo: emissaoTo || undefined,
     vencimentoFrom: vencimentoFrom || undefined,
@@ -329,7 +331,7 @@ function FaturamentoTab() {
     }
   };
 
-  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFrom || competTo;
+  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || sourceFilter !== "all" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFrom || competTo;
 
   const clearFilters = () => {
     setSearch("");
@@ -337,6 +339,7 @@ function FaturamentoTab() {
     setTipoContratoFilter("");
     setDescricaoFilter("");
     setLexosFilter("todos");
+    setSourceFilter("all");
     setEmissaoFrom("");
     setEmissaoTo("");
     setVencimentoFrom("");
@@ -421,6 +424,16 @@ function FaturamentoTab() {
               {distinctDescricao.data?.map((d) => (
                 <SelectItem key={d} value={d}>{d}</SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+          <Select value={sourceFilter} onValueChange={(v) => setSourceFilter(v as "all" | "ficha" | "rps")}>
+            <SelectTrigger className="w-[160px] text-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as fontes</SelectItem>
+              <SelectItem value="ficha">Ficha Faturamento</SelectItem>
+              <SelectItem value="rps">Importado RPS</SelectItem>
             </SelectContent>
           </Select>
 
@@ -528,7 +541,14 @@ function FaturamentoTab() {
                   <TableCell className="text-right tabular-nums">{r.quant}</TableCell>
                   <TableCell className="text-right tabular-nums font-medium">{r.val_total}</TableCell>
                   <TableCell>{r.compet}</TableCell>
-                  <TableCell className="font-mono">{r.nf_eletr}</TableCell>
+                  <TableCell className="font-mono">
+                    <span className="inline-flex items-center gap-1">
+                      {r.nf_eletr}
+                      {r.source === 'rps' && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">RPS</span>
+                      )}
+                    </span>
+                  </TableCell>
                   <TableCell>{normalizeDateField(r.emissao)}</TableCell>
                   <TableCell>{normalizeDateField(r.vencto)}</TableCell>
                   <TableCell className="text-right tabular-nums font-medium">{r.val_liqd}</TableCell>

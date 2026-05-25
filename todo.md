@@ -441,3 +441,11 @@
 - [x] Frontend: mostrar qual cliente tem a inconsistência na visualização expandida da organização
 - [x] Exportação clipboard: incluir tag na coluna de inconsistências
 - [x] Empacotar v5.6.1 e atualizar URL de download
+
+## Tag "Importado RPS" na tela de Faturamento (v5.6.2)
+- [x] Schema: adicionar coluna `source` na tabela totvs_faturamento (enum: 'ficha' | 'rps')
+- [x] Extensão: enviar campo `source: 'rps'` nos registros gerados pelo fallback
+- [x] Backend: persistir campo source ao salvar registros
+- [x] Frontend: badge "RPS" (amber) na coluna NF para registros com source='rps'
+- [x] Frontend: filtro por fonte (Todas / Ficha Faturamento / Importado RPS)
+- [x] Empacotar v5.6.2 e atualizar URL de download
