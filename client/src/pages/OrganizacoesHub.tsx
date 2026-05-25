@@ -148,6 +148,7 @@ export default function OrganizacoesHub() {
         const tags: string[] = [];
         if (Number(org.tem_pedidos) === 1 && Number(org.fat_principal) === 0) tags.push('Pedidos s/ Fat');
         if (Number(org.tem_contrato_principal) === 1 && Number(org.fat_principal) === 0) tags.push('Contrato s/ Fat');
+        if (Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0) tags.push('Pedidos s/ Cliente');
         const cells = [
           org.organizacao_id || '',
           org.tenant_id || '',
@@ -399,6 +400,11 @@ function OrgRow({
             {Number(org.tem_contrato_principal) === 1 && Number(org.fat_principal) === 0 && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-400 text-red-600 bg-red-50">
                 Contrato s/ Fat
+              </Badge>
+            )}
+            {Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0 && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-purple-400 text-purple-600 bg-purple-50">
+                Pedidos s/ Cliente
               </Badge>
             )}
           </div>

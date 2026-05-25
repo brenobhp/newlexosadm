@@ -3005,6 +3005,21 @@ export async function getOrganizacoesHub(search?: string) {
         `;
       })() : sql``}
       GROUP BY o.organizacao_id
+      UNION ALL
+      SELECT 
+        CONCAT('pedidos-only-', ph2.tenant_id) as organizacao_id,
+        CONCAT('Tenant ', ph2.tenant_id, ' (sem cliente)') as nome,
+        ph2.tenant_id as tenant_id,
+        0 as total_clientes,
+        '' as codigos_clientes
+      FROM pedidos_hub ph2
+      WHERE ph2.quantidade > 0
+      AND ph2.tenant_id NOT IN (SELECT DISTINCT tenant_id FROM organizacoes WHERE tenant_id IS NOT NULL)
+      ${search ? (() => {
+        const searchPattern = `%${search}%`;
+        return sql`AND CAST(ph2.tenant_id AS CHAR) LIKE ${searchPattern}`;
+      })() : sql``}
+      GROUP BY ph2.tenant_id
     ) base
     LEFT JOIN (
       SELECT 
