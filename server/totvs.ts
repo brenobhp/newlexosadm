@@ -52,7 +52,8 @@ export async function appendJobResults(
   records: Record<string, any>[],
   error: string | null,
   dateFrom: string,
-  dateTo: string
+  dateTo: string,
+  isRetry: boolean = false
 ) {
   const db = await getDb();
   if (!db) return;
@@ -60,16 +61,29 @@ export async function appendJobResults(
   const cleanCode = cleanCustomerCode(clientCode);
 
   if (error) {
-    await db.execute(sql`
-      UPDATE totvs_jobs 
-      SET processed_clients = processed_clients + 1,
-          error_count = error_count + 1,
-          errors_json = CASE 
-            WHEN errors_json IS NULL THEN ${JSON.stringify([{ code: cleanCode, error }])}
-            ELSE JSON_ARRAY_APPEND(errors_json, '$', JSON_OBJECT('code', ${cleanCode}, 'error', ${error}))
-          END
-      WHERE id = ${jobId} AND user_id = ${userId}
-    `);
+    if (isRetry) {
+      // On retry, don't increment processed_clients (already counted on first attempt)
+      // Just update error info
+      await db.execute(sql`
+        UPDATE totvs_jobs 
+        SET errors_json = CASE 
+              WHEN errors_json IS NULL THEN ${JSON.stringify([{ code: cleanCode, error }])}
+              ELSE JSON_ARRAY_APPEND(errors_json, '$', JSON_OBJECT('code', ${cleanCode}, 'error', ${error}))
+            END
+        WHERE id = ${jobId} AND user_id = ${userId}
+      `);
+    } else {
+      await db.execute(sql`
+        UPDATE totvs_jobs 
+        SET processed_clients = processed_clients + 1,
+            error_count = error_count + 1,
+            errors_json = CASE 
+              WHEN errors_json IS NULL THEN ${JSON.stringify([{ code: cleanCode, error }])}
+              ELSE JSON_ARRAY_APPEND(errors_json, '$', JSON_OBJECT('code', ${cleanCode}, 'error', ${error}))
+            END
+        WHERE id = ${jobId} AND user_id = ${userId}
+      `);
+    }
   } else {
     if (records.length > 0) {
       const trunc = (val: any, maxLen: number): string | null => {
@@ -155,13 +169,25 @@ export async function appendJobResults(
       }
     }
 
-    await db.execute(sql`
-      UPDATE totvs_jobs 
-      SET processed_clients = processed_clients + 1,
-          success_count = success_count + 1,
-          total_records = total_records + ${records.length}
-      WHERE id = ${jobId} AND user_id = ${userId}
-    `);
+    if (isRetry) {
+      // On retry success: don't increment processed_clients, but fix counts
+      // (error_count was already incremented on first attempt, now we convert to success)
+      await db.execute(sql`
+        UPDATE totvs_jobs 
+        SET success_count = success_count + 1,
+            error_count = GREATEST(error_count - 1, 0),
+            total_records = total_records + ${records.length}
+        WHERE id = ${jobId} AND user_id = ${userId}
+      `);
+    } else {
+      await db.execute(sql`
+        UPDATE totvs_jobs 
+        SET processed_clients = processed_clients + 1,
+            success_count = success_count + 1,
+            total_records = total_records + ${records.length}
+        WHERE id = ${jobId} AND user_id = ${userId}
+      `);
+    }
   }
 }
 

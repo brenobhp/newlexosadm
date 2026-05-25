@@ -386,3 +386,9 @@
 ## Tags de Inconsistência nas Organizações Hub
 - [x] Tag 1: "Pedidos s/ Fat" - Org tem pedidos mas não tem faturamento vinculado a plano principal em nenhum cliente
 - [x] Tag 2: "Contrato s/ Fat" - Org tem contrato ativo (plano principal) mas não tem faturamento
+
+## Extensão v5.4.0 - Fix HTTP 500 e Contador
+- [x] Fix HTTP 500 com body válido: TOTVS retorna status 500 com Content-Length mismatch mas body contém XLS válido — extensão agora lê body em respostas 500 e trata como sucesso se >1000 chars com XML/Workbook
+- [x] Fix contador "5/4": retry pass envia flag isRetry=true ao servidor, que não incrementa processed_clients novamente (evita ultrapassar totalClients)
+- [x] Server: appendJobResults aceita isRetry param — não incrementa processed_clients no retry, ajusta success/error counts corretamente
+- [x] Extensão v5.4.0 empacotada e URL de download atualizada

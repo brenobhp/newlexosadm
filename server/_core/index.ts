@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.3.0_44614a65.zip");
+    res.redirect("/manus-storage/extension-v5.4.0_feacd92e.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -109,7 +109,7 @@ async function startServer() {
       const user = await validateExtensionToken(req);
       if (!user) return res.status(401).json({ error: "Token inválido" });
 
-      const { jobId, clientCode, records, error, dateFrom, dateTo } = req.body;
+      const { jobId, clientCode, records, error, dateFrom, dateTo, isRetry } = req.body;
       if (!clientCode || typeof clientCode !== "string") {
         return res.status(400).json({ error: "clientCode é obrigatório" });
       }
@@ -118,8 +118,8 @@ async function startServer() {
       }
 
       const { appendJobResults } = await import("../totvs");
-      console.log(`[TOTVS Extension] receive-results for ${clientCode}, records: ${(records || []).length}, jobId: ${jobId}`);
-      await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "");
+      console.log(`[TOTVS Extension] receive-results for ${clientCode}, records: ${(records || []).length}, jobId: ${jobId}${isRetry ? ' (RETRY)' : ''}`);
+      await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "", !!isRetry);
       return res.json({ success: true, message: `Resultados recebidos para ${clientCode}` });
     } catch (err: any) {
       console.error("[TOTVS Extension receive-results] ERROR:", err?.message || err, "\nStack:", err?.stack);
