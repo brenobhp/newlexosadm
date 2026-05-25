@@ -409,3 +409,14 @@
 - [x] Remover recriação de sessão no fallback (já foi criada pelo downloadForClient)
 - [x] Não tentar fallback quando sessão falha (sessionFailed flag) - cliente não existe no portal
 - [x] Empacotar v5.5.1 e atualizar URL de download
+
+## Extensão v5.5.2 - Fix Content-Type header
+- [x] Fix Content-Type do endpoint /header (form-urlencoded, não JSON — causava 415)
+- [x] Adicionar Accept e charset headers ao pendingInvoiceDetail
+- [x] Adicionar debug logging para rastrear cabecalho e detail payload
+
+## Extensão v5.5.3 - Fix cobertura de período no fallback
+- [x] Fix: /header endpoint filtra por data de EMISSÃO, não VENCIMENTO — NFs emitidas antes do período mas com parcelas no período não eram encontradas
+- [x] Solução: ampliar range de emissão para 2 anos antes do período solicitado (computeWideEmissaoDe)
+- [x] filterParcelasByPeriod já filtra corretamente por vencimento (cpvencimento) dentro do período real
+- [x] Empacotar v5.5.3 e atualizar URL de download
