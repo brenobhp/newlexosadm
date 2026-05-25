@@ -420,3 +420,7 @@
 - [x] Solução: ampliar range de emissão para 2 anos antes do período solicitado (computeWideEmissaoDe)
 - [x] filterParcelasByPeriod já filtra corretamente por vencimento (cpvencimento) dentro do período real
 - [x] Empacotar v5.5.3 e atualizar URL de download
+
+## Extensão v5.5.4 - Skip retry quando fallback teve sucesso
+- [x] Não incluir cliente na retry pass quando fallback NF Consulta retornou success: true
+- [x] Empacotar v5.5.4 e atualizar URL de download
