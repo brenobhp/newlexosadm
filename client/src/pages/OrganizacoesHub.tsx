@@ -64,7 +64,7 @@ export default function OrganizacoesHub() {
     { search: debouncedSearch || undefined },
   );
 
-  const { data: inconsistencyCounts } = trpc.organizacoesHub.inconsistencias.useQuery();
+
 
   const orgs = useMemo(() => {
     if (!result || Array.isArray(result)) return [];
@@ -84,15 +84,27 @@ export default function OrganizacoesHub() {
     return (result as any).latestFatCompet || "";
   }, [result]);
 
+  const inconsistencyCounts = useMemo(() => {
+    let pedidosSemFat = 0;
+    let contratoSemFat = 0;
+    let pedidosSemCliente = 0;
+    for (const o of orgs as any[]) {
+      if (Number(o.tem_pedidos) === 1 && Number(o.fat_principal) === 0) pedidosSemFat++;
+      if (Number(o.tem_contrato_principal) === 1 && Number(o.fat_principal) === 0) contratoSemFat++;
+      if (Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0) pedidosSemCliente++;
+    }
+    return { pedidosSemFat, contratoSemFat, pedidosSemCliente };
+  }, [orgs]);
+
   const filtered = useMemo(() => {
     let data = [...orgs];
-    // Apply inconsistency filter
-    if (inconsistencia !== 'none' && inconsistencyCounts) {
-      const ids = inconsistencia === 'semPlanoPrincipal'
-        ? inconsistencyCounts.semPlanoPrincipalIds
-        : inconsistencyCounts.pedidosSemFaturamentoIds;
-      const idSet = new Set(ids || []);
-      data = data.filter((o: any) => idSet.has(o.organizacao_id));
+    // Apply inconsistency filter based on tags
+    if (inconsistencia === 'pedidosSemFat') {
+      data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && Number(o.fat_principal) === 0);
+    } else if (inconsistencia === 'contratoSemFat') {
+      data = data.filter((o: any) => Number(o.tem_contrato_principal) === 1 && Number(o.fat_principal) === 0);
+    } else if (inconsistencia === 'pedidosSemCliente') {
+      data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0);
     }
     // Sort
     data.sort((a: any, b: any) => {
@@ -110,7 +122,7 @@ export default function OrganizacoesHub() {
       return 0;
     });
     return data;
-  }, [orgs, sortKey, sortDir, inconsistencia, inconsistencyCounts]);
+  }, [orgs, sortKey, sortDir, inconsistencia]);
 
   // Pagination
   const PAGE_SIZE = 50;
@@ -263,11 +275,14 @@ export default function OrganizacoesHub() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="none">Sem filtro de inconsistência</SelectItem>
-            <SelectItem value="semPlanoPrincipal">
-              Sem plano principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
+            <SelectItem value="pedidosSemFat">
+              Pedidos s/ Fat ({inconsistencyCounts.pedidosSemFat})
             </SelectItem>
-            <SelectItem value="pedidosSemFaturamento">
-              Pedidos sem faturamento ({inconsistencyCounts?.pedidosSemFaturamento ?? "..."})
+            <SelectItem value="contratoSemFat">
+              Contrato s/ Fat ({inconsistencyCounts.contratoSemFat})
+            </SelectItem>
+            <SelectItem value="pedidosSemCliente">
+              Pedidos s/ Cliente ({inconsistencyCounts.pedidosSemCliente})
             </SelectItem>
           </SelectContent>
         </Select>
