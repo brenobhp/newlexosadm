@@ -2947,6 +2947,17 @@ export async function getOrganizacoesHub(search?: string) {
   const latestFatRow = (latestFatResult as any)[0]?.[0];
   const latestFatCompet = latestFatRow?.compet || null;
 
+  // Find the latest pedidos month
+  const latestPedidoResult = await db.execute(sql`
+    SELECT mes, ano FROM pedidos_hub
+    WHERE quantidade > 0
+    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
+    LIMIT 1
+  `);
+  const latestPedido = (latestPedidoResult as any)[0]?.[0];
+  const latestPedidoMes = latestPedido?.mes || null;
+  const latestPedidoAno = latestPedido?.ano || null;
+
   // Optimized: use pre-aggregated CTEs/subqueries joined once instead of correlated subqueries per row
   const result = await db.execute(sql`
     SELECT 
@@ -2958,7 +2969,10 @@ export async function getOrganizacoesHub(search?: string) {
       base.total_clientes,
       gmv_agg.valor as ultimo_gmv,
       COALESCE(contrato_agg.tem_contrato, 0) as tem_contrato_ativo,
-      COALESCE(fat_agg.faturamento, 0) as faturamento
+      COALESCE(fat_agg.faturamento, 0) as faturamento,
+      COALESCE(pedidos_agg.tem_pedidos, 0) as tem_pedidos,
+      COALESCE(contrato_principal_agg.tem_contrato_principal, 0) as tem_contrato_principal,
+      COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal
     FROM (
       SELECT 
         o.organizacao_id,
@@ -3038,6 +3052,48 @@ export async function getOrganizacoesHub(search?: string) {
       AND tf.compet = ${latestFatCompet}
       GROUP BY o.organizacao_id
     ) fat_agg ON fat_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT DISTINCT o.organizacao_id, 1 as tem_pedidos
+      FROM organizacoes o
+      JOIN pedidos_hub ph ON ph.tenant_id = o.tenant_id
+      WHERE o.tenant_id IS NOT NULL
+      AND ph.mes = ${latestPedidoMes} AND ph.ano = ${latestPedidoAno}
+      AND ph.quantidade > 0
+    ) pedidos_agg ON pedidos_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT DISTINCT o.organizacao_id, 1 as tem_contrato_principal
+      FROM organizacoes o
+      JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      WHERE o.tenant_id IS NOT NULL
+      AND (
+        p.tipo_contrato LIKE '%Lexos RP%' 
+        OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
+        OR p.tipo_contrato = 'Lexos ERP'
+        OR p.tipo_contrato LIKE '%Lexus RP%' 
+        OR p.tipo_contrato LIKE '%Lexus HUB Principal%'
+        OR p.tipo_contrato LIKE '%Lexus Hub Principal%'
+      )
+    ) contrato_principal_agg ON contrato_principal_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT 
+        o.organizacao_id,
+        SUM(CAST(tf.val_liqd AS DECIMAL(14,2))) as fat_principal
+      FROM organizacoes o
+      JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE o.tenant_id IS NOT NULL
+      AND tf.compet = ${latestFatCompet}
+      AND (
+        p.tipo_contrato LIKE '%Lexos RP%' 
+        OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
+        OR p.tipo_contrato = 'Lexos ERP'
+        OR p.tipo_contrato LIKE '%Lexus RP%' 
+        OR p.tipo_contrato LIKE '%Lexus HUB Principal%'
+        OR p.tipo_contrato LIKE '%Lexus Hub Principal%'
+      )
+      GROUP BY o.organizacao_id
+    ) fat_principal_agg ON fat_principal_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 

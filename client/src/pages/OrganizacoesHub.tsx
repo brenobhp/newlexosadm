@@ -384,7 +384,19 @@ function OrgRow({
           )}
         </TableCell>
         <TableCell className="font-medium text-sm">
-          {org.nome || "—"}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {org.nome || "—"}
+            {Number(org.tem_pedidos) === 1 && Number(org.fat_principal) === 0 && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-400 text-amber-600 bg-amber-50">
+                Pedidos s/ Fat
+              </Badge>
+            )}
+            {Number(org.tem_contrato_principal) === 1 && Number(org.fat_principal) === 0 && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-400 text-red-600 bg-red-50">
+                Contrato s/ Fat
+              </Badge>
+            )}
+          </div>
         </TableCell>
         <TableCell>
           {org.plano ? (

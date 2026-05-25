@@ -382,3 +382,7 @@
 - [x] Alterar colunas parcela, compet, contrato, produto, nf_eletr para NOT NULL DEFAULT ''
 - [x] Atualizar código de importação para nunca inserir NULL nesses campos
 - [x] Atualizar schema Drizzle para refletir as mudanças
+
+## Tags de Inconsistência nas Organizações Hub
+- [x] Tag 1: "Pedidos s/ Fat" - Org tem pedidos mas não tem faturamento vinculado a plano principal em nenhum cliente
+- [x] Tag 2: "Contrato s/ Fat" - Org tem contrato ativo (plano principal) mas não tem faturamento
