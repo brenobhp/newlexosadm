@@ -281,7 +281,7 @@ export const totvsRouter = router({
         FROM totvs_faturamento tf 
         LEFT JOIN planos p ON tf.produto = p.codigo_produto
         ${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}
-        ORDER BY ${sql.raw(`tf.${input.sortBy} ${input.sortDir}`)}, tf.id DESC
+        ORDER BY ${sql.raw(input.sortBy === 'compet' ? `SUBSTRING(tf.compet, 4, 4) ${input.sortDir}, SUBSTRING(tf.compet, 1, 2) ${input.sortDir}` : `tf.${input.sortBy} ${input.sortDir}`)}, tf.id DESC
         LIMIT ${input.pageSize} OFFSET ${offset}
       `);
 

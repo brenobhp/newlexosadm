@@ -226,7 +226,7 @@ function FaturamentoTab() {
   const [updatedFrom, setUpdatedFrom] = useState("");
   const [updatedTo, setUpdatedTo] = useState("");
   const [competFilter, setCompetFilter] = useState("");
-  const [sortBy, setSortBy] = useState<string>("updated_at");
+  const [sortBy, setSortBy] = useState<string>("compet");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const [debouncedSearch, setDebouncedSearch] = useState("");
