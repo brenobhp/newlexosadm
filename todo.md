@@ -402,3 +402,10 @@
 - [x] Atualizar manifest.json para v5.5.0
 - [x] Empacotar e fazer upload da extensão
 - [x] Atualizar URL de download no servidor
+
+## Extensão v5.5.1 - Fix fallback + reduzir tentativas
+- [x] Reduzir tentativas da Ficha de Faturamento de 5 para 2 (ir mais rápido para fallback)
+- [x] Integrar fallback diretamente no loop principal (não esperar retry pass)
+- [x] Remover recriação de sessão no fallback (já foi criada pelo downloadForClient)
+- [x] Não tentar fallback quando sessão falha (sessionFailed flag) - cliente não existe no portal
+- [x] Empacotar v5.5.1 e atualizar URL de download
