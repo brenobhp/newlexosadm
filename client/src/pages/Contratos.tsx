@@ -99,20 +99,12 @@ function formatDuration(ms: number): string {
 
 // ========== Main Component ==========
 export default function ContratosPage() {
-  const { user } = useAuth();
-
-  if (user?.role !== "admin") {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <p className="text-muted-foreground">Acesso restrito a administradores.</p>
-      </div>
-    );
-  }
-
   return <ContratosContent />;
 }
 
 function ContratosContent() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [activeTab, setActiveTab] = useState<"contratos" | "importacao">("contratos");
 
   return (
@@ -137,20 +129,22 @@ function ContratosContent() {
         >
           Contratos
         </button>
-        <button
-          onClick={() => setActiveTab("importacao")}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === "importacao"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Importação
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab("importacao")}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === "importacao"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Importação
+          </button>
+        )}
       </div>
 
       {activeTab === "contratos" && <ContratosTab />}
-      {activeTab === "importacao" && <ImportacaoContratosTab />}
+      {activeTab === "importacao" && isAdmin && <ImportacaoContratosTab />}
     </div>
   );
 }

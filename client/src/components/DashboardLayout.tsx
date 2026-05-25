@@ -227,40 +227,38 @@ function DashboardLayoutContent({
               </SidebarMenu>
             </div>
 
-            {/* Faturamento - visible for admins */}
-            {isAdmin && (
-              <div className="px-3 py-2 mt-2">
-                {!isCollapsed && (
-                  <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/50 px-2 mb-1">
-                    TOTVS
-                  </p>
-                )}
-                <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={location === "/totvs"}
-                      onClick={() => setLocation("/totvs")}
-                      tooltip="Faturamento"
-                      className="h-9 transition-all font-normal"
-                    >
-                      <FileSpreadsheet className={`h-4 w-4 ${location === "/totvs" ? "text-sidebar-primary" : ""}`} />
-                      <span>Faturamento</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={location === "/contratos"}
-                      onClick={() => setLocation("/contratos")}
-                      tooltip="Contratos"
-                      className="h-9 transition-all font-normal"
-                    >
-                      <FileText className={`h-4 w-4 ${location === "/contratos" ? "text-sidebar-primary" : ""}`} />
-                      <span>Contratos</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              </div>
-            )}
+            {/* Faturamento & Contratos - visible for all users */}
+            <div className="px-3 py-2 mt-2">
+              {!isCollapsed && (
+                <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/50 px-2 mb-1">
+                  TOTVS
+                </p>
+              )}
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={location === "/totvs"}
+                    onClick={() => setLocation("/totvs")}
+                    tooltip="Faturamento"
+                    className="h-9 transition-all font-normal"
+                  >
+                    <FileSpreadsheet className={`h-4 w-4 ${location === "/totvs" ? "text-sidebar-primary" : ""}`} />
+                    <span>Faturamento</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={location === "/contratos"}
+                    onClick={() => setLocation("/contratos")}
+                    tooltip="Contratos"
+                    className="h-9 transition-all font-normal"
+                  >
+                    <FileText className={`h-4 w-4 ${location === "/contratos" ? "text-sidebar-primary" : ""}`} />
+                    <span>Contratos</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </div>
 
             {/* Admin navigation */}
             {isAdmin && (

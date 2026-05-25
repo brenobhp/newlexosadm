@@ -262,9 +262,11 @@ describe("TOTVS admin procedures - access control", () => {
     expect(result).toHaveProperty("total");
   });
 
-  it("regular user cannot access totvs.listRecords", async () => {
+  it("regular user can access totvs.listRecords", async () => {
     const caller = appRouter.createCaller(createUserContext());
-    await expect(caller.totvs.listRecords({ page: 1, pageSize: 10 })).rejects.toThrow(/restrito a administradores/);
+    const result = await caller.totvs.listRecords({ page: 1, pageSize: 10 });
+    expect(result).toHaveProperty("records");
+    expect(result).toHaveProperty("total");
   });
 
   it("admin can access totvs.distinctProdutos", async () => {

@@ -212,7 +212,7 @@ export const totvsRouter = router({
   }),
 
   // ========== Faturamento Tab (main) - All records with filters ==========
-  listRecords: adminProcedure
+  listRecords: protectedProcedure
     .input(z.object({
       page: z.number().default(1),
       pageSize: z.number().default(50),
@@ -335,7 +335,7 @@ export const totvsRouter = router({
     }),
 
   // Export all filtered records (no pagination limit)
-  exportAllRecords: adminProcedure
+  exportAllRecords: protectedProcedure
     .input(z.object({
       search: z.string().optional(),
       produtoFilter: z.string().optional(),
@@ -414,7 +414,7 @@ export const totvsRouter = router({
     }),
 
   // Get distinct products from planos table for filter dropdown
-  distinctProdutos: adminProcedure.query(async () => {
+  distinctProdutos: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`
@@ -424,7 +424,7 @@ export const totvsRouter = router({
   }),
 
   // Get distinct tipo_contrato from planos table
-  distinctTipoContrato: adminProcedure.query(async () => {
+  distinctTipoContrato: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`
@@ -434,7 +434,7 @@ export const totvsRouter = router({
   }),
 
   // Get distinct descricao_produto from planos table
-  distinctDescricao: adminProcedure.query(async () => {
+  distinctDescricao: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`
@@ -444,7 +444,7 @@ export const totvsRouter = router({
   }),
 
   // Get distinct competencias from totvs_faturamento
-  distinctCompet: adminProcedure.query(async () => {
+  distinctCompet: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`

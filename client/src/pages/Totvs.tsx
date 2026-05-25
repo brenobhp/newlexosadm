@@ -154,20 +154,12 @@ function parseInputDate(isoDate: string): string {
 
 // ========== Main Component ==========
 export default function TotvsPage() {
-  const { user } = useAuth();
-
-  if (user?.role !== "admin") {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <p className="text-muted-foreground">Acesso restrito a administradores.</p>
-      </div>
-    );
-  }
-
   return <FaturamentoContent />;
 }
 
 function FaturamentoContent() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [activeTab, setActiveTab] = useState<"faturamento" | "importacao">("faturamento");
 
   return (
@@ -192,20 +184,22 @@ function FaturamentoContent() {
         >
           Faturamento
         </button>
-        <button
-          onClick={() => setActiveTab("importacao")}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === "importacao"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Importação
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab("importacao")}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === "importacao"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Importação
+          </button>
+        )}
       </div>
 
       {activeTab === "faturamento" && <FaturamentoTab />}
-      {activeTab === "importacao" && <ImportacaoTab />}
+      {activeTab === "importacao" && isAdmin && <ImportacaoTab />}
     </div>
   );
 }

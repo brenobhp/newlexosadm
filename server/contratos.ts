@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { contratos } from "../drizzle/schema";
 import { sql } from "drizzle-orm";
@@ -11,7 +11,7 @@ import { upsertContratos } from "./db";
 
 export const contratosRouter = router({
   // ─── List contratos with pagination and filters ───
-  listContratos: adminProcedure
+  listContratos: protectedProcedure
     .input(
       z.object({
         page: z.number().default(1),
@@ -96,7 +96,7 @@ export const contratosRouter = router({
     }),
 
   // ─── Export all contratos (no pagination) ───
-  exportAllContratos: adminProcedure
+  exportAllContratos: protectedProcedure
     .input(
       z.object({
         search: z.string().optional(),
@@ -167,21 +167,21 @@ export const contratosRouter = router({
     }),
 
   // ─── Distinct values for filters ───
-  distinctProdutos: adminProcedure.query(async () => {
+  distinctProdutos: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`SELECT DISTINCT p.produto FROM planos p WHERE p.produto IS NOT NULL AND p.produto != '' ORDER BY p.produto`);
     return ((result as any)[0] as any[]).map((r: any) => r.produto);
   }),
 
-  distinctTipoContrato: adminProcedure.query(async () => {
+  distinctTipoContrato: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`SELECT DISTINCT p.tipo_contrato FROM planos p WHERE p.tipo_contrato IS NOT NULL AND p.tipo_contrato != '' ORDER BY p.tipo_contrato`);
     return ((result as any)[0] as any[]).map((r: any) => r.tipo_contrato);
   }),
 
-  distinctStatus: adminProcedure.query(async () => {
+  distinctStatus: protectedProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`SELECT DISTINCT status_contrato FROM contratos WHERE status_contrato IS NOT NULL AND status_contrato != '' ORDER BY status_contrato`);

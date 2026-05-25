@@ -465,3 +465,9 @@
 - [x] Nova tag "Sem fat último mês": contrato ativo (plano principal) + pedido no último mês + sem faturamento Lexos no último mês
 - [x] Novo filtro no dropdown de inconsistências para "Sem fat último mês"
 - [x] Remover cenário "(último mês)" das tags "Pedidos s/ fat" e "Contrato s/ fat" (ficam apenas nenhum e s/ Lexos)
+
+## Faturamento e Contratos acessíveis a usuários comuns
+- [x] Tela de Faturamento acessível a usuários comuns (não apenas admin)
+- [x] Tela de Contratos acessível a usuários comuns (não apenas admin)
+- [x] Aba de importação em Faturamento visível apenas para admin
+- [x] Aba de importação em Contratos visível apenas para admin
