@@ -460,3 +460,8 @@
 - [x] Coluna "Data de Assinatura" na lista de contratos ativos (expansão organização no Organizações Hub)
 - [x] Coluna "Data de Assinatura" na lista de contratos ativos (expansão cliente)
 - [x] Coluna oculta no mobile (hidden em telas pequenas)
+
+## Nova inconsistência "Sem fat último mês" + simplificar cenários
+- [x] Nova tag "Sem fat último mês": contrato ativo (plano principal) + pedido no último mês + sem faturamento Lexos no último mês
+- [x] Novo filtro no dropdown de inconsistências para "Sem fat último mês"
+- [x] Remover cenário "(último mês)" das tags "Pedidos s/ fat" e "Contrato s/ fat" (ficam apenas nenhum e s/ Lexos)
