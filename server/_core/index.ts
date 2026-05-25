@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/extension-ba360-v5.5.4_4a2a4d96.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.6.0_247cd8e0.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -198,6 +198,26 @@ async function startServer() {
       }
     } catch {
       return res.status(500).json({ valid: false });
+    }
+  });
+
+  // TOTVS Extension - match product descriptions from Guia de Atendimento to planos table
+  app.post("/api/totvs-extension/match-planos", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { descriptions } = req.body;
+      if (!descriptions || !Array.isArray(descriptions) || descriptions.length === 0) {
+        return res.status(400).json({ error: "descriptions array é obrigatório" });
+      }
+
+      const { matchPlanosByDescricao } = await import("../db");
+      const matches = await matchPlanosByDescricao(descriptions);
+      return res.json({ matches });
+    } catch (err: any) {
+      console.error("[TOTVS Extension match-planos]", err);
+      return res.status(500).json({ error: "Erro interno" });
     }
   });
 

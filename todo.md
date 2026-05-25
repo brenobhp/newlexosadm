@@ -424,3 +424,10 @@
 ## Extensão v5.5.4 - Skip retry quando fallback teve sucesso
 - [x] Não incluir cliente na retry pass quando fallback NF Consulta retornou success: true
 - [x] Empacotar v5.5.4 e atualizar URL de download
+
+## Extensão v5.6.0 - Enriquecer fallback com Guia de Atendimento
+- [x] Implementar fetchGuiaAtendimento: GET /autoatendimento_document_visualizer?a=2&b={client}&c={rps}&d={empresa+filial}&e={store}
+- [x] Parsear HTML da Guia para extrair tabela de itens (descrição, qtde, preço unitário, valor total)
+- [x] Match descrição da Guia com descricao_produto da tabela de planos (via servidor)
+- [x] Gerar registros individuais por produto (em vez de 1 registro genérico por parcela)
+- [x] Empacotar v5.6.0 e atualizar URL de download

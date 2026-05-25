@@ -1842,6 +1842,47 @@ export async function deletePlano(codigoProduto: string) {
   await db.delete(planos).where(eq(planos.codigoProduto, codigoProduto));
 }
 
+// ========== MATCH PLANOS BY DESCRICAO (for extension fallback) ==========
+
+export async function matchPlanosByDescricao(descriptions: string[]): Promise<Record<string, string>> {
+  const db = await getDb();
+  if (!db || descriptions.length === 0) return {};
+  
+  // Get all planos for matching
+  const allPlanos = await db.select({
+    codigoProduto: planos.codigoProduto,
+    descricaoProduto: planos.descricaoProduto,
+  }).from(planos);
+  
+  // Build a map: description (from Guia) → codigo_produto
+  // Match strategy: check if the Guia description starts with or contains the plano description
+  const result: Record<string, string> = {};
+  
+  for (const desc of descriptions) {
+    const descUpper = desc.toUpperCase().trim();
+    let bestMatch: { codigo: string; len: number } | null = null;
+    
+    for (const p of allPlanos) {
+      const planoDesc = (p.descricaoProduto || '').toUpperCase().trim();
+      if (!planoDesc) continue;
+      
+      // Check if the Guia description starts with or contains the plano description
+      if (descUpper.startsWith(planoDesc) || descUpper.includes(planoDesc) || planoDesc.startsWith(descUpper)) {
+        // Prefer longest match (most specific)
+        if (!bestMatch || planoDesc.length > bestMatch.len) {
+          bestMatch = { codigo: p.codigoProduto, len: planoDesc.length };
+        }
+      }
+    }
+    
+    if (bestMatch) {
+      result[desc] = bestMatch.codigo;
+    }
+  }
+  
+  return result;
+}
+
 // ========== FILTER HELPERS ==========
 
 export async function getDistinctProdutos(): Promise<string[]> {
