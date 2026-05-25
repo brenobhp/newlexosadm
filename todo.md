@@ -471,3 +471,6 @@
 - [x] Tela de Contratos acessível a usuários comuns (não apenas admin)
 - [x] Aba de importação em Faturamento visível apenas para admin
 - [x] Aba de importação em Contratos visível apenas para admin
+
+## Excluir contratos novos da inconsistência "Contrato s/ Fat"
+- [x] Excluir da tag/filtro "Contrato s/ Fat" organizações cujo contrato principal foi assinado no mesmo mês do último faturamento disponível na base

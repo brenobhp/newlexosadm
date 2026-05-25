@@ -3013,6 +3013,7 @@ export async function getOrganizacoesHub(search?: string) {
       COALESCE(fat_agg.faturamento, 0) as faturamento,
       COALESCE(pedidos_agg.tem_pedidos, 0) as tem_pedidos,
       COALESCE(contrato_principal_agg.tem_contrato_principal, 0) as tem_contrato_principal,
+      contrato_principal_agg.max_assinatura_principal as max_assinatura_principal,
       COALESCE(fat_qualquer_agg.tem_fat_qualquer, 0) as tem_fat_qualquer,
       COALESCE(fat_lexos_agg.tem_fat_lexos, 0) as tem_fat_lexos,
       COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal,
@@ -3137,7 +3138,7 @@ export async function getOrganizacoesHub(search?: string) {
       AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
     ) fat_lexos_agg ON fat_lexos_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
-      SELECT DISTINCT o.organizacao_id, 1 as tem_contrato_principal
+      SELECT o.organizacao_id, 1 as tem_contrato_principal, MAX(ct.data_assinatura_item) as max_assinatura_principal
       FROM organizacoes o
       JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
       JOIN planos p ON p.codigo_produto = ct.codigo_produto
@@ -3150,6 +3151,7 @@ export async function getOrganizacoesHub(search?: string) {
         OR p.tipo_contrato LIKE '%Lexus HUB Principal%'
         OR p.tipo_contrato LIKE '%Lexus Hub Principal%'
       )
+      GROUP BY o.organizacao_id
     ) contrato_principal_agg ON contrato_principal_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT 

@@ -51,6 +51,31 @@ function getFatScenario(o: any): string | null {
   return null;
 }
 
+// Helper: checks if org's principal contract was signed in the same month as the latest faturamento available
+// latestFatCompet is in format "MM/YYYY"
+function isContratoNovo(o: any, latestFatCompet: string): boolean {
+  if (!o.max_assinatura_principal || !latestFatCompet) return false;
+  const assinatura = String(o.max_assinatura_principal); // format: DD/MM/YYYY or YYYY-MM-DD
+  let assinMM = '';
+  let assinYYYY = '';
+  if (assinatura.includes('/')) {
+    // DD/MM/YYYY
+    const parts = assinatura.split('/');
+    assinMM = parts[1];
+    assinYYYY = parts[2];
+  } else if (assinatura.includes('-')) {
+    // YYYY-MM-DD
+    const parts = assinatura.split('-');
+    assinMM = parts[1];
+    assinYYYY = parts[0];
+  }
+  // latestFatCompet is MM/YYYY
+  const fatParts = latestFatCompet.split('/');
+  const fatMM = fatParts[0];
+  const fatYYYY = fatParts[1];
+  return assinMM === fatMM && assinYYYY === fatYYYY;
+}
+
 // Helper: checks if org qualifies for "Sem fat último mês" tag
 // Criteria: has contrato ativo (plano principal) AND has pedidos in latest month AND already had Lexos faturamento before (tem_fat_lexos=1) AND no Lexos faturamento in latest month (fat_principal=0)
 function isSemFatUltimoMes(o: any): boolean {
@@ -108,13 +133,13 @@ export default function OrganizacoesHub() {
     let semFatUltimoMes = 0;
     for (const o of orgs as any[]) {
       if (Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null) pedidosSemFat++;
-      if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null) contratoSemFat++;
+      if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel)) contratoSemFat++;
       if (Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0) pedidosSemCliente++;
       if (Number(o.cliente_nao_localizado) > 0) clienteNaoLocalizado++;
       if (isSemFatUltimoMes(o)) semFatUltimoMes++;
     }
     return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes };
-  }, [orgs]);
+  }, [orgs, latestFatLabel]);
 
   const filtered = useMemo(() => {
     let data = [...orgs];
@@ -122,7 +147,7 @@ export default function OrganizacoesHub() {
     if (inconsistencia === 'pedidosSemFat') {
       data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null);
     } else if (inconsistencia === 'contratoSemFat') {
-      data = data.filter((o: any) => Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null);
+      data = data.filter((o: any) => Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel));
     } else if (inconsistencia === 'semFatUltimoMes') {
       data = data.filter((o: any) => isSemFatUltimoMes(o));
     } else if (inconsistencia === 'pedidosSemCliente') {
@@ -185,7 +210,7 @@ export default function OrganizacoesHub() {
         const scenario = getFatScenario(org);
         const scenarioLabel = scenario === 'nenhum' ? '(nenhum)' : scenario === 'sem_lexos' ? '(s/ Lexos)' : '';
         if (Number(org.tem_pedidos) === 1 && scenario !== null) tags.push(`Pedidos s/ Fat ${scenarioLabel}`);
-        if (Number(org.tem_contrato_principal) === 1 && scenario !== null) tags.push(`Contrato s/ Fat ${scenarioLabel}`);
+        if (Number(org.tem_contrato_principal) === 1 && scenario !== null && !isContratoNovo(org, latestFatLabel)) tags.push(`Contrato s/ Fat ${scenarioLabel}`);
         if (isSemFatUltimoMes(org)) tags.push('Sem fat último mês');
         if (Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0) tags.push('Pedidos s/ Cliente');
         if (Number(org.cliente_nao_localizado) > 0) tags.push('Cliente não localizado TOTVS');
@@ -451,12 +476,12 @@ function OrgRow({
                 Pedidos s/ Fat (s/ Lexos)
               </Badge>
             )}
-            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'nenhum' && (
+            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'nenhum' && !isContratoNovo(org, latestFatLabel) && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-400 text-red-600 bg-red-50">
                 Contrato s/ Fat (nenhum)
               </Badge>
             )}
-            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'sem_lexos' && (
+            {Number(org.tem_contrato_principal) === 1 && getFatScenario(org) === 'sem_lexos' && !isContratoNovo(org, latestFatLabel) && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-400 text-red-600 bg-red-50">
                 Contrato s/ Fat (s/ Lexos)
               </Badge>
