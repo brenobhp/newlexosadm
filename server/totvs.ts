@@ -199,6 +199,8 @@ export const totvsRouter = router({
       vencimentoTo: z.string().optional(),
       updatedFrom: z.string().optional(),
       updatedTo: z.string().optional(),
+      sortBy: z.enum(['cliente_fatu', 'nome_clien', 'contrato', 'produto', 'descpro', 'quant', 'val_total', 'compet', 'nf_eletr', 'emissao', 'vencto', 'val_liqd', 'updated_at']).default('updated_at'),
+      sortDir: z.enum(['asc', 'desc']).default('desc'),
     }))
     .query(async ({ input }) => {
       const db = await getDb();
@@ -275,7 +277,7 @@ export const totvsRouter = router({
         FROM totvs_faturamento tf 
         LEFT JOIN planos p ON tf.produto = p.codigo_produto
         ${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}
-        ORDER BY tf.updated_at DESC, tf.id DESC
+        ORDER BY ${sql.raw(`tf.${input.sortBy} ${input.sortDir}`)}, tf.id DESC
         LIMIT ${input.pageSize} OFFSET ${offset}
       `);
 

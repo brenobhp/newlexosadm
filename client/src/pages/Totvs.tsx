@@ -51,6 +51,9 @@ import {
   Package,
   ClipboardList,
   Copy,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -222,6 +225,8 @@ function FaturamentoTab() {
   const [vencimentoTo, setVencimentoTo] = useState("");
   const [updatedFrom, setUpdatedFrom] = useState("");
   const [updatedTo, setUpdatedTo] = useState("");
+  const [sortBy, setSortBy] = useState<string>("updated_at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
@@ -249,6 +254,8 @@ function FaturamentoTab() {
     vencimentoTo: vencimentoTo || undefined,
     updatedFrom: updatedFrom || undefined,
     updatedTo: updatedTo || undefined,
+    sortBy: sortBy as any,
+    sortDir,
   });
 
   const distinctProdutos = trpc.totvs.distinctProdutos.useQuery();
@@ -456,19 +463,44 @@ function FaturamentoTab() {
           <Table>
             <TableHeader className="sticky top-0 bg-background z-10">
               <TableRow>
-                <TableHead className="text-xs">Cliente</TableHead>
-                <TableHead className="text-xs">Nome</TableHead>
-                <TableHead className="text-xs">Contrato</TableHead>
-                <TableHead className="text-xs">Produto</TableHead>
-                <TableHead className="text-xs">Descrição</TableHead>
-                <TableHead className="text-xs text-right">Qtd</TableHead>
-                <TableHead className="text-xs text-right">Vl Total</TableHead>
-                <TableHead className="text-xs">Compet</TableHead>
-                <TableHead className="text-xs">NF</TableHead>
-                <TableHead className="text-xs">Emissão</TableHead>
-                <TableHead className="text-xs">Vencimento</TableHead>
-                <TableHead className="text-xs text-right">Vl Líquido</TableHead>
-                <TableHead className="text-xs">Atualizado</TableHead>
+                {[
+                  { key: 'cliente_fatu', label: 'Cliente' },
+                  { key: 'nome_clien', label: 'Nome' },
+                  { key: 'contrato', label: 'Contrato' },
+                  { key: 'produto', label: 'Produto' },
+                  { key: 'descpro', label: 'Descrição' },
+                  { key: 'quant', label: 'Qtd', align: 'right' },
+                  { key: 'val_total', label: 'Vl Total', align: 'right' },
+                  { key: 'compet', label: 'Compet' },
+                  { key: 'nf_eletr', label: 'NF' },
+                  { key: 'emissao', label: 'Emissão' },
+                  { key: 'vencto', label: 'Vencimento' },
+                  { key: 'val_liqd', label: 'Vl Líquido', align: 'right' },
+                  { key: 'updated_at', label: 'Atualizado' },
+                ].map((col) => (
+                  <TableHead
+                    key={col.key}
+                    className={`text-xs cursor-pointer select-none hover:bg-muted/50 transition-colors ${col.align === 'right' ? 'text-right' : ''}`}
+                    onClick={() => {
+                      if (sortBy === col.key) {
+                        setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+                      } else {
+                        setSortBy(col.key);
+                        setSortDir(col.key === 'updated_at' ? 'desc' : 'asc');
+                      }
+                      setPage(1);
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.label}
+                      {sortBy === col.key ? (
+                        sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 opacity-30" />
+                      )}
+                    </span>
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
