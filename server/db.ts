@@ -2972,13 +2972,15 @@ export async function getOrganizacoesHub(search?: string) {
       COALESCE(fat_agg.faturamento, 0) as faturamento,
       COALESCE(pedidos_agg.tem_pedidos, 0) as tem_pedidos,
       COALESCE(contrato_principal_agg.tem_contrato_principal, 0) as tem_contrato_principal,
-      COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal
+      COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal,
+      base.codigos_clientes
     FROM (
       SELECT 
         o.organizacao_id,
         MAX(o.organizacao) as nome,
         MAX(o.tenant_id) as tenant_id,
-        COUNT(DISTINCT o.codigo_t) as total_clientes
+        COUNT(DISTINCT o.codigo_t) as total_clientes,
+        GROUP_CONCAT(DISTINCT o.codigo_t ORDER BY o.codigo_t SEPARATOR ',') as codigos_clientes
       FROM organizacoes o
       WHERE o.tenant_id IS NOT NULL
       ${search ? (() => {

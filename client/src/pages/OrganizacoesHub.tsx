@@ -142,7 +142,7 @@ export default function OrganizacoesHub() {
   const handleCopyToClipboard = async () => {
     setIsCopying(true);
     try {
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes'];
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes', 'Códigos Clientes'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const cells = [
@@ -154,6 +154,7 @@ export default function OrganizacoesHub() {
           org.ultimo_gmv ? String(Number(org.ultimo_gmv).toFixed(2)).replace('.', ',') : '0',
           org.faturamento ? String(Number(org.faturamento).toFixed(2)).replace('.', ',') : '0',
           String(org.total_clientes || 0),
+          org.codigos_clientes || '',
         ];
         lines.push(cells.join('\t'));
       }
