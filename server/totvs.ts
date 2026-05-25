@@ -199,7 +199,8 @@ export const totvsRouter = router({
       vencimentoTo: z.string().optional(),
       updatedFrom: z.string().optional(),
       updatedTo: z.string().optional(),
-      competFilter: z.string().optional(),
+      competFrom: z.string().optional(),
+      competTo: z.string().optional(),
       sortBy: z.enum(['cliente_fatu', 'nome_clien', 'contrato', 'produto', 'descpro', 'quant', 'val_total', 'compet', 'nf_eletr', 'emissao', 'vencto', 'val_liqd', 'updated_at']).default('updated_at'),
       sortDir: z.enum(['asc', 'desc']).default('desc'),
     }))
@@ -250,8 +251,14 @@ export const totvsRouter = router({
       if (input.updatedTo) {
         conditions.push(sql`tf.updated_at <= ${input.updatedTo}`);
       }
-      if (input.competFilter) {
-        conditions.push(sql`tf.compet = ${input.competFilter}`);
+      if (input.competFrom) {
+        // competFrom is YYYY-MM format from input[type=month], compet in DB is MM/YYYY
+        const [y, m] = input.competFrom.split('-');
+        conditions.push(sql`(SUBSTRING(tf.compet, 4, 4) > ${y} OR (SUBSTRING(tf.compet, 4, 4) = ${y} AND SUBSTRING(tf.compet, 1, 2) >= ${m}))`);
+      }
+      if (input.competTo) {
+        const [y, m] = input.competTo.split('-');
+        conditions.push(sql`(SUBSTRING(tf.compet, 4, 4) < ${y} OR (SUBSTRING(tf.compet, 4, 4) = ${y} AND SUBSTRING(tf.compet, 1, 2) <= ${m}))`);
       }
 
       const whereClause = conditions.length > 0

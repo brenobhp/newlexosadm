@@ -225,7 +225,8 @@ function FaturamentoTab() {
   const [vencimentoTo, setVencimentoTo] = useState("");
   const [updatedFrom, setUpdatedFrom] = useState("");
   const [updatedTo, setUpdatedTo] = useState("");
-  const [competFilter, setCompetFilter] = useState("");
+  const [competFrom, setCompetFrom] = useState("");
+  const [competTo, setCompetTo] = useState("");
   const [sortBy, setSortBy] = useState<string>("compet");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -239,7 +240,7 @@ function FaturamentoTab() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFilter]);
+  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFrom, competTo]);
 
   const records = trpc.totvs.listRecords.useQuery({
     page,
@@ -255,7 +256,8 @@ function FaturamentoTab() {
     vencimentoTo: vencimentoTo || undefined,
     updatedFrom: updatedFrom || undefined,
     updatedTo: updatedTo || undefined,
-    competFilter: competFilter || undefined,
+    competFrom: competFrom || undefined,
+    competTo: competTo || undefined,
     sortBy: sortBy as any,
     sortDir,
   });
@@ -263,7 +265,7 @@ function FaturamentoTab() {
   const distinctProdutos = trpc.totvs.distinctProdutos.useQuery();
   const distinctTipoContrato = trpc.totvs.distinctTipoContrato.useQuery();
   const distinctDescricao = trpc.totvs.distinctDescricao.useQuery();
-  const distinctCompet = trpc.totvs.distinctCompet.useQuery();
+
 
   const totalPages = Math.ceil((records.data?.total || 0) / pageSize);
 
@@ -327,7 +329,7 @@ function FaturamentoTab() {
     }
   };
 
-  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFilter;
+  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFrom || competTo;
 
   const clearFilters = () => {
     setSearch("");
@@ -341,7 +343,8 @@ function FaturamentoTab() {
     setVencimentoTo("");
     setUpdatedFrom("");
     setUpdatedTo("");
-    setCompetFilter("");
+    setCompetFrom("");
+    setCompetTo("");
   };
 
   return (
@@ -420,21 +423,17 @@ function FaturamentoTab() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={competFilter || "all"} onValueChange={(v) => setCompetFilter(v === "all" ? "" : v)}>
-            <SelectTrigger className="w-[150px] text-sm">
-              <SelectValue placeholder="Competência" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas as competências</SelectItem>
-              {distinctCompet.data?.map((c) => (
-                <SelectItem key={c} value={c}>{c}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+
         </div>
 
         {/* Row 3: Date filters */}
         <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="text-muted-foreground whitespace-nowrap">Competência:</span>
+            <Input type="month" className="w-36 text-xs h-8" value={competFrom} onChange={(e) => setCompetFrom(e.target.value)} />
+            <span className="text-muted-foreground">a</span>
+            <Input type="month" className="w-36 text-xs h-8" value={competTo} onChange={(e) => setCompetTo(e.target.value)} />
+          </div>
           <div className="flex items-center gap-1.5">
             <span className="text-muted-foreground whitespace-nowrap">Emissão:</span>
             <Input type="date" className="w-36 text-xs h-8" value={emissaoFrom} onChange={(e) => setEmissaoFrom(e.target.value)} />
