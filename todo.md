@@ -375,3 +375,10 @@
 - [x] Adicionar dropdown de inconsistências na tela OrganizacoesHub
 - [x] Inconsistência 1: Org Hub sem plano principal em nenhum dos clientes vinculados
 - [x] Inconsistência 2: Org Hub com pedidos no último mês disponível mas sem faturamento na competência correspondente
+
+## Fix: Duplicatas no Faturamento
+- [x] Identificar causa: campo parcela NULL permitia duplicatas (NULL != NULL em unique index MySQL)
+- [x] Remover 5.774 registros duplicados (mantendo o mais recente)
+- [x] Alterar colunas parcela, compet, contrato, produto, nf_eletr para NOT NULL DEFAULT ''
+- [x] Atualizar código de importação para nunca inserir NULL nesses campos
+- [x] Atualizar schema Drizzle para refletir as mudanças
