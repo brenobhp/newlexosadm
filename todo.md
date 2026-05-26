@@ -597,3 +597,11 @@
 - [x] Inconsistência "Receita sem Faturamento": clientes com receita contábil no mês mas sem faturamento líquido
 - [x] Inconsistência "Divergência": clientes com diferença significativa entre receita contábil e faturamento líquido (>10%)
 - [x] Frontend: seletor de inconsistências na tela de Receita Contábil (visível apenas no modo comparação)
+
+## Separar Analytics em Abas (Faturamento e Contratos)
+- [x] Separar página Analytics em duas abas: Faturamento e Contratos
+- [x] Aba Faturamento: gráfico de faturamento ao longo dos meses + seletor Total/Líquido + Waterfall MRR
+- [x] Aba Faturamento: mover gráfico de clientes por faixa de GMV para esta aba
+- [x] Gráfico GMV: adicionar coluna com valor de faturamento e coluna com %faturamento
+- [x] Aba Contratos: gráficos relacionados a contratos (existentes)
+- [x] Seletor Líquido/Bruto visível apenas na aba de Faturamento

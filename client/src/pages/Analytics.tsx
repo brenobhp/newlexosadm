@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { MultiSelect } from "@/components/MultiSelect";
 import {
   Select,
@@ -86,48 +87,7 @@ function MultiLineTooltip({ active, payload, label }: any) {
   return null;
 }
 
-function MovementsTooltip({ active, payload, label, onDrillDown }: any) {
-  if (active && payload && payload.length) {
-    const dataPoint = payload[0]?.payload;
-    const mes = dataPoint?.mes;
-    return (
-      <div className="bg-background border border-border rounded-lg p-3 shadow-lg min-w-[200px]">
-        <p className="font-medium text-sm mb-2">{label}</p>
-        {payload.map((entry: any, idx: number) => (
-          <p key={idx} className="text-sm" style={{ color: entry.color }}>
-            {entry.name}: {formatCurrency(Math.abs(entry.value) || 0)}
-          </p>
-        ))}
-        {mes && (
-          <div className="flex gap-1 mt-3 pt-2 border-t border-border">
-            <button
-              onClick={(e) => { e.stopPropagation(); onDrillDown('newMRR', mes); }}
-              className="text-xs px-2 py-1 rounded bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
-            >
-              Novos Contratos
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); onDrillDown('churn', mes); }}
-              className="text-xs px-2 py-1 rounded bg-red-100 text-red-800 hover:bg-red-200 transition-colors font-medium"
-            >
-              Churn
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); onDrillDown('expansion', mes); }}
-              className="text-xs px-2 py-1 rounded bg-blue-100 text-blue-800 hover:bg-blue-200 transition-colors font-medium"
-            >
-              Expansion
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
-  return null;
-}
-
 function formatMonthLabel(mes: string) {
-  // "2026-01" -> "Jan/26"
   const [y, m] = mes.split('-');
   const months = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   return `${months[parseInt(m) - 1]}/${y.slice(2)}`;
@@ -288,7 +248,6 @@ export default function Analytics() {
         runningTotal = comp.value;
         return result;
       }
-      // For intermediate components
       const isNeg = comp.value < 0;
       const absVal = Math.abs(comp.value);
       let offset: number;
@@ -311,16 +270,6 @@ export default function Analytics() {
     });
   }, [waterfallData]);
 
-  // Convert label back to mes format for drill-down
-  function getMesFromLabel(label: string): string {
-    const months: Record<string, string> = {
-      'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
-      'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12',
-    };
-    const [mon, yr] = label.split('/');
-    return `20${yr}-${months[mon]}`;
-  }
-
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -340,215 +289,693 @@ export default function Analytics() {
         )}
       </div>
 
-      {/* Receita Contábil ao longo dos meses */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-lg">Faturamento ao Longo dos Meses</CardTitle>
-          <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
-            <button
-              onClick={() => setFatTipo('total')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                fatTipo === 'total'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Total
-            </button>
-            <button
-              onClick={() => setFatTipo('liquido')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                fatTipo === 'liquido'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Líquido
-            </button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {loadingReceita ? (
-            <Skeleton className="h-[300px] w-full" />
-          ) : errorReceita ? (
-            <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
-              <p className="text-sm">Erro ao carregar dados</p>
-              <button onClick={() => refetchReceita()} className="text-xs underline hover:no-underline">Tentar novamente</button>
-            </div>
-          ) : receitaChartData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={receitaChartData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
-                <defs>
-                  <linearGradient id="colorReceita" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0066CC" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#0066CC" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
-                <Tooltip content={<CustomTooltip />} />
-                <Area type="monotone" dataKey="valor" stroke="#0066CC" strokeWidth={2} fill="url(#colorReceita)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="h-[300px] flex items-center justify-center text-muted-foreground">
-              Nenhum dado disponível
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <Tabs defaultValue="faturamento" className="w-full">
+        <TabsList>
+          <TabsTrigger value="faturamento">Faturamento</TabsTrigger>
+          <TabsTrigger value="contratos">Contratos</TabsTrigger>
+        </TabsList>
 
-      {/* Waterfall MRR Decomposition */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-3">
-          <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
-              <button
-                onClick={() => setWfTipoFat('bruto')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  wfTipoFat === 'bruto'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Total
-              </button>
-              <button
-                onClick={() => setWfTipoFat('liquido')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  wfTipoFat === 'liquido'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Líquido
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground whitespace-nowrap">De:</span>
-              <Select
-                value={effectiveMesInicial}
-                onValueChange={(v) => setWfMesInicial(v)}
-              >
-                <SelectTrigger className="h-8 w-[140px] text-xs">
-                  <SelectValue placeholder="Mês inicial" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(fatMonths || []).map((m) => (
-                    <SelectItem key={m} value={m} className="text-xs">
-                      {formatMonthLabel(m)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground whitespace-nowrap">Até:</span>
-              <Select
-                value={effectiveMesFinal}
-                onValueChange={(v) => setWfMesFinal(v)}
-              >
-                <SelectTrigger className="h-8 w-[140px] text-xs">
-                  <SelectValue placeholder="Mês final" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(fatMonths || []).map((m) => (
-                    <SelectItem key={m} value={m} className="text-xs">
-                      {formatMonthLabel(m)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {!wfEnabled ? (
-            <div className="h-[350px] flex items-center justify-center text-muted-foreground text-sm">
-              Selecione dois meses diferentes para visualizar a decomposição
-            </div>
-          ) : loadingWaterfall ? (
-            <Skeleton className="h-[350px] w-full" />
-          ) : waterfallChartData.length > 0 ? (
-            <>
-              <ResponsiveContainer width="100%" height={350}>
-                <BarChart
-                  data={waterfallChartData}
-                  margin={{ top: 20, right: 20, left: 10, bottom: 10 }}
+        {/* ==================== ABA FATURAMENTO ==================== */}
+        <TabsContent value="faturamento" className="space-y-6 mt-4">
+          {/* Faturamento ao Longo dos Meses */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-lg">Faturamento ao Longo dos Meses</CardTitle>
+              <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
+                <button
+                  onClick={() => setFatTipo('total')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                    fatTipo === 'total'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
                 >
-                  <CartesianGrid strokeDasharray="3 3" className="opacity-30" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                  <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
-                  <Tooltip content={<WaterfallTooltip />} cursor={false} />
-                  {/* Invisible offset bar */}
-                  <Bar dataKey="offset" stackId="waterfall" fill="transparent" isAnimationActive={false} />
-                  {/* Visible value bar */}
-                  <Bar
-                    dataKey="barValue"
-                    stackId="waterfall"
-                    radius={[4, 4, 0, 0]}
-                    cursor="pointer"
-                    onClick={(data: any) => {
-                      if (data && data.name) {
-                        const comp = WATERFALL_COMPONENTE_MAP[data.name];
-                        if (comp) {
-                          setWfDrillDown({
-                            componente: comp,
-                            mesInicial: effectiveMesInicial,
-                            mesFinal: effectiveMesFinal,
-                          });
-                        }
-                      }
-                    }}
-                  >
-                    {waterfallChartData.map((entry, index) => (
-                      <Cell
-                        key={`wf-cell-${index}`}
-                        fill={WATERFALL_COLORS[entry.name] || '#888'}
-                        opacity={entry.isTotal ? 1 : 0.85}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-              <p className="text-xs text-muted-foreground mt-2 text-center">Clique em uma barra para ver os clientes detalhados</p>
-              {/* Waterfall summary */}
-              {waterfallData && waterfallData.components.length > 0 && (
-                <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {waterfallData.components.map((comp, idx) => {
-                    const isNeg = comp.value < 0;
-                    return (
-                      <button
-                        key={idx}
-                        onClick={() => {
-                          const c = WATERFALL_COMPONENTE_MAP[comp.name];
-                          if (c) setWfDrillDown({ componente: c, mesInicial: effectiveMesInicial, mesFinal: effectiveMesFinal });
-                        }}
-                        className="text-left p-2.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: WATERFALL_COLORS[comp.name] }} />
-                          <span className="text-xs font-medium truncate">{comp.name}</span>
-                        </div>
-                        <p className={`text-sm font-semibold font-mono ${isNeg ? 'text-red-600' : 'text-foreground'}`}>
-                          {isNeg ? '- ' : ''}{formatCurrency(Math.abs(comp.value))}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{comp.clientCount} clientes</p>
-                      </button>
-                    );
-                  })}
+                  Total
+                </button>
+                <button
+                  onClick={() => setFatTipo('liquido')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                    fatTipo === 'liquido'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Líquido
+                </button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loadingReceita ? (
+                <Skeleton className="h-[300px] w-full" />
+              ) : errorReceita ? (
+                <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
+                  <p className="text-sm">Erro ao carregar dados</p>
+                  <button onClick={() => refetchReceita()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+                </div>
+              ) : receitaChartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <AreaChart data={receitaChartData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+                    <defs>
+                      <linearGradient id="colorReceita" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0066CC" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#0066CC" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Area type="monotone" dataKey="valor" stroke="#0066CC" strokeWidth={2} fill="url(#colorReceita)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[300px] flex items-center justify-center text-muted-foreground">
+                  Nenhum dado disponível
                 </div>
               )}
-            </>
-          ) : (
-            <div className="h-[350px] flex items-center justify-center text-muted-foreground">
-              Nenhum dado disponível para o período selecionado
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+
+          {/* Waterfall MRR Decomposition */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-3">
+              <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
+                  <button
+                    onClick={() => setWfTipoFat('bruto')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                      wfTipoFat === 'bruto'
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Total
+                  </button>
+                  <button
+                    onClick={() => setWfTipoFat('liquido')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                      wfTipoFat === 'liquido'
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Líquido
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">De:</span>
+                  <Select
+                    value={effectiveMesInicial}
+                    onValueChange={(v) => setWfMesInicial(v)}
+                  >
+                    <SelectTrigger className="h-8 w-[140px] text-xs">
+                      <SelectValue placeholder="Mês inicial" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(fatMonths || []).map((m) => (
+                        <SelectItem key={m} value={m} className="text-xs">
+                          {formatMonthLabel(m)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">Até:</span>
+                  <Select
+                    value={effectiveMesFinal}
+                    onValueChange={(v) => setWfMesFinal(v)}
+                  >
+                    <SelectTrigger className="h-8 w-[140px] text-xs">
+                      <SelectValue placeholder="Mês final" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(fatMonths || []).map((m) => (
+                        <SelectItem key={m} value={m} className="text-xs">
+                          {formatMonthLabel(m)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {!wfEnabled ? (
+                <div className="h-[350px] flex items-center justify-center text-muted-foreground text-sm">
+                  Selecione dois meses diferentes para visualizar a decomposição
+                </div>
+              ) : loadingWaterfall ? (
+                <Skeleton className="h-[350px] w-full" />
+              ) : waterfallChartData.length > 0 ? (
+                <>
+                  <ResponsiveContainer width="100%" height={350}>
+                    <BarChart
+                      data={waterfallChartData}
+                      margin={{ top: 20, right: 20, left: 10, bottom: 10 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" className="opacity-30" vertical={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                      <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                      <Tooltip content={<WaterfallTooltip />} cursor={false} />
+                      <Bar dataKey="offset" stackId="waterfall" fill="transparent" isAnimationActive={false} />
+                      <Bar
+                        dataKey="barValue"
+                        stackId="waterfall"
+                        radius={[4, 4, 0, 0]}
+                        cursor="pointer"
+                        onClick={(data: any) => {
+                          if (data && data.name) {
+                            const comp = WATERFALL_COMPONENTE_MAP[data.name];
+                            if (comp) {
+                              setWfDrillDown({
+                                componente: comp,
+                                mesInicial: effectiveMesInicial,
+                                mesFinal: effectiveMesFinal,
+                              });
+                            }
+                          }
+                        }}
+                      >
+                        {waterfallChartData.map((entry, index) => (
+                          <Cell
+                            key={`wf-cell-${index}`}
+                            fill={WATERFALL_COLORS[entry.name] || '#888'}
+                            opacity={entry.isTotal ? 1 : 0.85}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                  <p className="text-xs text-muted-foreground mt-2 text-center">Clique em uma barra para ver os clientes detalhados</p>
+                  {waterfallData && waterfallData.components.length > 0 && (
+                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                      {waterfallData.components.map((comp, idx) => {
+                        const isNeg = comp.value < 0;
+                        return (
+                          <button
+                            key={idx}
+                            onClick={() => {
+                              const c = WATERFALL_COMPONENTE_MAP[comp.name];
+                              if (c) setWfDrillDown({ componente: c, mesInicial: effectiveMesInicial, mesFinal: effectiveMesFinal });
+                            }}
+                            className="text-left p-2.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
+                          >
+                            <div className="flex items-center gap-1.5 mb-1">
+                              <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: WATERFALL_COLORS[comp.name] }} />
+                              <span className="text-xs font-medium truncate">{comp.name}</span>
+                            </div>
+                            <p className={`text-sm font-semibold font-mono ${isNeg ? 'text-red-600' : 'text-foreground'}`}>
+                              {isNeg ? '- ' : ''}{formatCurrency(Math.abs(comp.value))}
+                            </p>
+                            <p className="text-xs text-muted-foreground">{comp.clientCount} clientes</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="h-[350px] flex items-center justify-center text-muted-foreground">
+                  Nenhum dado disponível para o período selecionado
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Distribuição de Organizações Hub por Faixa de GMV */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
+                  {gmvDistribution?.meReferencia && (
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Referência: {gmvDistribution.meReferencia}
+                    </p>
+                  )}
+                </div>
+                {distinctErps && distinctErps.length > 0 && (
+                  <MultiSelect
+                    options={distinctErps}
+                    selected={selectedErps}
+                    onChange={setSelectedErps}
+                    placeholder="Filtrar por ERP"
+                    searchPlaceholder="Buscar ERP..."
+                  />
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loadingGmvDist ? (
+                <Skeleton className="h-[300px] w-full" />
+              ) : gmvDistribution && gmvDistribution.ranges.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b">
+                        <th className="text-left py-2 font-medium">Faixa de GMV</th>
+                        <th className="text-right py-2 font-medium">Organizações</th>
+                        <th className="text-right py-2 font-medium">GMV Total</th>
+                        <th className="text-right py-2 font-medium">% GMV</th>
+                        <th className="text-right py-2 font-medium">Faturamento</th>
+                        <th className="text-right py-2 font-medium">% Faturamento</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        const totalOrgs = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0) || 1;
+                        const totalGmv = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0) || 1;
+                        const totalFat = gmvDistribution.ranges.reduce((s: number, i: any) => s + (i.faturamento || 0), 0) || 1;
+                        return gmvDistribution.ranges.map((item: any, idx: number) => (
+                          <tr key={idx} className="border-b last:border-0">
+                            <td className="py-2 flex items-center gap-2">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                              {item.faixa}
+                            </td>
+                            <td className="text-right py-2 font-medium">{item.quantidade}</td>
+                            <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
+                            <td className="text-right py-2 text-muted-foreground">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
+                            <td className="text-right py-2">{formatCurrency(item.faturamento || 0)}</td>
+                            <td className="text-right py-2 text-muted-foreground">{((( item.faturamento || 0) / totalFat) * 100).toFixed(1)}%</td>
+                          </tr>
+                        ));
+                      })()}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t font-medium">
+                        <td className="py-2">Total</td>
+                        <td className="text-right py-2">{gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0)}</td>
+                        <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0))}</td>
+                        <td className="text-right py-2">100%</td>
+                        <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + (i.faturamento || 0), 0))}</td>
+                        <td className="text-right py-2">100%</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-center py-8">
+                  Nenhum dado de GMV disponível
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ==================== ABA CONTRATOS ==================== */}
+        <TabsContent value="contratos" className="space-y-6 mt-4">
+          {/* NMRR, Churn e Expansion */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Novos Contratos, Churn e Expansion (a partir de Jan/2026)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {loadingMovements ? (
+                <Skeleton className="h-[300px] w-full" />
+              ) : errorMovements ? (
+                <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
+                  <p className="text-sm">Erro ao carregar dados</p>
+                  <button onClick={() => refetchMovements()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+                </div>
+              ) : movementsData.length > 0 ? (
+                <>
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart
+                      data={movementsData}
+                      margin={{ top: 10, right: 30, left: 10, bottom: 10 }}
+                      onClick={(state) => {
+                        if (state?.activePayload?.[0]?.payload?.mes) {
+                          setSelectedMonth(state.activePayload[0].payload.mes);
+                        }
+                      }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                      <Tooltip content={<MultiLineTooltip />} />
+                      <Legend />
+                      <Bar dataKey="Novos Contratos" fill="#00994D" radius={[4, 4, 0, 0]} cursor="pointer" />
+                      <Bar dataKey="Churn" fill="#CC3333" radius={[4, 4, 0, 0]} cursor="pointer" />
+                      <Bar dataKey="Expansion" fill="#0066CC" radius={[4, 4, 0, 0]} cursor="pointer" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                  {selectedMonth && (
+                    <div className="mt-3 p-3 border border-border rounded-lg bg-muted/30">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium">Mês selecionado: <span className="font-semibold">{formatMonthLabel(selectedMonth)}</span></p>
+                        <button onClick={() => setSelectedMonth(null)} className="text-xs text-muted-foreground hover:text-foreground">✕</button>
+                      </div>
+                      <div className="flex gap-2 mt-2">
+                        <button
+                          onClick={() => setDrillDown({ tipo: 'newMRR', mes: selectedMonth })}
+                          className="text-xs px-3 py-1.5 rounded-md bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
+                        >
+                          Ver Novos Contratos
+                        </button>
+                        <button
+                          onClick={() => setDrillDown({ tipo: 'churn', mes: selectedMonth })}
+                          className="text-xs px-3 py-1.5 rounded-md bg-red-100 text-red-800 hover:bg-red-200 transition-colors font-medium"
+                        >
+                          Ver Churn
+                        </button>
+                        <button
+                          onClick={() => setDrillDown({ tipo: 'expansion', mes: selectedMonth })}
+                          className="text-xs px-3 py-1.5 rounded-md bg-blue-100 text-blue-800 hover:bg-blue-200 transition-colors font-medium"
+                        >
+                          Ver Expansion
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {!selectedMonth && (
+                    <p className="text-xs text-muted-foreground mt-2 text-center">Clique em uma barra para ver os detalhes por categoria</p>
+                  )}
+                </>
+              ) : (
+                <div className="h-[300px] flex items-center justify-center text-muted-foreground">
+                  Nenhum dado disponível
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Contrato Lexos por Produto - Bar Chart */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Contrato Lexos por Produto</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingProduto ? (
+                  <Skeleton className="h-[350px] w-full" />
+                ) : errorProduto ? (
+                  <div className="h-[350px] flex flex-col items-center justify-center text-destructive gap-2">
+                    <p className="text-sm">Erro ao carregar dados</p>
+                    <button onClick={() => refetchProduto()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+                  </div>
+                ) : mrrByProduto && mrrByProduto.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={350}>
+                    <BarChart
+                      data={mrrByProduto}
+                      margin={{ top: 10, right: 10, left: 10, bottom: 60 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                      <XAxis
+                        dataKey="produto"
+                        angle={-35}
+                        textAnchor="end"
+                        height={80}
+                        tick={{ fontSize: 11 }}
+                      />
+                      <YAxis
+                        tickFormatter={(v) => formatCurrency(v)}
+                        tick={{ fontSize: 11 }}
+                        width={90}
+                      />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Bar dataKey="mrr" radius={[4, 4, 0, 0]}>
+                        {mrrByProduto.map((_, index) => (
+                          <Cell
+                            key={`cell-produto-${index}`}
+                            fill={COLORS[index % COLORS.length]}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-[350px] flex items-center justify-center text-muted-foreground">
+                    Nenhum dado disponível
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Contrato Lexos por Agrupador - Pie Chart */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Contrato Lexos por Agrupador</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingAgrupador ? (
+                  <Skeleton className="h-[350px] w-full" />
+                ) : errorAgrupador ? (
+                  <div className="h-[350px] flex flex-col items-center justify-center text-destructive gap-2">
+                    <p className="text-sm">Erro ao carregar dados</p>
+                    <button onClick={() => refetchAgrupador()} className="text-xs underline hover:no-underline">Tentar novamente</button>
+                  </div>
+                ) : mrrByAgrupador && mrrByAgrupador.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={350}>
+                    <PieChart>
+                      <Pie
+                        data={mrrByAgrupador}
+                        cx="50%"
+                        cy="45%"
+                        outerRadius={120}
+                        dataKey="mrr"
+                        nameKey="agrupador"
+                        label={({ agrupador, percent }) =>
+                          `${agrupador} (${(percent * 100).toFixed(1)}%)`
+                        }
+                        labelLine={{ strokeWidth: 1 }}
+                      >
+                        {mrrByAgrupador.map((_, index) => (
+                          <Cell
+                            key={`cell-agrupador-${index}`}
+                            fill={COLORS[index % COLORS.length]}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<CustomTooltip />} />
+                      <Legend
+                        verticalAlign="bottom"
+                        height={36}
+                        formatter={(value) => (
+                          <span className="text-xs">{value}</span>
+                        )}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-[350px] flex items-center justify-center text-muted-foreground">
+                    Nenhum dado disponível
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Table summary */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Detalhamento por Produto</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingProduto ? (
+                  <Skeleton className="h-[200px] w-full" />
+                ) : mrrByProduto && mrrByProduto.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b">
+                          <th className="text-left py-2 font-medium">Produto</th>
+                          <th className="text-right py-2 font-medium">Contrato Lexos</th>
+                          <th className="text-right py-2 font-medium">%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mrrByProduto.map((item, idx) => (
+                          <tr key={idx} className="border-b last:border-0">
+                            <td className="py-2 flex items-center gap-2">
+                              <span
+                                className="w-3 h-3 rounded-sm inline-block"
+                                style={{ backgroundColor: COLORS[idx % COLORS.length] }}
+                              />
+                              {item.produto}
+                            </td>
+                            <td className="text-right py-2 font-mono">
+                              {formatCurrency(item.mrr)}
+                            </td>
+                            <td className="text-right py-2 text-muted-foreground">
+                              {totalMRR > 0
+                                ? ((item.mrr / totalMRR) * 100).toFixed(1)
+                                : "0"}
+                              %
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t font-semibold">
+                          <td className="py-2">Total</td>
+                          <td className="text-right py-2 font-mono">
+                            {formatCurrency(totalMRR)}
+                          </td>
+                          <td className="text-right py-2">100%</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground text-center py-8">
+                    Nenhum dado disponível
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Detalhamento por Agrupador</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingAgrupador ? (
+                  <Skeleton className="h-[200px] w-full" />
+                ) : mrrByAgrupador && mrrByAgrupador.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b">
+                          <th className="text-left py-2 font-medium">Agrupador</th>
+                          <th className="text-right py-2 font-medium">Contrato Lexos</th>
+                          <th className="text-right py-2 font-medium">%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mrrByAgrupador.map((item, idx) => {
+                          const totalAgrupador =
+                            mrrByAgrupador.reduce((s, i) => s + i.mrr, 0) || 1;
+                          return (
+                            <tr key={idx} className="border-b last:border-0">
+                              <td className="py-2 flex items-center gap-2">
+                                <span
+                                  className="w-3 h-3 rounded-sm inline-block"
+                                  style={{
+                                    backgroundColor: COLORS[idx % COLORS.length],
+                                  }}
+                                />
+                                {item.agrupador}
+                              </td>
+                              <td className="text-right py-2 font-mono">
+                                {formatCurrency(item.mrr)}
+                              </td>
+                              <td className="text-right py-2 text-muted-foreground">
+                                {((item.mrr / totalAgrupador) * 100).toFixed(1)}%
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t font-semibold">
+                          <td className="py-2">Total</td>
+                          <td className="text-right py-2 font-mono">
+                            {formatCurrency(
+                              mrrByAgrupador.reduce((s, i) => s + i.mrr, 0)
+                            )}
+                          </td>
+                          <td className="text-right py-2">100%</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground text-center py-8">
+                    Nenhum dado disponível
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Contrato Lexos por Plano */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Contrato Lexos por Plano</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingPlano ? (
+                  <Skeleton className="h-[300px] w-full" />
+                ) : mrrByPlano && mrrByPlano.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={mrrByPlano} layout="vertical" margin={{ left: 80 }}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                      <XAxis type="number" tickFormatter={(v: number) => `R$ ${(v / 1000).toFixed(0)}k`} />
+                      <YAxis type="category" dataKey="plano" width={80} tick={{ fontSize: 11 }} />
+                      <Tooltip formatter={(v: number) => [`R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`, "Contrato Lexos"]} />
+                      <Bar dataKey="mrr" radius={[0, 4, 4, 0]}>
+                        {mrrByPlano.map((_: any, index: number) => (
+                          <Cell key={index} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="text-muted-foreground text-center py-8">
+                    Nenhum dado disponível. Preencha a coluna &quot;Plano&quot; no cadastro de Tipo Contrato.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Detalhamento Contrato Lexos por Plano</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingPlano ? (
+                  <Skeleton className="h-[300px] w-full" />
+                ) : mrrByPlano && mrrByPlano.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b">
+                          <th className="text-left py-2 font-medium">Plano</th>
+                          <th className="text-right py-2 font-medium">Clientes</th>
+                          <th className="text-right py-2 font-medium">Contrato Lexos</th>
+                          <th className="text-right py-2 font-medium">%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mrrByPlano.map((item: any, idx: number) => {
+                          const totalPlanoMRR = mrrByPlano.reduce((s: number, i: any) => s + i.mrr, 0) || 1;
+                          return (
+                            <tr key={idx} className="border-b last:border-0">
+                              <td className="py-2 flex items-center gap-2">
+                                <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                                {item.plano}
+                              </td>
+                              <td className="text-right py-2">{item.clientes}</td>
+                              <td className="text-right py-2">R$ {item.mrr.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
+                              <td className="text-right py-2">{((item.mrr / totalPlanoMRR) * 100).toFixed(1)}%</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t font-medium">
+                          <td className="py-2">Total</td>
+                          <td className="text-right py-2">{mrrByPlano.reduce((s: number, i: any) => s + i.clientes, 0)}</td>
+                          <td className="text-right py-2">R$ {mrrByPlano.reduce((s: number, i: any) => s + i.mrr, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
+                          <td className="text-right py-2">100%</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground text-center py-8">
+                    Nenhum dado disponível
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+      </Tabs>
 
       {/* Waterfall Drill-Down Modal */}
       <Dialog open={!!wfDrillDown} onOpenChange={(open) => !open && setWfDrillDown(null)}>
@@ -580,7 +1007,6 @@ export default function Analytics() {
             ) : wfDrillDownData && wfDrillDownData.length > 0 ? (
               <div className="h-full drill-down-scroll">
                 <div className="min-w-[900px]">
-                  {/* Churn e Novas Vendas: agrupado por organização */}
                   {(wfDrillDown?.componente === 'churn' || wfDrillDown?.componente === 'novasVendas') ? (
                     <Table>
                       <TableHeader>
@@ -656,7 +1082,6 @@ export default function Analytics() {
                       </TableBody>
                     </Table>
                   ) : (
-                    /* Outros componentes: por cliente individual */
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -736,82 +1161,7 @@ export default function Analytics() {
         </DialogContent>
       </Dialog>
 
-      {/* NMRR, Churn e Expansion */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Novos Contratos, Churn e Expansion (a partir de Jan/2026)</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loadingMovements ? (
-            <Skeleton className="h-[300px] w-full" />
-          ) : errorMovements ? (
-            <div className="h-[300px] flex flex-col items-center justify-center text-destructive gap-2">
-              <p className="text-sm">Erro ao carregar dados</p>
-              <button onClick={() => refetchMovements()} className="text-xs underline hover:no-underline">Tentar novamente</button>
-            </div>
-          ) : movementsData.length > 0 ? (
-            <>
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart
-                  data={movementsData}
-                  margin={{ top: 10, right: 30, left: 10, bottom: 10 }}
-                  onClick={(state) => {
-                    if (state?.activePayload?.[0]?.payload?.mes) {
-                      setSelectedMonth(state.activePayload[0].payload.mes);
-                    }
-                  }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
-                  <Tooltip content={<MultiLineTooltip />} />
-                  <Legend />
-                  <Bar dataKey="Novos Contratos" fill="#00994D" radius={[4, 4, 0, 0]} cursor="pointer" />
-                  <Bar dataKey="Churn" fill="#CC3333" radius={[4, 4, 0, 0]} cursor="pointer" />
-                  <Bar dataKey="Expansion" fill="#0066CC" radius={[4, 4, 0, 0]} cursor="pointer" />
-                </BarChart>
-              </ResponsiveContainer>
-              {selectedMonth && (
-                <div className="mt-3 p-3 border border-border rounded-lg bg-muted/30">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">Mês selecionado: <span className="font-semibold">{formatMonthLabel(selectedMonth)}</span></p>
-                    <button onClick={() => setSelectedMonth(null)} className="text-xs text-muted-foreground hover:text-foreground">✕</button>
-                  </div>
-                  <div className="flex gap-2 mt-2">
-                    <button
-                      onClick={() => setDrillDown({ tipo: 'newMRR', mes: selectedMonth })}
-                      className="text-xs px-3 py-1.5 rounded-md bg-green-100 text-green-800 hover:bg-green-200 transition-colors font-medium"
-                    >
-                      Ver Novos Contratos
-                    </button>
-                    <button
-                      onClick={() => setDrillDown({ tipo: 'churn', mes: selectedMonth })}
-                      className="text-xs px-3 py-1.5 rounded-md bg-red-100 text-red-800 hover:bg-red-200 transition-colors font-medium"
-                    >
-                      Ver Churn
-                    </button>
-                    <button
-                      onClick={() => setDrillDown({ tipo: 'expansion', mes: selectedMonth })}
-                      className="text-xs px-3 py-1.5 rounded-md bg-blue-100 text-blue-800 hover:bg-blue-200 transition-colors font-medium"
-                    >
-                      Ver Expansion
-                    </button>
-                  </div>
-                </div>
-              )}
-              {!selectedMonth && (
-                <p className="text-xs text-muted-foreground mt-2 text-center">Clique em uma barra para ver os detalhes por categoria</p>
-              )}
-            </>
-          ) : (
-            <div className="h-[300px] flex items-center justify-center text-muted-foreground">
-              Nenhum dado disponível
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Drill-down Modal */}
+      {/* Drill-down Modal for Movements */}
       <Dialog open={!!drillDown} onOpenChange={(open) => !open && setDrillDown(null)}>
         <DialogContent className="max-w-6xl sm:max-w-none w-[95vw] max-h-[85vh] overflow-hidden flex flex-col">
           <DialogHeader>
@@ -907,394 +1257,6 @@ export default function Analytics() {
           </div>
         </DialogContent>
       </Dialog>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Contrato Lexos por Produto - Bar Chart */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Contrato Lexos por Produto</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loadingProduto ? (
-              <Skeleton className="h-[350px] w-full" />
-            ) : errorProduto ? (
-              <div className="h-[350px] flex flex-col items-center justify-center text-destructive gap-2">
-                <p className="text-sm">Erro ao carregar dados</p>
-                <button onClick={() => refetchProduto()} className="text-xs underline hover:no-underline">Tentar novamente</button>
-              </div>
-            ) : mrrByProduto && mrrByProduto.length > 0 ? (
-              <ResponsiveContainer width="100%" height={350}>
-                <BarChart
-                  data={mrrByProduto}
-                  margin={{ top: 10, right: 10, left: 10, bottom: 60 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                  <XAxis
-                    dataKey="produto"
-                    angle={-35}
-                    textAnchor="end"
-                    height={80}
-                    tick={{ fontSize: 11 }}
-                  />
-                  <YAxis
-                    tickFormatter={(v) => formatCurrency(v)}
-                    tick={{ fontSize: 11 }}
-                    width={90}
-                  />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="mrr" radius={[4, 4, 0, 0]}>
-                    {mrrByProduto.map((_, index) => (
-                      <Cell
-                        key={`cell-produto-${index}`}
-                        fill={COLORS[index % COLORS.length]}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-[350px] flex items-center justify-center text-muted-foreground">
-                Nenhum dado disponível
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Contrato Lexos por Agrupador - Pie Chart */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Contrato Lexos por Agrupador</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loadingAgrupador ? (
-              <Skeleton className="h-[350px] w-full" />
-            ) : errorAgrupador ? (
-              <div className="h-[350px] flex flex-col items-center justify-center text-destructive gap-2">
-                <p className="text-sm">Erro ao carregar dados</p>
-                <button onClick={() => refetchAgrupador()} className="text-xs underline hover:no-underline">Tentar novamente</button>
-              </div>
-            ) : mrrByAgrupador && mrrByAgrupador.length > 0 ? (
-              <ResponsiveContainer width="100%" height={350}>
-                <PieChart>
-                  <Pie
-                    data={mrrByAgrupador}
-                    cx="50%"
-                    cy="45%"
-                    outerRadius={120}
-                    dataKey="mrr"
-                    nameKey="agrupador"
-                    label={({ agrupador, percent }) =>
-                      `${agrupador} (${(percent * 100).toFixed(1)}%)`
-                    }
-                    labelLine={{ strokeWidth: 1 }}
-                  >
-                    {mrrByAgrupador.map((_, index) => (
-                      <Cell
-                        key={`cell-agrupador-${index}`}
-                        fill={COLORS[index % COLORS.length]}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend
-                    verticalAlign="bottom"
-                    height={36}
-                    formatter={(value) => (
-                      <span className="text-xs">{value}</span>
-                    )}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-[350px] flex items-center justify-center text-muted-foreground">
-                Nenhum dado disponível
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Table summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Detalhamento por Produto</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loadingProduto ? (
-              <Skeleton className="h-[200px] w-full" />
-            ) : mrrByProduto && mrrByProduto.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-2 font-medium">Produto</th>
-                      <th className="text-right py-2 font-medium">Contrato Lexos</th>
-                      <th className="text-right py-2 font-medium">%</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mrrByProduto.map((item, idx) => (
-                      <tr key={idx} className="border-b last:border-0">
-                        <td className="py-2 flex items-center gap-2">
-                          <span
-                            className="w-3 h-3 rounded-sm inline-block"
-                            style={{ backgroundColor: COLORS[idx % COLORS.length] }}
-                          />
-                          {item.produto}
-                        </td>
-                        <td className="text-right py-2 font-mono">
-                          {formatCurrency(item.mrr)}
-                        </td>
-                        <td className="text-right py-2 text-muted-foreground">
-                          {totalMRR > 0
-                            ? ((item.mrr / totalMRR) * 100).toFixed(1)
-                            : "0"}
-                          %
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t font-semibold">
-                      <td className="py-2">Total</td>
-                      <td className="text-right py-2 font-mono">
-                        {formatCurrency(totalMRR)}
-                      </td>
-                      <td className="text-right py-2">100%</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                Nenhum dado disponível
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Detalhamento por Agrupador</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loadingAgrupador ? (
-              <Skeleton className="h-[200px] w-full" />
-            ) : mrrByAgrupador && mrrByAgrupador.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-2 font-medium">Agrupador</th>
-                      <th className="text-right py-2 font-medium">Contrato Lexos</th>
-                      <th className="text-right py-2 font-medium">%</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mrrByAgrupador.map((item, idx) => {
-                      const totalAgrupador =
-                        mrrByAgrupador.reduce((s, i) => s + i.mrr, 0) || 1;
-                      return (
-                        <tr key={idx} className="border-b last:border-0">
-                          <td className="py-2 flex items-center gap-2">
-                            <span
-                              className="w-3 h-3 rounded-sm inline-block"
-                              style={{
-                                backgroundColor: COLORS[idx % COLORS.length],
-                              }}
-                            />
-                            {item.agrupador}
-                          </td>
-                          <td className="text-right py-2 font-mono">
-                            {formatCurrency(item.mrr)}
-                          </td>
-                          <td className="text-right py-2 text-muted-foreground">
-                            {((item.mrr / totalAgrupador) * 100).toFixed(1)}%
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t font-semibold">
-                      <td className="py-2">Total</td>
-                      <td className="text-right py-2 font-mono">
-                        {formatCurrency(
-                          mrrByAgrupador.reduce((s, i) => s + i.mrr, 0)
-                        )}
-                      </td>
-                      <td className="text-right py-2">100%</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                Nenhum dado disponível
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-      {/* Contrato Lexos por Plano */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Contrato Lexos por Plano</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loadingPlano ? (
-              <Skeleton className="h-[300px] w-full" />
-            ) : mrrByPlano && mrrByPlano.length > 0 ? (
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={mrrByPlano} layout="vertical" margin={{ left: 80 }}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                  <XAxis type="number" tickFormatter={(v: number) => `R$ ${(v / 1000).toFixed(0)}k`} />
-                  <YAxis type="category" dataKey="plano" width={80} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(v: number) => [`R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`, "Contrato Lexos"]} />
-                  <Bar dataKey="mrr" radius={[0, 4, 4, 0]}>
-                    {mrrByPlano.map((_: any, index: number) => (
-                      <Cell key={index} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                Nenhum dado disponível. Preencha a coluna &quot;Plano&quot; no cadastro de Tipo Contrato.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Detalhamento Contrato Lexos por Plano</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loadingPlano ? (
-              <Skeleton className="h-[300px] w-full" />
-            ) : mrrByPlano && mrrByPlano.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-2 font-medium">Plano</th>
-                      <th className="text-right py-2 font-medium">Clientes</th>
-                      <th className="text-right py-2 font-medium">Contrato Lexos</th>
-                      <th className="text-right py-2 font-medium">%</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mrrByPlano.map((item: any, idx: number) => {
-                      const totalPlanoMRR = mrrByPlano.reduce((s: number, i: any) => s + i.mrr, 0) || 1;
-                      return (
-                        <tr key={idx} className="border-b last:border-0">
-                          <td className="py-2 flex items-center gap-2">
-                            <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
-                            {item.plano}
-                          </td>
-                          <td className="text-right py-2">{item.clientes}</td>
-                          <td className="text-right py-2">R$ {item.mrr.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
-                          <td className="text-right py-2">{((item.mrr / totalPlanoMRR) * 100).toFixed(1)}%</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t font-medium">
-                      <td className="py-2">Total</td>
-                      <td className="text-right py-2">{mrrByPlano.reduce((s: number, i: any) => s + i.clientes, 0)}</td>
-                      <td className="text-right py-2">R$ {mrrByPlano.reduce((s: number, i: any) => s + i.mrr, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
-                      <td className="text-right py-2">100%</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                Nenhum dado disponível
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Distribuição de Organizações Hub por Faixa de GMV */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
-              {gmvDistribution?.meReferencia && (
-                <p className="text-sm text-muted-foreground mt-1">
-                  Referência: {gmvDistribution.meReferencia}
-                </p>
-              )}
-            </div>
-            {distinctErps && distinctErps.length > 0 && (
-              <MultiSelect
-                options={distinctErps}
-                selected={selectedErps}
-                onChange={setSelectedErps}
-                placeholder="Filtrar por ERP"
-                searchPlaceholder="Buscar ERP..."
-              />
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          {loadingGmvDist ? (
-            <Skeleton className="h-[300px] w-full" />
-          ) : gmvDistribution && gmvDistribution.ranges.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 font-medium">Faixa de GMV</th>
-                    <th className="text-right py-2 font-medium">Organizações</th>
-                    <th className="text-right py-2 font-medium">GMV Total</th>
-                    <th className="text-right py-2 font-medium">% Orgs</th>
-                    <th className="text-right py-2 font-medium">% GMV</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {gmvDistribution.ranges.map((item: any, idx: number) => {
-                    const totalOrgs = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0) || 1;
-                    const totalGmv = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0) || 1;
-                    return (
-                      <tr key={idx} className="border-b last:border-0">
-                        <td className="py-2 flex items-center gap-2">
-                          <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
-                          {item.faixa}
-                        </td>
-                        <td className="text-right py-2 font-medium">{item.quantidade}</td>
-                        <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
-                        <td className="text-right py-2">{((item.quantidade / totalOrgs) * 100).toFixed(1)}%</td>
-                        <td className="text-right py-2">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t font-medium">
-                    <td className="py-2">Total</td>
-                    <td className="text-right py-2">{gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0)}</td>
-                    <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0))}</td>
-                    <td className="text-right py-2">100%</td>
-                    <td className="text-right py-2">100%</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-center py-8">
-              Nenhum dado de GMV disponível
-            </p>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

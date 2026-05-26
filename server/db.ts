@@ -3789,6 +3789,7 @@ export interface GmvRangeItem {
   max: number;
   quantidade: number;
   gmvTotal: number;
+  faturamento: number;
 }
 
 export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges: GmvRangeItem[]; meReferencia: string | null }> {
@@ -3849,16 +3850,57 @@ export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges
     ...r,
     quantidade: 0,
     gmvTotal: 0,
+    faturamento: 0,
   }));
 
+  // Build a map of tenant_id -> gmv value for range assignment
+  const tenantGmvMap = new Map<number, number>();
   for (const row of rows) {
     const valor = Number(row.valor || 0);
     if (valor < 1000) continue;
+    tenantGmvMap.set(Number(row.tenant_id), valor);
     for (const range of ranges) {
       if (valor >= range.min && valor < range.max) {
         range.quantidade++;
         range.gmvTotal += valor;
         break;
+      }
+    }
+  }
+
+  // Get faturamento (líquido) for each tenant_id in the latest competencia
+  if (tenantGmvMap.size > 0) {
+    const fatorLiqGmv = await getFatorLiquido();
+    // Find latest competencia
+    const latestCompetResult = await db.execute(sql`
+      SELECT compet FROM totvs_faturamento WHERE compet IS NOT NULL AND compet != '' 
+      ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC LIMIT 1
+    `);
+    const latestCompet = (latestCompetResult as any)[0]?.[0]?.compet;
+    if (latestCompet) {
+      // Get faturamento by tenant via organizacoes -> clientes -> totvs_faturamento
+      const fatByTenantResult = await db.execute(sql`
+        SELECT o.tenant_id, COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqGmv}), 0) as total_fat
+        FROM totvs_faturamento tf
+        JOIN planos p ON p.codigo_produto = tf.produto
+        JOIN clientes c ON c.codigo_t = tf.cliente_fatu
+        JOIN organizacoes o ON o.codigo_t = c.codigo_t
+        WHERE tf.compet = ${latestCompet} AND o.tenant_id IS NOT NULL
+        GROUP BY o.tenant_id
+      `);
+      const fatRows2 = (fatByTenantResult as any)[0] || [];
+      for (const fr of fatRows2) {
+        const tenantId = Number(fr.tenant_id);
+        const fatVal = Number(fr.total_fat) || 0;
+        const gmvVal = tenantGmvMap.get(tenantId);
+        if (gmvVal && gmvVal >= 1000) {
+          for (const range of ranges) {
+            if (gmvVal >= range.min && gmvVal < range.max) {
+              range.faturamento += fatVal;
+              break;
+            }
+          }
+        }
       }
     }
   }
