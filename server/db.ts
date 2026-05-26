@@ -4776,10 +4776,11 @@ export async function getReceitaContabilList(params: {
     const compet = `${mesNum}/${ano}`;
 
     const fatResult = await db.execute(sql`
-      SELECT cliente_fatu, SUM(CAST(val_liqd AS DECIMAL(15,2))) as total_liqd
-      FROM totvs_faturamento
-      WHERE compet = ${compet}
-      GROUP BY cliente_fatu
+      SELECT tf.cliente_fatu, SUM(CAST(tf.val_liqd AS DECIMAL(15,2))) as total_liqd
+      FROM totvs_faturamento tf
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE tf.compet = ${compet}
+      GROUP BY tf.cliente_fatu
     `);
     const fatRows = (fatResult as any)[0] || [];
     for (const r of fatRows) {
