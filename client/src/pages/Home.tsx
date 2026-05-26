@@ -66,6 +66,7 @@ export default function Home() {
   const [dataContratacaoDe, setDataContratacaoDe] = useState<string>("");
   const [dataContratacaoAte, setDataContratacaoAte] = useState<string>("");
   const [isExporting, setIsExporting] = useState(false);
+  const [tipoFaturamento, setTipoFaturamento] = useState<'liquido' | 'bruto'>('bruto');
 
   // Handle URL params for deep linking from Analytics drill-down
   useEffect(() => {
@@ -105,6 +106,7 @@ export default function Home() {
     planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
     dataContratacaoDe: dataContratacaoDe || undefined,
     dataContratacaoAte: dataContratacaoAte || undefined,
+    tipoFaturamento,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
@@ -162,6 +164,7 @@ export default function Home() {
         planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
         dataContratacaoDe: dataContratacaoDe || undefined,
         dataContratacaoAte: dataContratacaoAte || undefined,
+        tipoFaturamento,
       });
 
       if (!exportData || exportData.rows.length === 0) {
@@ -249,7 +252,7 @@ export default function Home() {
           )}
           {data?.totalReceita !== undefined && data.totalReceita > 0 && (
             <Badge variant="outline" className="text-xs font-normal">
-              Faturamento{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
+              {tipoFaturamento === 'liquido' ? 'Fat. Líquido' : 'Fat. Bruto'}{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
             </Badge>
           )}
           <Button
@@ -421,6 +424,23 @@ export default function Home() {
           )}
         </div>
 
+        {/* Tipo Faturamento */}
+        <Select
+          value={tipoFaturamento}
+          onValueChange={(val: 'liquido' | 'bruto') => {
+            setTipoFaturamento(val);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[130px] md:w-[160px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="bruto">Fat. Bruto</SelectItem>
+            <SelectItem value="liquido">Fat. Líquido</SelectItem>
+          </SelectContent>
+        </Select>
+
         {/* Inconsistency Filter */}
         <Select
           value={inconsistencia}
@@ -527,6 +547,7 @@ export default function Home() {
                       )
                     }
                     onOrgFilter={handleOrgFilter}
+                    tipoFaturamento={tipoFaturamento}
                   />
                 ))}
               </TableBody>
@@ -590,11 +611,13 @@ function ClienteRow({
   isExpanded,
   onToggle,
   onOrgFilter,
+  tipoFaturamento,
 }: {
   cliente: any;
   isExpanded: boolean;
   onToggle: () => void;
   onOrgFilter: (orgId: string, orgNome: string) => void;
+  tipoFaturamento: 'liquido' | 'bruto';
 }) {
   return (
     <>
@@ -677,6 +700,7 @@ function ClienteRow({
           codigoT={cliente.codigo_t}
           cliente={cliente}
           onOrgFilter={onOrgFilter}
+          tipoFaturamento={tipoFaturamento}
         />
       )}
     </>
@@ -687,12 +711,14 @@ function ClienteDetailRow({
   codigoT,
   cliente,
   onOrgFilter,
+  tipoFaturamento,
 }: {
   codigoT: string;
   cliente: any;
   onOrgFilter: (orgId: string, orgNome: string) => void;
+  tipoFaturamento: 'liquido' | 'bruto';
 }) {
-  const { data, isLoading } = trpc.clientes.detail.useQuery({ codigoT });
+  const { data, isLoading } = trpc.clientes.detail.useQuery({ codigoT, tipoFaturamento });
   const [showContratos, setShowContratos] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 

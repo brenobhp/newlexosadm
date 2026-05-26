@@ -561,3 +561,8 @@
 - [x] Backend: query para clientes com receita contábil no último mês mas sem faturamento no mesmo período
 - [x] Backend: query para clientes com faturamento no último mês mas sem receita contábil no mesmo período
 - [x] Frontend: adicionar os dois novos filtros de inconsistência na tela de clientes
+
+## Seletor Faturamento Líquido/Bruto
+- [x] Backend: suportar parâmetro tipoFaturamento (liquido/bruto) nas queries de clientes e organizações
+- [x] Frontend Clientes: seletor de tipo de faturamento, coluna, tabela expandida e total no topo
+- [x] Frontend Organizações: seletor de tipo de faturamento, coluna, tabela expandida e total no topo

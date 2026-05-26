@@ -157,6 +157,7 @@ export interface ClienteListParams {
   planoFilter?: string[];
   dataContratacaoDe?: string;
   dataContratacaoAte?: string;
+  tipoFaturamento?: 'liquido' | 'bruto';
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -576,11 +577,12 @@ export async function getClientesList(params: ClienteListParams) {
     LIMIT 1
   `);
   const latestCompet = (fatLatestResult as any)[0]?.[0]?.compet || null;
+  const fatCol = params.tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
   let totalReceita = 0;
   let receitaMes: string | null = null;
   if (latestCompet) {
     const fatTotalResult = await db.execute(sql`
-      SELECT COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0) as total_fat
+      SELECT COALESCE(SUM(CAST(${sql.raw(`tf.${fatCol}`)} AS DECIMAL(14,2))), 0) as total_fat
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.compet = ${latestCompet}
@@ -679,7 +681,7 @@ export async function getClientesList(params: ClienteListParams) {
         AND o2.codigo_t IS NOT NULL
       ) as org_outros_clientes,
       (
-        SELECT COALESCE(SUM(CAST(tf_fat.val_liqd AS DECIMAL(14,2))), 0)
+        SELECT COALESCE(SUM(CAST(${sql.raw(`tf_fat.${fatCol}`)} AS DECIMAL(14,2))), 0)
         FROM totvs_faturamento tf_fat
         JOIN planos p_fat ON p_fat.codigo_produto = tf_fat.produto
         WHERE tf_fat.cliente_fatu = c.codigo_t
@@ -702,15 +704,16 @@ export async function getClientesList(params: ClienteListParams) {
   return { data, total, totalMRR, totalReceita, receitaMes };
 }
 
-export async function getClienteDetail(codigoT: string) {
+export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return null;
+  const fatColDetail = tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
 
   // Get faturamento by month (from totvs_faturamento, only products registered in planos/tipo contrato)
   const fatResult = await db.execute(sql`
     SELECT 
       tf.compet,
-      SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
+      SUM(CAST(${sql.raw(`tf.${fatColDetail}`)} AS DECIMAL(14,2))) as total
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.cliente_fatu = ${codigoT}
@@ -732,7 +735,7 @@ export async function getClienteDetail(codigoT: string) {
     SELECT 
       tf.compet,
       p.agrupador,
-      SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
+      SUM(CAST(${sql.raw(`tf.${fatColDetail}`)} AS DECIMAL(14,2))) as total
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.cliente_fatu = ${codigoT}
@@ -3055,10 +3058,11 @@ export async function getClientesExport(params: ClienteListParams) {
   }
 
   // 4. Get faturamento for all clients in the latest competencia (JOIN with planos)
+  const fatColExport = params.tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
   let faturamentoMap: Record<string, number> = {};
   if (latestFatCompet) {
     const fatResult = await db.execute(sql`
-      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as total
+      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(CAST(${sql.raw(`tf.${fatColExport}`)} AS DECIMAL(14,2))), 0) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
@@ -3331,9 +3335,10 @@ export async function getPedidosHubData() {
  * - Último GMV: value from the latest month available in gmv_hub for this tenant
  * - Contrato Ativo: whether any linked client has an active contract with a registered tipo_contrato
  */
-export async function getOrganizacoesHub(search?: string) {
+export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null, latestFatCompet: null };
+  const fatColOrg = tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
 
   // First, find the latest month/year available in gmv_hub globally
   const latestGmvResult = await db.execute(sql`
@@ -3474,7 +3479,7 @@ export async function getOrganizacoesHub(search?: string) {
     LEFT JOIN (
       SELECT 
         o.organizacao_id,
-        SUM(CAST(tf.val_total AS DECIMAL(14,2))) as faturamento
+        SUM(CAST(${sql.raw(`tf.${fatColOrg}`)} AS DECIMAL(14,2))) as faturamento
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto
@@ -3584,9 +3589,10 @@ export async function getOrganizacoesHub(search?: string) {
  * - Pedidos and GMV by month
  * - Faturamento by month (from totvs_faturamento, only products with tipo_contrato registered)
  */
-export async function getOrganizacaoHubDetail(organizacaoId: string) {
+export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return null;
+  const fatColOrgDetail = tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
 
   // Get the org info including tenant_id
   const orgResult = await db.execute(sql`
@@ -3689,7 +3695,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
     const fatResult = await db.execute(sql`
       SELECT 
         tf.compet,
-        SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
+        SUM(CAST(${sql.raw(`tf.${fatColOrgDetail}`)} AS DECIMAL(14,2))) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
@@ -3707,7 +3713,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string) {
       SELECT 
         tf.compet,
         COALESCE(p.agrupador, 'Outros') as agrupador,
-        SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
+        SUM(CAST(${sql.raw(`tf.${fatColOrgDetail}`)} AS DECIMAL(14,2))) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})

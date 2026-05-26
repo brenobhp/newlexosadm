@@ -90,6 +90,7 @@ export default function OrganizacoesHub() {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [isCopying, setIsCopying] = useState(false);
   const [inconsistencia, setInconsistencia] = useState<string>("none");
+  const [tipoFaturamento, setTipoFaturamento] = useState<'liquido' | 'bruto'>('bruto');
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -100,7 +101,7 @@ export default function OrganizacoesHub() {
   }, [search]);
 
   const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery(
-    { search: debouncedSearch || undefined },
+    { search: debouncedSearch || undefined, tipoFaturamento },
   );
 
 
@@ -290,7 +291,7 @@ export default function OrganizacoesHub() {
             )}
             {totalFat > 0 && (
               <span className="ml-3 font-medium text-foreground">
-                Faturamento ({latestFatLabel}): {formatCurrency(totalFat)}
+                {tipoFaturamento === 'liquido' ? 'Fat. Líquido' : 'Fat. Bruto'} ({latestFatLabel}): {formatCurrency(totalFat)}
               </span>
             )}
           </p>
@@ -318,8 +319,25 @@ export default function OrganizacoesHub() {
         </div>
       </div>
 
-      {/* Inconsistency filter */}
-      <div className="flex items-center gap-2">
+      {/* Filters */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {/* Tipo Faturamento */}
+        <Select
+          value={tipoFaturamento}
+          onValueChange={(val: 'liquido' | 'bruto') => {
+            setTipoFaturamento(val);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[130px] md:w-[160px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="bruto">Fat. Bruto</SelectItem>
+            <SelectItem value="liquido">Fat. Líquido</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Inconsistency filter */}
         <Select
           value={inconsistencia}
           onValueChange={(val: string) => {
@@ -410,6 +428,7 @@ export default function OrganizacoesHub() {
                     )
                   }
                   latestFatLabel={latestFatLabel}
+                  tipoFaturamento={tipoFaturamento}
                 />
               ))
             )}
@@ -455,11 +474,13 @@ function OrgRow({
   isExpanded,
   onToggle,
   latestFatLabel,
+  tipoFaturamento,
 }: {
   org: any;
   isExpanded: boolean;
   onToggle: () => void;
   latestFatLabel: string;
+  tipoFaturamento: 'liquido' | 'bruto';
 }) {
   return (
     <>
@@ -554,7 +575,7 @@ function OrgRow({
       {isExpanded && (
         <TableRow>
           <TableCell colSpan={8} className="p-0 bg-muted/10">
-            <OrgDetail organizacaoId={org.organizacao_id} />
+            <OrgDetail organizacaoId={org.organizacao_id} tipoFaturamento={tipoFaturamento} />
           </TableCell>
         </TableRow>
       )}
@@ -562,9 +583,9 @@ function OrgRow({
   );
 }
 
-function OrgDetail({ organizacaoId }: { organizacaoId: string }) {
+function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; tipoFaturamento: 'liquido' | 'bruto' }) {
   const { data, isLoading } = trpc.organizacoesHub.detail.useQuery(
-    { organizacaoId },
+    { organizacaoId, tipoFaturamento },
     { enabled: !!organizacaoId }
   );
   const scrollRef = useRef<HTMLDivElement>(null);

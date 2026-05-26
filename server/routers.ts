@@ -103,6 +103,7 @@ export const appRouter = router({
           planoFilter: z.array(z.string()).optional(),
           dataContratacaoDe: z.string().optional(),
           dataContratacaoAte: z.string().optional(),
+          tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto'),
         })
       )
       .query(async ({ input }) => {
@@ -110,9 +111,9 @@ export const appRouter = router({
       }),
 
     detail: protectedProcedure
-      .input(z.object({ codigoT: z.string() }))
+      .input(z.object({ codigoT: z.string(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto') }))
       .query(async ({ input }) => {
-        return getClienteDetail(input.codigoT);
+        return getClienteDetail(input.codigoT, input.tipoFaturamento);
       }),
 
     inconsistencias: protectedProcedure
@@ -174,6 +175,7 @@ export const appRouter = router({
           planoFilter: z.array(z.string()).optional(),
           dataContratacaoDe: z.string().optional(),
           dataContratacaoAte: z.string().optional(),
+          tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto'),
         })
       )
       .query(async ({ input }) => {
@@ -483,9 +485,9 @@ export const appRouter = router({
   // ========== ORGANIZAÇÕES HUB ==========
   organizacoesHub: router({
     list: protectedProcedure
-      .input(z.object({ search: z.string().optional() }).optional())
+      .input(z.object({ search: z.string().optional(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto') }).optional())
       .query(async ({ input }) => {
-        return getOrganizacoesHub(input?.search || undefined);
+        return getOrganizacoesHub(input?.search || undefined, input?.tipoFaturamento || 'bruto');
       }),
 
     inconsistencias: protectedProcedure
@@ -494,9 +496,9 @@ export const appRouter = router({
       }),
 
     detail: protectedProcedure
-      .input(z.object({ organizacaoId: z.string() }))
+      .input(z.object({ organizacaoId: z.string(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto') }))
       .query(async ({ input }) => {
-        return getOrganizacaoHubDetail(input.organizacaoId);
+        return getOrganizacaoHubDetail(input.organizacaoId, input.tipoFaturamento);
       }),
   }),
 
