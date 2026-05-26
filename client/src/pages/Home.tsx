@@ -181,7 +181,7 @@ export default function Home() {
       for (const agr of agrupadores) {
         headers.push(`Receita ${agr}`);
       }
-      headers.push('Pedido Full', 'Pedido Coleta');
+      headers.push('Pedido Full', 'Pedido Coleta', 'Últ. Sync Faturamento', 'Últ. Sync Contratos');
 
       // Build rows
       const lines = [headers.join('\t')];
@@ -208,6 +208,8 @@ export default function Home() {
         cells.push(
           Number(row.pedido_full || 0) ? Number(row.pedido_full).toFixed(2).replace('.', ',') : '',
           Number(row.pedido_coleta || 0) ? Number(row.pedido_coleta).toFixed(2).replace('.', ',') : '',
+          row.ultima_sync_faturamento ? new Date(row.ultima_sync_faturamento).toLocaleString('pt-BR') : '',
+          row.ultima_sync_contratos ? new Date(row.ultima_sync_contratos).toLocaleString('pt-BR') : '',
         );
         lines.push(cells.join('\t'));
       }

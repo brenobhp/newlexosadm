@@ -496,3 +496,10 @@
 
 ## Badge "Não encontrado TOTVS" na linha do cliente
 - [x] Badge visual "Não encontrado TOTVS" na linha do cliente na tela de Clientes quando tem inconsistência client_not_found ativa
+
+## Campos última sincronização no cliente
+- [x] Adicionar campo ultima_sync_faturamento (datetime) na tabela clientes
+- [x] Adicionar campo ultima_sync_contratos (datetime) na tabela clientes
+- [x] Atualizar importação de faturamento para gravar ultima_sync_faturamento nos clientes importados com sucesso
+- [x] Atualizar importação de contratos para gravar ultima_sync_contratos nos clientes importados com sucesso
+- [x] Incluir ultima_sync_faturamento e ultima_sync_contratos como colunas na exportação (clipboard/TSV) dos clientes

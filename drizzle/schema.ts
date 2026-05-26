@@ -42,6 +42,8 @@ export const clientes = mysqlTable("clientes", {
   cnpj: varchar("cnpj", { length: 20 }),
   ativo: varchar("ativo", { length: 10 }),
   mrrReal: decimal("mrr_real", { precision: 14, scale: 2 }),
+  ultimaSyncFaturamento: timestamp("ultima_sync_faturamento"),
+  ultimaSyncContratos: timestamp("ultima_sync_contratos"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
 });

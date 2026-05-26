@@ -2821,7 +2821,9 @@ export async function getClientesExport(params: ClienteListParams) {
       ) as organizacao_nome,
       (
         SELECT o.tenant_id FROM organizacoes o WHERE o.codigo_t = c.codigo_t AND o.tenant_id IS NOT NULL LIMIT 1
-      ) as tenant_id
+      ) as tenant_id,
+      c.ultima_sync_faturamento,
+      c.ultima_sync_contratos
     FROM clientes c
     WHERE ${whereClause}
     ORDER BY c.nome ASC

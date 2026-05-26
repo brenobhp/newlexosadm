@@ -319,6 +319,12 @@ export const contratosRouter = router({
 
         const result = await upsertContratos(mapped);
 
+        // Update ultima_sync_contratos for the client on successful import
+        await db.execute(sql`
+          UPDATE clientes SET ultima_sync_contratos = NOW()
+          WHERE codigo_t = ${clientCode}
+        `);
+
         await db.execute(sql`
           UPDATE contratos_jobs 
           SET success_count = success_count + 1,
@@ -330,7 +336,12 @@ export const contratosRouter = router({
         return { success: true, saved: result.inserted + result.updated };
       }
 
-      // No records, no error — client had no contracts
+      // No records, no error — client had no contracts. Still update sync date.
+      await db.execute(sql`
+        UPDATE clientes SET ultima_sync_contratos = NOW()
+        WHERE codigo_t = ${clientCode}
+      `);
+
       await db.execute(sql`
         UPDATE contratos_jobs 
         SET success_count = success_count + 1,

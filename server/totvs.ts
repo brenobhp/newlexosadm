@@ -171,6 +171,12 @@ export async function appendJobResults(
       }
     }
 
+    // Update ultima_sync_faturamento for the client on successful import
+    await db.execute(sql`
+      UPDATE clientes SET ultima_sync_faturamento = NOW()
+      WHERE codigo_t = ${cleanCode}
+    `);
+
     if (isRetry) {
       // On retry success: don't increment processed_clients, but fix counts
       // (error_count was already incremented on first attempt, now we convert to success)
