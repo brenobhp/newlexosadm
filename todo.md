@@ -486,3 +486,10 @@
 ## Novas inconsistências na tela de clientes
 - [x] "Fat s/ Organização" — cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
 - [x] "Contrato s/ Organização" — cliente com contrato ativo sem vínculo com organização
+
+## Tooltip faturamento por agrupador na tela de clientes
+- [x] Tooltip com total por agrupador ao passar mouse nas células de faturamento na expansão do cliente (tela Clientes)
+
+## Tooltip faturamento + Inconsistência "Não encontrado TOTVS"
+- [x] Tooltip com total por agrupador ao passar mouse nas células de faturamento na expansão do cliente (tela Clientes)
+- [x] Nova inconsistência "Não encontrado TOTVS" na tela de clientes (tag + filtro)

@@ -26,6 +26,11 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import {
   ChevronDown,
   ChevronRight,
   ChevronLeft,
@@ -438,6 +443,9 @@ export default function Home() {
             </SelectItem>
             <SelectItem value="contratoSemOrg">
               Contrato s/ Organização ({inconsistencyCounts?.contratoSemOrg ?? "..."})
+            </SelectItem>
+            <SelectItem value="naoEncontradoTotvs">
+              Não encontrado TOTVS ({inconsistencyCounts?.naoEncontradoTotvs ?? "..."})
             </SelectItem>
           </SelectContent>
         </Select>
@@ -859,11 +867,56 @@ function ClienteDetailRow({
                           const sorted = Array.from(allKeys.entries()).sort((a, b) => a[1] - b[1]);
                           const receitaMap = new Map<string, number>();
                           sortedReceita.forEach((r: any) => receitaMap.set(normalizeKey(r.mes, r.ano), Number(r.valor)));
-                          return sorted.map(([key]) => (
-                            <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
-                              {receitaMap.has(key) ? formatCurrency(receitaMap.get(key)!) : <span className="text-muted-foreground/40">—</span>}
-                            </td>
-                          ));
+                          // Build agrupador breakdown map
+                          const fatByAgrupadorMap = new Map<string, { agrupador: string; total: number }[]>();
+                          data.faturamentoByAgrupador?.forEach((f: any) => {
+                            const k = normalizeKey(f.mes, f.ano);
+                            if (!k) return;
+                            const list = fatByAgrupadorMap.get(k) || [];
+                            list.push({ agrupador: f.agrupador, total: f.total });
+                            fatByAgrupadorMap.set(k, list);
+                          });
+                          return sorted.map(([key]) => {
+                            const val = receitaMap.get(key);
+                            const breakdown = fatByAgrupadorMap.get(key);
+                            if (!val) {
+                              return (
+                                <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
+                                  <span className="text-muted-foreground/40">—</span>
+                                </td>
+                              );
+                            }
+                            return (
+                              <td key={key} className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap">
+                                <HoverCard openDelay={200} closeDelay={100}>
+                                  <HoverCardTrigger asChild>
+                                    <span className="cursor-default underline decoration-dotted underline-offset-2 decoration-muted-foreground/50">
+                                      {formatCurrency(val)}
+                                    </span>
+                                  </HoverCardTrigger>
+                                  <HoverCardContent className="w-auto min-w-[180px] p-3" side="top">
+                                    <p className="text-xs font-medium mb-2 text-muted-foreground">Faturamento {key}</p>
+                                    {breakdown && breakdown.length > 0 ? (
+                                      <div className="space-y-1">
+                                        {breakdown.sort((a, b) => b.total - a.total).map((item, idx) => (
+                                          <div key={idx} className="flex justify-between gap-4 text-xs">
+                                            <span className="text-foreground truncate max-w-[140px]">{item.agrupador}</span>
+                                            <span className="font-medium tabular-nums whitespace-nowrap">{formatCurrency(item.total)}</span>
+                                          </div>
+                                        ))}
+                                        <div className="border-t pt-1 mt-1 flex justify-between gap-4 text-xs font-medium">
+                                          <span>Total</span>
+                                          <span className="tabular-nums">{formatCurrency(val)}</span>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <p className="text-xs text-muted-foreground">{formatCurrency(val)}</p>
+                                    )}
+                                  </HoverCardContent>
+                                </HoverCard>
+                              </td>
+                            );
+                          });
                         })()}
                       </tr>
                     )}

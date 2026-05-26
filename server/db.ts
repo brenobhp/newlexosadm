@@ -372,6 +372,14 @@ export async function getClientesList(params: ClienteListParams) {
       ) AND NOT EXISTS (
         SELECT 1 FROM organizacoes o_cso WHERE o_cso.codigo_t = c.codigo_t
       )`;
+    } else if (params.inconsistencia === 'naoEncontradoTotvs') {
+      // Cliente não encontrado TOTVS
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM client_inconsistencies ci_net
+        WHERE ci_net.codigo_t = c.codigo_t
+        AND ci_net.type = 'client_not_found'
+        AND ci_net.resolved_at IS NULL
+      )`;
     }
   }
 
@@ -654,6 +662,27 @@ export async function getClienteDetail(codigoT: string) {
     return { mes: MONTHS[monthNum] || parts[0], ano, valor: Number(r.total || 0) };
   });
 
+  // Get faturamento by month AND agrupador (for tooltip breakdown)
+  const fatByAgrupadorResult = await db.execute(sql`
+    SELECT 
+      tf.compet,
+      p.agrupador,
+      SUM(CAST(tf.val_total AS DECIMAL(14,2))) as total
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.cliente_fatu = ${codigoT}
+    AND tf.compet IS NOT NULL AND tf.compet != ''
+    GROUP BY tf.compet, p.agrupador
+    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
+  `);
+  const faturamentoByAgrupador = ((fatByAgrupadorResult as any)[0] || []).map((r: any) => {
+    const parts = (r.compet || '').split('/');
+    const monthNum = parseInt(parts[0] || '0', 10);
+    const ano = parseInt(parts[1] || '0', 10);
+    const MONTHS = ['', 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+    return { mes: MONTHS[monthNum] || parts[0], ano, agrupador: r.agrupador || 'Outros', total: Number(r.total || 0) };
+  });
+
   // Get organizacao (tenant_id)
   const org = await db
     .select()
@@ -710,6 +739,7 @@ export async function getClienteDetail(codigoT: string) {
 
   return {
     receita: faturamento,
+    faturamentoByAgrupador,
     organizacao: orgData,
     contratos: contratosAtivos,
     pedidosHub,
@@ -1101,6 +1131,19 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
+  // 10. Cliente não encontrado TOTVS (client_inconsistencies com type='client_not_found' não resolvida)
+  const naoEncontradoTotvsResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE ${baseWhere}
+    AND EXISTS (
+      SELECT 1 FROM client_inconsistencies ci
+      WHERE ci.codigo_t = c.codigo_t
+      AND ci.type = 'client_not_found'
+      AND ci.resolved_at IS NULL
+    )
+  `);
+
   return {
     semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
     semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
@@ -1111,6 +1154,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     faturamentoSemReceita: Number((faturamentoSemReceitaResult as any)[0]?.[0]?.total || 0),
     fatSemOrg: Number((fatSemOrgResult as any)[0]?.[0]?.total || 0),
     contratoSemOrg: Number((contratoSemOrgResult as any)[0]?.[0]?.total || 0),
+    naoEncontradoTotvs: Number((naoEncontradoTotvsResult as any)[0]?.[0]?.total || 0),
   };
 }
 
@@ -1376,6 +1420,19 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       )
       AND NOT EXISTS (
         SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'naoEncontradoTotvs') {
+    // Cliente não encontrado TOTVS (client_inconsistencies com type='client_not_found' não resolvida)
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM client_inconsistencies ci
+        WHERE ci.codigo_t = c.codigo_t
+        AND ci.type = 'client_not_found'
+        AND ci.resolved_at IS NULL
       )
       ${extraClauses}
     `;
