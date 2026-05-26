@@ -3424,8 +3424,12 @@ export async function getOrganizacoesHub(search?: string) {
       WHERE o.tenant_id IS NOT NULL
       AND tf.compet = ${latestFatCompet}
       AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
-      AND o.codigo_t NOT IN (
-        SELECT ct.codigo_t FROM contratos ct WHERE ct.status_contrato = 'ATIVO'
+      AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o2
+        JOIN contratos ct ON ct.codigo_t = o2.codigo_t
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto
+        WHERE o2.organizacao_id = o.organizacao_id
+        AND ct.status_contrato = 'ATIVO'
       )
     ) fat_sem_contrato_agg ON fat_sem_contrato_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
