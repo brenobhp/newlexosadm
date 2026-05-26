@@ -131,14 +131,16 @@ export default function OrganizacoesHub() {
     let pedidosSemCliente = 0;
     let clienteNaoLocalizado = 0;
     let semFatUltimoMes = 0;
+    let fatSemContrato = 0;
     for (const o of orgs as any[]) {
       if (Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null) pedidosSemFat++;
       if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel)) contratoSemFat++;
       if (Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0) pedidosSemCliente++;
       if (Number(o.cliente_nao_localizado) > 0) clienteNaoLocalizado++;
       if (isSemFatUltimoMes(o)) semFatUltimoMes++;
+      if (Number(o.tem_fat_sem_contrato) === 1) fatSemContrato++;
     }
-    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes };
+    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato };
   }, [orgs, latestFatLabel]);
 
   const filtered = useMemo(() => {
@@ -154,6 +156,8 @@ export default function OrganizacoesHub() {
       data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0);
     } else if (inconsistencia === 'clienteNaoLocalizado') {
       data = data.filter((o: any) => Number(o.cliente_nao_localizado) > 0);
+    } else if (inconsistencia === 'fatSemContrato') {
+      data = data.filter((o: any) => Number(o.tem_fat_sem_contrato) === 1);
     }
     // Sort
     data.sort((a: any, b: any) => {
@@ -214,6 +218,7 @@ export default function OrganizacoesHub() {
         if (isSemFatUltimoMes(org)) tags.push('Sem fat último mês');
         if (Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0) tags.push('Pedidos s/ Cliente');
         if (Number(org.cliente_nao_localizado) > 0) tags.push('Cliente não localizado TOTVS');
+        if (Number(org.tem_fat_sem_contrato) === 1) tags.push('Fat s/ Contrato');
         const cells = [
           org.organizacao_id || '',
           org.tenant_id || '',
@@ -342,6 +347,9 @@ export default function OrganizacoesHub() {
             </SelectItem>
             <SelectItem value="clienteNaoLocalizado">
               Cliente não localizado TOTVS ({inconsistencyCounts.clienteNaoLocalizado})
+            </SelectItem>
+            <SelectItem value="fatSemContrato">
+              Fat s/ Contrato ({inconsistencyCounts.fatSemContrato})
             </SelectItem>
           </SelectContent>
         </Select>
@@ -502,6 +510,11 @@ function OrgRow({
             {Number(org.cliente_nao_localizado) > 0 && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-orange-400 text-orange-600 bg-orange-50">
                 Cliente não localizado TOTVS
+              </Badge>
+            )}
+            {Number(org.tem_fat_sem_contrato) === 1 && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-teal-400 text-teal-600 bg-teal-50">
+                Fat s/ Contrato
               </Badge>
             )}
           </div>

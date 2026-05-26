@@ -427,26 +427,11 @@ export default function Home() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="none">Sem filtro de inconsistência</SelectItem>
-            <SelectItem value="semReceita">
-              Contrato ativo sem receita contábil ({inconsistencyCounts?.semReceita ?? "..."})
-            </SelectItem>
-            <SelectItem value="semPlanoPrincipal">
-              Sem tipo contrato principal ({inconsistencyCounts?.semPlanoPrincipal ?? "..."})
-            </SelectItem>
             <SelectItem value="hubSemTenant">
               Hub sem Tenant ID ({inconsistencyCounts?.hubSemTenant ?? "..."})
             </SelectItem>
             <SelectItem value="hubSemPedidoColeta">
               Hub sem Pedido Coleta ({inconsistencyCounts?.hubSemPedidoColeta ?? "..."})
-            </SelectItem>
-            <SelectItem value="receitaSemContrato">
-              Receita sem contrato ativo ({inconsistencyCounts?.receitaSemContrato ?? "..."})
-            </SelectItem>
-            <SelectItem value="pedidosSemReceita">
-              Pedidos sem receita contábil ({inconsistencyCounts?.pedidosSemReceita ?? "..."})
-            </SelectItem>
-            <SelectItem value="faturamentoSemReceita">
-              Faturamento Mar sem receita contábil ({inconsistencyCounts?.faturamentoSemReceita ?? "..."})
             </SelectItem>
           </SelectContent>
         </Select>

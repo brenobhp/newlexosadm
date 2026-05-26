@@ -3018,6 +3018,7 @@ export async function getOrganizacoesHub(search?: string) {
       COALESCE(fat_lexos_agg.tem_fat_lexos, 0) as tem_fat_lexos,
       COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal,
       COALESCE(incon_agg.cliente_nao_localizado, 0) as cliente_nao_localizado,
+      COALESCE(fat_sem_contrato_agg.tem_fat_sem_contrato, 0) as tem_fat_sem_contrato,
       base.codigos_clientes
     FROM (
       SELECT 
@@ -3183,6 +3184,17 @@ export async function getOrganizacoesHub(search?: string) {
       AND ci.resolved_at IS NULL
       GROUP BY o.organizacao_id
     ) incon_agg ON incon_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT DISTINCT o.organizacao_id, 1 as tem_fat_sem_contrato
+      FROM organizacoes o
+      JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      WHERE o.tenant_id IS NOT NULL
+      AND tf.compet = ${latestFatCompet}
+      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND o.codigo_t NOT IN (
+        SELECT ct.codigo_t FROM contratos ct WHERE ct.status_contrato = 'ATIVO'
+      )
+    ) fat_sem_contrato_agg ON fat_sem_contrato_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 

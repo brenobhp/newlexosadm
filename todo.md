@@ -474,3 +474,11 @@
 
 ## Excluir contratos novos da inconsistência "Contrato s/ Fat"
 - [x] Excluir da tag/filtro "Contrato s/ Fat" organizações cujo contrato principal foi assinado no mesmo mês do último faturamento disponível na base
+
+## Remover inconsistências da tela de clientes e nova inconsistência no Hub
+- [x] Remover "Contrato ativo sem receita contábil" da tela de clientes
+- [x] Remover "Receita sem contrato ativo" da tela de clientes
+- [x] Remover "Pedidos sem receita contábil" da tela de clientes
+- [x] Remover "Faturamento [mês] sem receita contábil" da tela de clientes
+- [x] Manter "Sem tipo contrato principal" apenas na tela Organizações Hub (remover da tela clientes)
+- [x] Nova inconsistência no Organizações Hub: "Fat s/ Contrato" — organização com clientes que têm faturamento no último mês mas sem contrato ativo
