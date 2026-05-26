@@ -4742,6 +4742,7 @@ export async function getMrrWaterfallDrillDown(
 export async function getReceitaContabilList(params: {
   filter?: string;
   mesComparacao?: string; // formato "MES/ANO" ex: "ABR/2026"
+  inconsistencia?: 'receitaSemFaturamento' | 'divergencia';
 }): Promise<{
   meses: { mes: string; ano: number; label: string }[];
   clientes: { codigoT: string; nome: string | null; organizacao: string | null; valores: Record<string, number | null>; faturamento?: number | null }[];
@@ -4829,13 +4830,36 @@ export async function getReceitaContabilList(params: {
     }
   }
 
-  const clientesList = Array.from(clienteMap.entries()).map(([codigoT, data]) => ({
+  let clientesList = Array.from(clienteMap.entries()).map(([codigoT, data]) => ({
     codigoT,
     nome: data.nome,
     organizacao: data.organizacao,
     valores: data.valores,
     ...(params.mesComparacao ? { faturamento: fatMap.get(codigoT) || null } : {}),
   }));
+
+  // Apply inconsistency filter (only in comparison mode)
+  if (params.mesComparacao && params.inconsistencia) {
+    const mesKey = params.mesComparacao;
+    if (params.inconsistencia === 'receitaSemFaturamento') {
+      // Clientes com receita contábil no mês mas sem faturamento
+      clientesList = clientesList.filter(c => {
+        const receita = c.valores[mesKey];
+        const fat = c.faturamento;
+        return (receita !== null && receita !== undefined && receita > 0) && (!fat || fat === 0);
+      });
+    } else if (params.inconsistencia === 'divergencia') {
+      // Clientes com divergência entre receita e faturamento (ambos existem mas diferem mais de 10%)
+      clientesList = clientesList.filter(c => {
+        const receita = c.valores[mesKey];
+        const fat = c.faturamento;
+        if (!receita || receita === 0 || !fat || fat === 0) return false;
+        const diff = Math.abs(receita - fat);
+        const base = Math.max(Math.abs(receita), Math.abs(fat));
+        return base > 0 && (diff / base) > 0.10;
+      });
+    }
+  }
 
   return { meses, clientes: clientesList };
 }

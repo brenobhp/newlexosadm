@@ -14,6 +14,7 @@ export default function ReceitaContabil() {
   const [filter, setFilter] = useState("");
   const [debouncedFilter, setDebouncedFilter] = useState("");
   const [mesComparacao, setMesComparacao] = useState<string | undefined>(undefined);
+  const [inconsistencia, setInconsistencia] = useState<'receitaSemFaturamento' | 'divergencia' | undefined>(undefined);
 
   // Debounce the filter
   const debounceRef = useMemo(() => ({ timer: null as any }), []);
@@ -26,7 +27,7 @@ export default function ReceitaContabil() {
   };
 
   const { data, isLoading } = trpc.receitaContabil.useQuery(
-    { filter: debouncedFilter || undefined, mesComparacao },
+    { filter: debouncedFilter || undefined, mesComparacao, inconsistencia: mesComparacao ? inconsistencia : undefined },
     { placeholderData: (prev) => prev }
   );
 
@@ -187,13 +188,30 @@ export default function ReceitaContabil() {
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7"
-                  onClick={() => setMesComparacao(undefined)}
+                  onClick={() => { setMesComparacao(undefined); setInconsistencia(undefined); }}
                   title="Voltar à visualização padrão"
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
               )}
             </div>
+
+            {/* Inconsistency filter (only in comparison mode) */}
+            {mesComparacao && (
+              <Select
+                value={inconsistencia || "__none__"}
+                onValueChange={(val) => setInconsistencia(val === "__none__" ? undefined : val as any)}
+              >
+                <SelectTrigger size="sm" className="w-[220px]">
+                  <SelectValue placeholder="Filtrar inconsistências..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Todas</SelectItem>
+                  <SelectItem value="receitaSemFaturamento">Receita sem Faturamento</SelectItem>
+                  <SelectItem value="divergencia">Divergência Receita x Fat.</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
 
             {/* Export button */}
             <Button

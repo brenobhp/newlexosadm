@@ -591,3 +591,9 @@
 ## Seletor Total/Líquido no Waterfall
 - [x] Backend: adicionar parâmetro tipoFaturamento nas procedures getMrrWaterfallData e getMrrWaterfallDrillDown
 - [x] Frontend: adicionar seletor Total/Líquido no gráfico Waterfall (ao lado dos seletores de mês)
+
+## Inconsistências na Receita Contábil (modo comparação)
+- [x] Backend: adicionar parâmetro de filtro de inconsistência na query de receita contábil comparação
+- [x] Inconsistência "Receita sem Faturamento": clientes com receita contábil no mês mas sem faturamento líquido
+- [x] Inconsistência "Divergência": clientes com diferença significativa entre receita contábil e faturamento líquido (>10%)
+- [x] Frontend: seletor de inconsistências na tela de Receita Contábil (visível apenas no modo comparação)

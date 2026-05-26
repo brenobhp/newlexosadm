@@ -549,9 +549,9 @@ export const appRouter = router({
 
   // ========== RECEITA CONTÁBIL ==========
   receitaContabil: protectedProcedure
-    .input(z.object({ filter: z.string().optional(), mesComparacao: z.string().optional() }).optional())
+    .input(z.object({ filter: z.string().optional(), mesComparacao: z.string().optional(), inconsistencia: z.enum(['receitaSemFaturamento', 'divergencia']).optional() }).optional())
     .query(async ({ input }) => {
-      return getReceitaContabilList({ filter: input?.filter, mesComparacao: input?.mesComparacao });
+      return getReceitaContabilList({ filter: input?.filter, mesComparacao: input?.mesComparacao, inconsistencia: input?.inconsistencia });
     }),
 
   // ========== TOTVS FICHA DE FATURAMENTO ==========

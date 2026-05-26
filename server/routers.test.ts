@@ -839,6 +839,20 @@ describe("receitaContabil endpoint", () => {
   it("unauthenticated user cannot access receitaContabil", async () => {
     await expect(unauthCaller.receitaContabil()).rejects.toThrow();
   });
+
+  it("accepts mesComparacao with inconsistencia receitaSemFaturamento", async () => {
+    const result = await userCaller.receitaContabil({ mesComparacao: "ABR/2026", inconsistencia: "receitaSemFaturamento" });
+    expect(result).toHaveProperty("meses");
+    expect(result).toHaveProperty("clientes");
+    expect(Array.isArray(result.clientes)).toBe(true);
+  });
+
+  it("accepts mesComparacao with inconsistencia divergencia", async () => {
+    const result = await userCaller.receitaContabil({ mesComparacao: "ABR/2026", inconsistencia: "divergencia" });
+    expect(result).toHaveProperty("meses");
+    expect(result).toHaveProperty("clientes");
+    expect(Array.isArray(result.clientes)).toBe(true);
+  });
 });
 
 describe("clientes.list with inconsistencia receitaSemFaturamento", () => {
