@@ -4180,11 +4180,17 @@ export interface WaterfallDrillDownItem {
   diferenca: number;
   tipoContrato: string;
   componente: string;
+  /** Para Churn/Novas Vendas agrupados por org */
+  organizacaoNome?: string | null;
+  organizacaoId?: string | null;
+  tiposContrato?: string[];
+  clientesCount?: number;
 }
 
 /**
- * Retorna a lista detalhada de clientes para um componente específico do waterfall.
- * Usa lógica por organização: churn/novas vendas só quando a org inteira sai/entra.
+ * Retorna a lista detalhada para um componente específico do waterfall.
+ * Para Churn e Novas Vendas: retorna agrupado por organização (1 linha por org).
+ * Para Retração, Expansão, MRR Inicial, MRR Final: retorna por cliente individual.
  */
 export async function getMrrWaterfallDrillDown(
   mesInicial: string,
@@ -4301,7 +4307,126 @@ export async function getMrrWaterfallDrillDown(
 
   const allOrgKeys = new Set([...Array.from(orgClientesInicial.keys()), ...Array.from(orgClientesFinal.keys())]);
 
-  // Collect client codes based on componente using org logic
+  // Buscar nomes das organizações
+  const orgNomes = new Map<string, string>();
+  const realOrgIds = Array.from(allOrgKeys).filter(k => !k.startsWith('__solo__:'));
+  for (let i = 0; i < realOrgIds.length; i += batchSizeOrg) {
+    const batch = realOrgIds.slice(i, i + batchSizeOrg);
+    const orgNameResult = await db.execute(sql`
+      SELECT organizacao_id, organizacao
+      FROM organizacoes
+      WHERE organizacao_id IN (${sql.join(batch.map(c => sql`${c}`), sql`, `)})
+      GROUP BY organizacao_id, organizacao
+    `);
+    for (const r of (orgNameResult as any)[0] || []) {
+      if (r.organizacao) {
+        orgNomes.set(r.organizacao_id, r.organizacao);
+      }
+    }
+  }
+
+  // Para Churn e Novas Vendas: agrupar por organização
+  if (componente === 'churn' || componente === 'novasVendas') {
+    const items: WaterfallDrillDownItem[] = [];
+
+    allOrgKeys.forEach((orgKey) => {
+      const clientesInicial = orgClientesInicial.get(orgKey);
+      const clientesFinalSet = orgClientesFinal.get(orgKey);
+      const orgExistiaInicial = !!clientesInicial && clientesInicial.size > 0;
+      const orgExisteFinal = !!clientesFinalSet && clientesFinalSet.size > 0;
+
+      if (componente === 'churn' && orgExistiaInicial && !orgExisteFinal) {
+        // Agregar todos os clientes da org
+        let totalValor = 0;
+        const tiposSet = new Set<string>();
+        const clientesList = Array.from(clientesInicial!);
+        
+        for (const cliente of clientesList) {
+          const fat = mapInicial.get(cliente)!;
+          totalValor += fat.total;
+          Object.keys(fat.byTipo).forEach(t => tiposSet.add(t));
+        }
+
+        const isSolo = orgKey.startsWith('__solo__:');
+        const soloCliente = isSolo ? orgKey.replace('__solo__:', '') : clientesList[0];
+        
+        items.push({
+          codigoT: isSolo ? soloCliente : orgKey,
+          nome: isSolo ? '' : (orgNomes.get(orgKey) || orgKey),
+          nomeFantasia: null,
+          valorInicial: totalValor,
+          valorFinal: 0,
+          diferenca: -totalValor,
+          tipoContrato: Array.from(tiposSet).join(', '),
+          componente: 'Churn',
+          organizacaoNome: isSolo ? null : (orgNomes.get(orgKey) || orgKey),
+          organizacaoId: isSolo ? null : orgKey,
+          tiposContrato: Array.from(tiposSet),
+          clientesCount: clientesList.length,
+        });
+      } else if (componente === 'novasVendas' && !orgExistiaInicial && orgExisteFinal) {
+        let totalValor = 0;
+        const tiposSet = new Set<string>();
+        const clientesList = Array.from(clientesFinalSet!);
+        
+        for (const cliente of clientesList) {
+          const fat = mapFinal.get(cliente)!;
+          totalValor += fat.total;
+          Object.keys(fat.byTipo).forEach(t => tiposSet.add(t));
+        }
+
+        const isSolo = orgKey.startsWith('__solo__:');
+        const soloCliente = isSolo ? orgKey.replace('__solo__:', '') : clientesList[0];
+        
+        items.push({
+          codigoT: isSolo ? soloCliente : orgKey,
+          nome: isSolo ? '' : (orgNomes.get(orgKey) || orgKey),
+          nomeFantasia: null,
+          valorInicial: 0,
+          valorFinal: totalValor,
+          diferenca: totalValor,
+          tipoContrato: Array.from(tiposSet).join(', '),
+          componente: 'Novas Vendas',
+          organizacaoNome: isSolo ? null : (orgNomes.get(orgKey) || orgKey),
+          organizacaoId: isSolo ? null : orgKey,
+          tiposContrato: Array.from(tiposSet),
+          clientesCount: clientesList.length,
+        });
+      }
+    });
+
+    // Para itens solo (sem org), buscar nome do cliente
+    const soloItems = items.filter(i => !i.organizacaoId);
+    const soloCodes = soloItems.map(i => i.codigoT);
+    if (soloCodes.length > 0) {
+      const clienteNomes = new Map<string, { nome: string; nomeFantasia: string | null }>();
+      for (let i = 0; i < soloCodes.length; i += 500) {
+        const batch = soloCodes.slice(i, i + 500);
+        const result = await db.execute(sql`
+          SELECT codigo_t, nome, nome_fantasia
+          FROM clientes
+          WHERE codigo_t IN (${sql.join(batch.map(c => sql`${c}`), sql`, `)})
+        `);
+        for (const r of (result as any)[0] || []) {
+          clienteNomes.set(r.codigo_t, { nome: r.nome || r.codigo_t, nomeFantasia: r.nome_fantasia || null });
+        }
+      }
+      for (const item of soloItems) {
+        const nomes = clienteNomes.get(item.codigoT);
+        if (nomes) {
+          item.nome = nomes.nome;
+          item.nomeFantasia = nomes.nomeFantasia;
+        } else {
+          item.nome = item.codigoT;
+        }
+      }
+    }
+
+    items.sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca));
+    return items;
+  }
+
+  // Para outros componentes: lógica por cliente individual
   const clientCodes: string[] = [];
   const clienteData: Map<string, { valorInicial: number; valorFinal: number; diferenca: number; tipoContrato: string; componenteLabel: string }> = new Map();
 
@@ -4328,43 +4453,15 @@ export async function getMrrWaterfallDrillDown(
       });
     });
   } else {
-    // Use org-level logic for churn, novasVendas, retracao, expansao
+    // retracao / expansao - por cliente dentro de orgs que existem em ambos os meses
     allOrgKeys.forEach((orgKey) => {
       const clientesInicial = orgClientesInicial.get(orgKey);
       const clientesFinalSet = orgClientesFinal.get(orgKey);
       const orgExistiaInicial = !!clientesInicial && clientesInicial.size > 0;
       const orgExisteFinal = !!clientesFinalSet && clientesFinalSet.size > 0;
 
-      if (componente === 'churn' && orgExistiaInicial && !orgExisteFinal) {
-        // Org inteira parou de faturar
-        clientesInicial!.forEach((cliente) => {
-          const fat = mapInicial.get(cliente)!;
-          clientCodes.push(cliente);
-          clienteData.set(cliente, {
-            valorInicial: fat.total,
-            valorFinal: 0,
-            diferenca: -fat.total,
-            tipoContrato: fat.mainTipo,
-            componenteLabel: 'Churn',
-          });
-        });
-      } else if (componente === 'novasVendas' && !orgExistiaInicial && orgExisteFinal) {
-        // Org inteira começou a faturar
-        clientesFinalSet!.forEach((cliente) => {
-          const fat = mapFinal.get(cliente)!;
-          clientCodes.push(cliente);
-          clienteData.set(cliente, {
-            valorInicial: 0,
-            valorFinal: fat.total,
-            diferenca: fat.total,
-            tipoContrato: fat.mainTipo,
-            componenteLabel: 'Novas Vendas',
-          });
-        });
-      } else if (orgExistiaInicial && orgExisteFinal) {
-        // Org existe em ambos - analisar por cliente
+      if (orgExistiaInicial && orgExisteFinal) {
         if (componente === 'retracao') {
-          // Clientes que saíram (org continua)
           clientesInicial!.forEach((cliente) => {
             const fatI = mapInicial.get(cliente)!;
             const fatF = mapFinal.get(cliente);
@@ -4389,7 +4486,6 @@ export async function getMrrWaterfallDrillDown(
             }
           });
         } else if (componente === 'expansao') {
-          // Clientes existentes com aumento
           clientesInicial!.forEach((cliente) => {
             const fatI = mapInicial.get(cliente)!;
             const fatF = mapFinal.get(cliente);
@@ -4404,7 +4500,6 @@ export async function getMrrWaterfallDrillDown(
               });
             }
           });
-          // Novos clientes em org que já existia
           clientesFinalSet!.forEach((cliente) => {
             if (!clientesInicial!.has(cliente)) {
               const fat = mapFinal.get(cliente)!;
@@ -4440,7 +4535,6 @@ export async function getMrrWaterfallDrillDown(
     }
   }
 
-  // Build result
   const items: WaterfallDrillDownItem[] = [];
   for (const cliente of clientCodes) {
     const data = clienteData.get(cliente);
@@ -4459,8 +4553,6 @@ export async function getMrrWaterfallDrillDown(
     }
   }
 
-  // Sort by absolute difference descending
   items.sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca));
-
   return items;
 }

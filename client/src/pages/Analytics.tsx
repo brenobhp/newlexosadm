@@ -556,65 +556,143 @@ export default function Analytics() {
             ) : wfDrillDownData && wfDrillDownData.length > 0 ? (
               <div className="h-full drill-down-scroll">
                 <div className="min-w-[900px]">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="min-w-[200px]">Cliente</TableHead>
-                        <TableHead className="min-w-[140px]">Tipo Contrato</TableHead>
-                        <TableHead className="text-right min-w-[120px]">Valor Inicial</TableHead>
-                        <TableHead className="text-right min-w-[120px]">Valor Final</TableHead>
-                        <TableHead className="text-right min-w-[120px]">Diferença</TableHead>
-                        <TableHead className="min-w-[100px]">Componente</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {wfDrillDownData.map((item, idx) => (
-                        <TableRow key={idx}>
-                          <TableCell>
-                            <a
-                              href={`/?search=${encodeURIComponent(item.codigoT)}&expand=${encodeURIComponent(item.codigoT)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-medium text-primary hover:underline cursor-pointer"
-                            >
-                              {item.nome || item.codigoT}
-                            </a>
-                            {item.nomeFantasia && (
-                              <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-sm">{item.tipoContrato}</TableCell>
-                          <TableCell className="text-right font-mono text-sm">
-                            {formatCurrency(item.valorInicial)}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-sm">
-                            {formatCurrency(item.valorFinal)}
-                          </TableCell>
-                          <TableCell className={`text-right font-mono text-sm font-semibold ${
-                            item.diferenca < 0 ? 'text-red-600' : item.diferenca > 0 ? 'text-green-700' : ''
-                          }`}>
-                            {item.diferenca > 0 ? '+' : ''}{formatCurrency(item.diferenca)}
-                          </TableCell>
-                          <TableCell>
-                            <span className={`text-xs px-2 py-0.5 rounded-full ${
-                              item.componente === 'Churn' ? 'bg-red-100 text-red-800' :
-                              item.componente === 'Novas Vendas' ? 'bg-green-100 text-green-800' :
-                              item.componente === 'Retração' ? 'bg-orange-100 text-orange-800' :
-                              item.componente === 'Expansão' ? 'bg-blue-100 text-blue-800' :
-                              'bg-gray-100 text-gray-800'
-                            }`}>
-                              {item.componente}
-                            </span>
-                          </TableCell>
+                  {/* Churn e Novas Vendas: agrupado por organização */}
+                  {(wfDrillDown?.componente === 'churn' || wfDrillDown?.componente === 'novasVendas') ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="min-w-[250px]">Organização / Cliente</TableHead>
+                          <TableHead className="min-w-[180px]">Tipos de Contrato</TableHead>
+                          <TableHead className="text-right min-w-[80px]">Clientes</TableHead>
+                          <TableHead className="text-right min-w-[120px]">Valor Inicial</TableHead>
+                          <TableHead className="text-right min-w-[120px]">Valor Final</TableHead>
+                          <TableHead className="text-right min-w-[120px]">Diferença</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {wfDrillDownData.map((item, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell>
+                              {item.organizacaoNome ? (
+                                <div>
+                                  <div className="font-medium text-foreground flex items-center gap-1.5">
+                                    <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-primary/10 text-primary text-[10px] font-bold">O</span>
+                                    {item.organizacaoNome}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground mt-0.5">
+                                    {item.clientesCount} {(item.clientesCount || 0) === 1 ? 'cliente' : 'clientes'} vinculados
+                                  </div>
+                                </div>
+                              ) : (
+                                <a
+                                  href={`/?search=${encodeURIComponent(item.codigoT)}&expand=${encodeURIComponent(item.codigoT)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-medium text-primary hover:underline cursor-pointer"
+                                >
+                                  {item.nome || item.codigoT}
+                                </a>
+                              )}
+                              {!item.organizacaoNome && item.nomeFantasia && (
+                                <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
+                              )}
+                              {!item.organizacaoNome && (
+                                <div className="text-xs text-muted-foreground/60 italic">Sem organização</div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-sm">
+                              {item.tiposContrato && item.tiposContrato.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {item.tiposContrato.map((tipo, i) => (
+                                    <span key={i} className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                      {tipo}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">{item.tipoContrato}</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-sm">
+                              {item.clientesCount ?? 1}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-sm">
+                              {formatCurrency(item.valorInicial)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-sm">
+                              {formatCurrency(item.valorFinal)}
+                            </TableCell>
+                            <TableCell className={`text-right font-mono text-sm font-semibold ${
+                              item.diferenca < 0 ? 'text-red-600' : item.diferenca > 0 ? 'text-green-700' : ''
+                            }`}>
+                              {item.diferenca > 0 ? '+' : ''}{formatCurrency(item.diferenca)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    /* Outros componentes: por cliente individual */
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="min-w-[200px]">Cliente</TableHead>
+                          <TableHead className="min-w-[140px]">Tipo Contrato</TableHead>
+                          <TableHead className="text-right min-w-[120px]">Valor Inicial</TableHead>
+                          <TableHead className="text-right min-w-[120px]">Valor Final</TableHead>
+                          <TableHead className="text-right min-w-[120px]">Diferença</TableHead>
+                          <TableHead className="min-w-[100px]">Componente</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {wfDrillDownData.map((item, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell>
+                              <a
+                                href={`/?search=${encodeURIComponent(item.codigoT)}&expand=${encodeURIComponent(item.codigoT)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-medium text-primary hover:underline cursor-pointer"
+                              >
+                                {item.nome || item.codigoT}
+                              </a>
+                              {item.nomeFantasia && (
+                                <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-sm">{item.tipoContrato}</TableCell>
+                            <TableCell className="text-right font-mono text-sm">
+                              {formatCurrency(item.valorInicial)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-sm">
+                              {formatCurrency(item.valorFinal)}
+                            </TableCell>
+                            <TableCell className={`text-right font-mono text-sm font-semibold ${
+                              item.diferenca < 0 ? 'text-red-600' : item.diferenca > 0 ? 'text-green-700' : ''
+                            }`}>
+                              {item.diferenca > 0 ? '+' : ''}{formatCurrency(item.diferenca)}
+                            </TableCell>
+                            <TableCell>
+                              <span className={`text-xs px-2 py-0.5 rounded-full ${
+                                item.componente === 'Churn' ? 'bg-red-100 text-red-800' :
+                                item.componente === 'Novas Vendas' ? 'bg-green-100 text-green-800' :
+                                item.componente === 'Retração' ? 'bg-orange-100 text-orange-800' :
+                                item.componente === 'Expansão' ? 'bg-blue-100 text-blue-800' :
+                                'bg-gray-100 text-gray-800'
+                              }`}>
+                                {item.componente}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
                 </div>
               </div>
             ) : (
               <div className="text-center text-muted-foreground py-8">
-                Nenhum cliente encontrado para este componente
+                Nenhum registro encontrado para este componente
               </div>
             )}
             {wfDrillDownData && wfDrillDownData.length > 0 && (
@@ -624,7 +702,10 @@ export default function Analytics() {
                 }`}>
                   {formatCurrency(wfDrillDownData.reduce((s, i) => s + i.diferenca, 0))}
                 </span>
-                {' '}({wfDrillDownData.length} {wfDrillDownData.length === 1 ? 'cliente' : 'clientes'})
+                {(wfDrillDown?.componente === 'churn' || wfDrillDown?.componente === 'novasVendas')
+                  ? ` (${wfDrillDownData.length} ${wfDrillDownData.length === 1 ? 'organização' : 'organizações'}, ${wfDrillDownData.reduce((s, i) => s + (i.clientesCount ?? 1), 0)} clientes)`
+                  : ` (${wfDrillDownData.length} ${wfDrillDownData.length === 1 ? 'cliente' : 'clientes'})`
+                }
               </div>
             )}
           </div>
