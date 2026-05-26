@@ -566,3 +566,13 @@
 - [x] Backend: suportar parâmetro tipoFaturamento (liquido/bruto) nas queries de clientes e organizações
 - [x] Frontend Clientes: seletor de tipo de faturamento, coluna, tabela expandida e total no topo
 - [x] Frontend Organizações: seletor de tipo de faturamento, coluna, tabela expandida e total no topo
+
+## Receita Contábil - Comparação e Melhorias
+- [x] Backend: incluir nome da organização na query de receita contábil (join com organizacoes)
+- [x] Backend: buscar também por nome da organização no filtro de texto
+- [x] Backend: nova query/modo comparação que retorna receita contábil + faturamento líquido para um mês específico
+- [x] Frontend: coluna Organização na visualização padrão
+- [x] Frontend: seletor de mês para ativar modo comparação
+- [x] Frontend: no modo comparação, exibir apenas colunas Receita Contábil e Faturamento (líquido) do mês selecionado
+- [x] Frontend: totais para ambas as colunas (receita e faturamento)
+- [x] Frontend: botão exportar (clipboard tab-separated)

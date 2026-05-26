@@ -4699,9 +4699,12 @@ export async function getMrrWaterfallDrillDown(
 
 // ========== RECEITA CONTÁBIL VIEW HELPERS ==========
 
-export async function getReceitaContabilList(filter?: string): Promise<{
+export async function getReceitaContabilList(params: {
+  filter?: string;
+  mesComparacao?: string; // formato "MES/ANO" ex: "ABR/2026"
+}): Promise<{
   meses: { mes: string; ano: number; label: string }[];
-  clientes: { codigoT: string; nome: string | null; valores: Record<string, number | null> }[];
+  clientes: { codigoT: string; nome: string | null; organizacao: string | null; valores: Record<string, number | null>; faturamento?: number | null }[];
 }> {
   const db = await getDb();
   if (!db) return { meses: [], clientes: [] };
@@ -4722,37 +4725,74 @@ export async function getReceitaContabilList(filter?: string): Promise<{
     label: `${r.mes}/${String(r.ano).slice(-2)}`,
   }));
 
-  // Build filter condition
+  // Build filter condition (search by code, name, or organization name)
   let filterCondition = sql`1=1`;
-  if (filter && filter.trim()) {
-    const term = `%${filter.trim()}%`;
-    filterCondition = sql`(rc.codigo_t LIKE ${term} OR rc.cliente_nome LIKE ${term})`;
+  if (params.filter && params.filter.trim()) {
+    const term = `%${params.filter.trim()}%`;
+    filterCondition = sql`(rc.codigo_t LIKE ${term} OR rc.cliente_nome LIKE ${term} OR COALESCE(org.organizacao, '') LIKE ${term})`;
   }
 
-  // Get all receita data (optionally filtered)
+  // Get all receita data with organization (optionally filtered)
   const dataResult = await db.execute(sql`
-    SELECT rc.codigo_t, rc.cliente_nome, rc.mes, rc.ano, rc.valor
+    SELECT rc.codigo_t, rc.cliente_nome, rc.mes, rc.ano, rc.valor,
+           org.organizacao AS org_nome
     FROM receita_contabil rc
+    LEFT JOIN clientes c ON c.codigo_t = rc.codigo_t
+    LEFT JOIN organizacoes org ON org.codigo_t = c.codigo_t
     WHERE ${filterCondition}
     ORDER BY rc.cliente_nome ASC, rc.codigo_t ASC
   `);
   const rows = (dataResult as any)[0] || [];
 
   // Pivot: group by codigoT
-  const clienteMap = new Map<string, { nome: string | null; valores: Record<string, number | null> }>();
+  const clienteMap = new Map<string, { nome: string | null; organizacao: string | null; valores: Record<string, number | null> }>();
   for (const row of rows) {
     const key = row.codigo_t;
     if (!clienteMap.has(key)) {
-      clienteMap.set(key, { nome: row.cliente_nome, valores: {} });
+      clienteMap.set(key, { nome: row.cliente_nome, organizacao: row.org_nome || null, valores: {} });
     }
     const mesKey = `${row.mes}/${row.ano}`;
     clienteMap.get(key)!.valores[mesKey] = row.valor ? Number(row.valor) : null;
+    // Keep first non-null org name
+    if (row.org_nome && !clienteMap.get(key)!.organizacao) {
+      clienteMap.get(key)!.organizacao = row.org_nome;
+    }
+  }
+
+  // If comparison mode, fetch faturamento líquido for the selected month
+  let fatMap = new Map<string, number>();
+  if (params.mesComparacao) {
+    // mesComparacao is in format "MES/ANO" e.g. "ABR/2026"
+    // compet in totvs_faturamento is in format "MM/YYYY" e.g. "04/2026"
+    const parts = params.mesComparacao.split('/');
+    const mesAbrev = parts[0];
+    const ano = parts[1];
+    const mesMap: Record<string, string> = {
+      'JAN': '01', 'FEV': '02', 'MAR': '03', 'ABR': '04',
+      'MAI': '05', 'JUN': '06', 'JUL': '07', 'AGO': '08',
+      'SET': '09', 'OUT': '10', 'NOV': '11', 'DEZ': '12'
+    };
+    const mesNum = mesMap[mesAbrev] || '01';
+    const compet = `${mesNum}/${ano}`;
+
+    const fatResult = await db.execute(sql`
+      SELECT cliente_fatu, SUM(CAST(REPLACE(REPLACE(val_liqd, '.', ''), ',', '.') AS DECIMAL(15,2))) as total_liqd
+      FROM totvs_faturamento
+      WHERE compet = ${compet}
+      GROUP BY cliente_fatu
+    `);
+    const fatRows = (fatResult as any)[0] || [];
+    for (const r of fatRows) {
+      fatMap.set(r.cliente_fatu, Number(r.total_liqd) || 0);
+    }
   }
 
   const clientesList = Array.from(clienteMap.entries()).map(([codigoT, data]) => ({
     codigoT,
     nome: data.nome,
+    organizacao: data.organizacao,
     valores: data.valores,
+    ...(params.mesComparacao ? { faturamento: fatMap.get(codigoT) || null } : {}),
   }));
 
   return { meses, clientes: clientesList };
