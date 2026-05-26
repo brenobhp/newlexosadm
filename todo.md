@@ -556,3 +556,8 @@
 - [x] Frontend: página ReceitaContabil com tabela de clientes e colunas de meses dinâmicas
 - [x] Frontend: filtro por nome do cliente ou código
 - [x] Navegação: adicionar no menu TOTVS abaixo de Contratos
+
+## Inconsistências Receita Contábil x Faturamento
+- [x] Backend: query para clientes com receita contábil no último mês mas sem faturamento no mesmo período
+- [x] Backend: query para clientes com faturamento no último mês mas sem receita contábil no mesmo período
+- [x] Frontend: adicionar os dois novos filtros de inconsistência na tela de clientes

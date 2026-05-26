@@ -449,6 +449,12 @@ export default function Home() {
             <SelectItem value="naoEncontradoTotvs">
               Não encontrado TOTVS ({inconsistencyCounts?.naoEncontradoTotvs ?? "..."})
             </SelectItem>
+            <SelectItem value="receitaSemFaturamento">
+              Receita s/ Faturamento ({inconsistencyCounts?.receitaSemFaturamento ?? "..."})
+            </SelectItem>
+            <SelectItem value="faturamentoSemReceita">
+              Faturamento s/ Receita ({inconsistencyCounts?.faturamentoSemReceita ?? "..."})
+            </SelectItem>
           </SelectContent>
         </Select>
       </div>

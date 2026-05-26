@@ -840,3 +840,63 @@ describe("receitaContabil endpoint", () => {
     await expect(unauthCaller.receitaContabil()).rejects.toThrow();
   });
 });
+
+describe("clientes.list with inconsistencia receitaSemFaturamento", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("accepts inconsistencia receitaSemFaturamento in list", async () => {
+    try {
+      await userCaller.clientes.list({
+        page: 1,
+        pageSize: 10,
+        inconsistencia: "receitaSemFaturamento",
+      });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.list with inconsistencia faturamentoSemReceita (dynamic)", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("accepts inconsistencia faturamentoSemReceita in list", async () => {
+    try {
+      await userCaller.clientes.list({
+        page: 1,
+        pageSize: 10,
+        inconsistencia: "faturamentoSemReceita",
+      });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.inconsistenciaClientes with receitaSemFaturamento", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("accepts receitaSemFaturamento type", async () => {
+    try {
+      const result = await userCaller.clientes.inconsistenciaClientes({
+        type: "receitaSemFaturamento",
+      });
+      expect(Array.isArray(result)).toBe(true);
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.inconsistencias includes receitaSemFaturamento count", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("returns receitaSemFaturamento in counts", async () => {
+    const result = await userCaller.clientes.inconsistencias({});
+    expect(result).toHaveProperty("receitaSemFaturamento");
+    expect(typeof result.receitaSemFaturamento).toBe("number");
+  });
+});

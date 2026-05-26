@@ -210,7 +210,7 @@ export async function getClientesList(params: ClienteListParams) {
   // 2. Faturamento no último mês de faturamento disponível na base (de produto com plano), OR
   // 3. Receita contábil no último mês de receita disponível na base
   // Skip for certain inconsistencies that by definition may not have active contracts
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita' && params.inconsistencia !== 'receitaSemFaturamento') {
     const ativosCondition = sql`(
       EXISTS (
         SELECT 1 FROM contratos ct_a
@@ -368,19 +368,48 @@ export async function getClientesList(params: ClienteListParams) {
         AND ct_psr.data_assinatura_item <= ult_psr3.ultimo_dia
       )`;
     } else if (params.inconsistencia === 'faturamentoSemReceita') {
-      // Clientes com faturamento em Março 2025 mas sem receita contábil em MAR 2025
+      // Clientes com faturamento no último mês de receita contábil mas sem receita contábil nesse mês
       whereClause = sql`${whereClause} AND EXISTS (
         SELECT 1 FROM totvs_faturamento tf_fsr
         JOIN planos p_fsr ON p_fsr.codigo_produto = tf_fsr.produto
+        CROSS JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_fsr
         WHERE tf_fsr.cliente_fatu = c.codigo_t
-        AND tf_fsr.compet = '03/2025'
+        AND tf_fsr.compet = CONCAT(LPAD(FIELD(ult_fsr.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_fsr.ano)
         AND CAST(tf_fsr.val_liqd AS DECIMAL(14,2)) > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_fsr
-        WHERE rc_fsr.codigo_t = c.codigo_t
-        AND rc_fsr.mes = 'MAR'
-        AND rc_fsr.ano = 2025
-        AND rc_fsr.valor > 0
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_fsr2 ON rc_fsr.mes = ult_fsr2.mes AND rc_fsr.ano = ult_fsr2.ano
+        WHERE rc_fsr.codigo_t = c.codigo_t AND rc_fsr.valor > 0
+      )`;
+    } else if (params.inconsistencia === 'receitaSemFaturamento') {
+      // Clientes com receita contábil no último mês mas sem faturamento nesse mês
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM receita_contabil rc_rsf
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_rsf ON rc_rsf.mes = ult_rsf.mes AND rc_rsf.ano = ult_rsf.ano
+        WHERE rc_rsf.codigo_t = c.codigo_t AND rc_rsf.valor > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_rsf
+        JOIN planos p_rsf ON p_rsf.codigo_produto = tf_rsf.produto
+        CROSS JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_rsf2
+        WHERE tf_rsf.cliente_fatu = c.codigo_t
+        AND tf_rsf.compet = CONCAT(LPAD(FIELD(ult_rsf2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_rsf2.ano)
+        AND CAST(tf_rsf.val_liqd AS DECIMAL(14,2)) > 0
       )`;
     } else if (params.inconsistencia === 'fatSemOrg') {
       // Cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
@@ -1141,25 +1170,49 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
-  // 7. Faturamento em Março sem receita contábil em Março
-  // Clientes que tiveram faturamento (totvs_faturamento com compet 03/2025) mas não têm receita contábil em MAR 2025
+  // 7. Faturamento no último mês de receita contábil mas sem receita contábil nesse mês
   const faturamentoSemReceitaResult = await db.execute(sql`
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
+    CROSS JOIN (
+      SELECT mes, ano FROM receita_contabil
+      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+      LIMIT 1
+    ) ultimo
     WHERE ${baseWhere}
     AND EXISTS (
       SELECT 1 FROM totvs_faturamento tf
       JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
       WHERE tf.cliente_fatu = c.codigo_t
-      AND tf.compet = '03/2025'
+      AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
       AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
     )
     AND NOT EXISTS (
       SELECT 1 FROM receita_contabil rc
-      WHERE rc.codigo_t = c.codigo_t
-      AND rc.mes = 'MAR'
-      AND rc.ano = 2025
-      AND rc.valor > 0
+      WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
+    )
+  `);
+
+  // 7b. Receita contábil no último mês mas sem faturamento nesse mês
+  const receitaSemFaturamentoResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    CROSS JOIN (
+      SELECT mes, ano FROM receita_contabil
+      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+      LIMIT 1
+    ) ultimo
+    WHERE ${baseWhereNoAtivos}
+    AND EXISTS (
+      SELECT 1 FROM receita_contabil rc
+      WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM totvs_faturamento tf
+      JOIN planos p_rsf ON p_rsf.codigo_produto = tf.produto
+      WHERE tf.cliente_fatu = c.codigo_t
+      AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
+      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
     )
   `);
 
@@ -1215,6 +1268,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     receitaSemContrato: Number((receitaSemContratoResult as any)[0]?.[0]?.total || 0),
     pedidosSemReceita: Number((pedidosSemReceitaResult as any)[0]?.[0]?.total || 0),
     faturamentoSemReceita: Number((faturamentoSemReceitaResult as any)[0]?.[0]?.total || 0),
+    receitaSemFaturamento: Number((receitaSemFaturamentoResult as any)[0]?.[0]?.total || 0),
     fatSemOrg: Number((fatSemOrgResult as any)[0]?.[0]?.total || 0),
     contratoSemOrg: Number((contratoSemOrgResult as any)[0]?.[0]?.total || 0),
     naoEncontradoTotvs: Number((naoEncontradoTotvsResult as any)[0]?.[0]?.total || 0),
@@ -1435,23 +1489,48 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       ${extraClauses}
     `;
   } else if (type === 'faturamentoSemReceita') {
-    // Clientes com faturamento em Março 2025 mas sem receita contábil em MAR 2025
+    // Clientes com faturamento no último mês de receita contábil mas sem receita contábil nesse mês
     query = sql`
       SELECT DISTINCT c.codigo_t
       FROM clientes c
+      CROSS JOIN (
+        SELECT mes, ano FROM receita_contabil
+        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+        LIMIT 1
+      ) ultimo
       WHERE EXISTS (
         SELECT 1 FROM totvs_faturamento tf
         JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
         WHERE tf.cliente_fatu = c.codigo_t
-        AND tf.compet = '03/2025'
+        AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
         AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
       )
       AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc
-        WHERE rc.codigo_t = c.codigo_t
-        AND rc.mes = 'MAR'
-        AND rc.ano = 2025
-        AND rc.valor > 0
+        WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'receitaSemFaturamento') {
+    // Clientes com receita contábil no último mês mas sem faturamento nesse mês
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      CROSS JOIN (
+        SELECT mes, ano FROM receita_contabil
+        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+        LIMIT 1
+      ) ultimo
+      WHERE EXISTS (
+        SELECT 1 FROM receita_contabil rc
+        WHERE rc.codigo_t = c.codigo_t AND rc.mes = ultimo.mes AND rc.ano = ultimo.ano AND rc.valor > 0
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM totvs_faturamento tf
+        JOIN planos p_rsf ON p_rsf.codigo_produto = tf.produto
+        WHERE tf.cliente_fatu = c.codigo_t
+        AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
+        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
       )
       ${extraClauses}
     `;
@@ -2602,7 +2681,7 @@ export async function getClientesExport(params: ClienteListParams) {
     )`;
     whereClause = sql`${whereClause} AND ${lexosCondition}`;
   }
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita' && params.inconsistencia !== 'receitaSemFaturamento') {
     const ativosCondition = sql`(
       EXISTS (
         SELECT 1 FROM contratos ct_a
@@ -2759,15 +2838,43 @@ export async function getClientesExport(params: ClienteListParams) {
       whereClause = sql`${whereClause} AND EXISTS (
         SELECT 1 FROM totvs_faturamento tf_fsr
         JOIN planos p_fsr ON p_fsr.codigo_produto = tf_fsr.produto
+        CROSS JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_fsr
         WHERE tf_fsr.cliente_fatu = c.codigo_t
-        AND tf_fsr.compet = '03/2025'
+        AND tf_fsr.compet = CONCAT(LPAD(FIELD(ult_fsr.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_fsr.ano)
         AND CAST(tf_fsr.val_liqd AS DECIMAL(14,2)) > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_fsr
-        WHERE rc_fsr.codigo_t = c.codigo_t
-        AND rc_fsr.mes = 'MAR'
-        AND rc_fsr.ano = 2025
-        AND rc_fsr.valor > 0
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_fsr2 ON rc_fsr.mes = ult_fsr2.mes AND rc_fsr.ano = ult_fsr2.ano
+        WHERE rc_fsr.codigo_t = c.codigo_t AND rc_fsr.valor > 0
+      )`;
+    } else if (params.inconsistencia === 'receitaSemFaturamento') {
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM receita_contabil rc_rsf
+        INNER JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_rsf ON rc_rsf.mes = ult_rsf.mes AND rc_rsf.ano = ult_rsf.ano
+        WHERE rc_rsf.codigo_t = c.codigo_t AND rc_rsf.valor > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_rsf
+        JOIN planos p_rsf ON p_rsf.codigo_produto = tf_rsf.produto
+        CROSS JOIN (
+          SELECT mes, ano FROM receita_contabil
+          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        ) ult_rsf2
+        WHERE tf_rsf.cliente_fatu = c.codigo_t
+        AND tf_rsf.compet = CONCAT(LPAD(FIELD(ult_rsf2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_rsf2.ano)
+        AND CAST(tf_rsf.val_liqd AS DECIMAL(14,2)) > 0
       )`;
     }
   }
