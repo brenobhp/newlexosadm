@@ -506,3 +506,8 @@
 
 ## Seletor faturamento total/líquido na tela de Analíticas
 - [x] Adicionar seletor para escolher entre faturamento total (val_total) e líquido (val_liqd) nos gráficos da tela de Analíticas
+
+## Filtro de inconsistências na tela de Faturamento
+- [x] Adicionar dropdown de inconsistências na tela de Faturamento
+- [x] Inconsistência "Faturamento sem competência" (compet nulo ou vazio)
+- [x] Inconsistência "Competência anterior a 2025" (compet antes de 01/2025)

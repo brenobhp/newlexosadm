@@ -222,6 +222,7 @@ function FaturamentoTab() {
   const [updatedTo, setUpdatedTo] = useState("");
   const [competFrom, setCompetFrom] = useState("");
   const [competTo, setCompetTo] = useState("");
+  const [inconsistencia, setInconsistencia] = useState<"none" | "semCompetencia" | "competAnterior2025">("none");
   const [sortBy, setSortBy] = useState<string>("compet");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -235,7 +236,7 @@ function FaturamentoTab() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, sourceFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFrom, competTo]);
+  }, [debouncedSearch, produtoFilter, tipoContratoFilter, descricaoFilter, lexosFilter, sourceFilter, emissaoFrom, emissaoTo, vencimentoFrom, vencimentoTo, updatedFrom, updatedTo, competFrom, competTo, inconsistencia]);
 
   const records = trpc.totvs.listRecords.useQuery({
     page,
@@ -254,6 +255,7 @@ function FaturamentoTab() {
     updatedTo: updatedTo || undefined,
     competFrom: competFrom || undefined,
     competTo: competTo || undefined,
+    inconsistencia: inconsistencia !== "none" ? inconsistencia : undefined,
     sortBy: sortBy as any,
     sortDir,
   });
@@ -325,7 +327,7 @@ function FaturamentoTab() {
     }
   };
 
-  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || sourceFilter !== "all" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFrom || competTo;
+  const hasFilters = debouncedSearch || produtoFilter || tipoContratoFilter || descricaoFilter || lexosFilter !== "todos" || sourceFilter !== "all" || emissaoFrom || emissaoTo || vencimentoFrom || vencimentoTo || updatedFrom || updatedTo || competFrom || competTo || inconsistencia !== "none";
 
   const clearFilters = () => {
     setSearch("");
@@ -342,6 +344,7 @@ function FaturamentoTab() {
     setUpdatedTo("");
     setCompetFrom("");
     setCompetTo("");
+    setInconsistencia("none");
   };
 
   return (
@@ -459,6 +462,20 @@ function FaturamentoTab() {
             <span className="text-muted-foreground">a</span>
             <Input type="datetime-local" className="w-44 text-xs h-8" value={updatedTo} onChange={(e) => setUpdatedTo(e.target.value)} />
           </div>
+        </div>
+
+        {/* Row 4: Inconsistências */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={inconsistencia} onValueChange={(v) => setInconsistencia(v as any)}>
+            <SelectTrigger className={`w-[280px] text-sm ${inconsistencia !== 'none' ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/20' : ''}`}>
+              <SelectValue placeholder="Inconsistências" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem filtro de inconsistência</SelectItem>
+              <SelectItem value="semCompetencia">Faturamento sem competência</SelectItem>
+              <SelectItem value="competAnterior2025">Competência anterior a 2025</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </Card>
 

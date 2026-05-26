@@ -236,6 +236,7 @@ export const totvsRouter = router({
       updatedTo: z.string().optional(),
       competFrom: z.string().optional(),
       competTo: z.string().optional(),
+      inconsistencia: z.enum(['none', 'semCompetencia', 'competAnterior2025']).optional(),
       sortBy: z.enum(['cliente_fatu', 'nome_clien', 'contrato', 'produto', 'descpro', 'quant', 'val_total', 'compet', 'nf_eletr', 'emissao', 'vencto', 'val_liqd', 'updated_at']).default('updated_at'),
       sortDir: z.enum(['asc', 'desc']).default('desc'),
     }))
@@ -297,6 +298,11 @@ export const totvsRouter = router({
       }
       if (input.sourceFilter) {
         conditions.push(sql`tf.source = ${input.sourceFilter}`);
+      }
+      if (input.inconsistencia === 'semCompetencia') {
+        conditions.push(sql`(tf.compet IS NULL OR tf.compet = '')`);
+      } else if (input.inconsistencia === 'competAnterior2025') {
+        conditions.push(sql`tf.compet IS NOT NULL AND tf.compet != '' AND CAST(SUBSTRING(tf.compet, 4, 4) AS UNSIGNED) < 2025`);
       }
 
       const whereClause = conditions.length > 0
