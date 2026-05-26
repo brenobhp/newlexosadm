@@ -539,3 +539,10 @@
 - [x] Backend: incluir nome da organização, lista de tipos de contrato e valor total da org
 - [x] Frontend: exibir drill-down de Churn/Novas Vendas agrupado por organização (não por cliente)
 - [x] Frontend: mostrar todos os tipos de contrato da org (não apenas um)
+
+## Importação de Receita Contábil - Tela de Paste
+- [x] Frontend: tela de importação com textarea para colar dados tabulares (nome, código, meses variáveis)
+- [x] Frontend: parser de dados tab-separated com detecção automática de colunas de meses
+- [x] Frontend: preview dos dados parseados antes de confirmar importação
+- [x] Backend: procedure para receber dados e fazer upsert na tabela receita_contabil
+- [x] Integrar na navegação (menu Admin/Importação)

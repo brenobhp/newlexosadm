@@ -162,6 +162,9 @@ const MONTH_PATTERNS: Record<string, string> = {
   "set": "SET", "out": "OUT", "nov": "NOV", "dez": "DEZ",
 };
 
+// Year detection: current year as default
+const CURRENT_YEAR = new Date().getFullYear();
+
 function parseTabSeparated(text: string): { headers: string[]; rows: string[][] } {
   const lines = text.trim().split("\n").filter((l) => l.trim());
   if (lines.length === 0) return { headers: [], rows: [] };
@@ -186,8 +189,17 @@ function mapRowsWithOverrides(headers: string[], rows: string[][], columnMap: Re
 
 function parseReceitaContabil(headers: string[], rows: string[][]): any[] {
   const result: any[] = [];
-  const codigoTIdx = headers.findIndex((h) => h.toLowerCase().includes("código t") || h.toLowerCase() === "codigo t" || h.toLowerCase() === "código t");
-  const clienteIdx = headers.findIndex((h) => h.toLowerCase() === "cliente");
+  // Detect codigo column: "Fornecedor - Código", "Código T", "Codigo T", "Código", "Codigo"
+  const codigoTIdx = headers.findIndex((h) => {
+    const hl = h.toLowerCase().trim();
+    return (hl.includes("código") || hl.includes("codigo"));
+  });
+  // Detect client name column: "Fornecedor - Nome", "Cliente", "Nome" (but NOT the one that also has "Código")
+  const clienteIdx = headers.findIndex((h, idx) => {
+    if (idx === codigoTIdx) return false;
+    const hl = h.toLowerCase().trim();
+    return hl.includes("nome") || hl === "cliente" || (hl.includes("fornecedor") && !hl.includes("código") && !hl.includes("codigo"));
+  });
 
   // Detect month columns
   const monthColumns: { idx: number; mes: string; ano: number }[] = [];
@@ -195,16 +207,18 @@ function parseReceitaContabil(headers: string[], rows: string[][]): any[] {
     if (idx === codigoTIdx || idx === clienteIdx) return;
     const headerLower = header.toLowerCase().trim();
     if (headerLower.includes("total")) return; // Ignore Total Geral
+    if (headerLower === "soma de valor" || headerLower === "mês" || headerLower === "mes") return;
 
     for (const [pattern, mesCode] of Object.entries(MONTH_PATTERNS)) {
-      if (headerLower.startsWith(pattern)) {
-        // Extract year from header (e.g., "Jan/25" → 2025)
+      if (headerLower.startsWith(pattern) || headerLower === pattern) {
+        // Extract year from header (e.g., "Jan/25" → 2025, "JAN" alone → current year)
         const yearMatch = header.match(/(\d{2,4})/);
+        let year = CURRENT_YEAR;
         if (yearMatch) {
-          let year = parseInt(yearMatch[1]);
+          year = parseInt(yearMatch[1]);
           if (year < 100) year += 2000;
-          monthColumns.push({ idx, mes: mesCode, ano: year });
         }
+        monthColumns.push({ idx, mes: mesCode, ano: year });
         break;
       }
     }
@@ -695,10 +709,11 @@ export default function AdminImportacao() {
       </div>
 
       <Tabs defaultValue="clientes" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-5">
+        <TabsList className="grid w-full grid-cols-6">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
           <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
+          <TabsTrigger value="receitaContabil" className="text-xs">Receita Contábil</TabsTrigger>
           <TabsTrigger value="organizacoes" className="text-xs">Organizações</TabsTrigger>
           <TabsTrigger value="erpIntegracoes" className="text-xs">ERPs</TabsTrigger>
         </TabsList>
@@ -728,6 +743,14 @@ export default function AdminImportacao() {
         </TabsContent>
 
 
+
+        <TabsContent value="receitaContabil">
+          <ImportTab
+            entity="receitaContabil"
+            label="Receita Contábil"
+            description="Cole dados de receita contábil. Formato esperado: colunas de Nome/Fornecedor, Código e meses (JAN, FEV, MAR, ABR, etc.). Os meses são detectados automaticamente. Se não houver ano no cabeçalho, será considerado o ano atual."
+          />
+        </TabsContent>
 
         <TabsContent value="organizacoes">
           <ImportTab
