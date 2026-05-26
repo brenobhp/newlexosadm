@@ -3886,12 +3886,16 @@ export interface WaterfallResult {
 /**
  * Calcula a decomposição waterfall do MRR (baseado em faturamento) entre dois meses.
  * 
- * Lógica:
+ * Lógica por ORGANIZAÇÃO:
  * - MRR inicial: soma do faturamento líquido de todos os clientes no mês inicial
- * - Churn: clientes que faturaram no mês inicial mas NÃO no mês final
- * - Novas vendas: clientes que faturaram no mês final mas NÃO no mês inicial
- * - Retração: clientes presentes em ambos os meses, mas com faturamento menor no mês final
- * - Expansão: clientes presentes em ambos os meses, mas com faturamento maior no mês final
+ * - Churn: organização inteira parou de faturar (nenhum cliente vinculado tem faturamento no mês final).
+ *   Clientes sem organização são tratados individualmente.
+ * - Novas vendas: organização inteira começou a faturar (nenhum cliente vinculado tinha faturamento no mês inicial).
+ *   Clientes sem organização são tratados individualmente.
+ * - Retração: cliente parou de faturar em organização que continua faturando, ou redução de valor.
+ *   Inclui clientes que saíram de uma org que continua ativa.
+ * - Expansão: novo cliente começou a faturar em organização que já tinha faturamento, ou aumento de valor.
+ *   Inclui novos clientes em orgs que já existiam.
  * - MRR final: soma do faturamento líquido de todos os clientes no mês final
  * 
  * Para cada componente, retorna a quebra por tipo de contrato (via tabela planos).
@@ -3927,6 +3931,33 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string):
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `);
 
+  // 3. Buscar mapeamento cliente -> organização
+  const allClientes = new Set<string>();
+  for (const r of (fatInicialResult as any)[0] || []) allClientes.add(r.cliente_fatu);
+  for (const r of (fatFinalResult as any)[0] || []) allClientes.add(r.cliente_fatu);
+
+  // Map: cliente -> organizacaoId (ou null se não tem org)
+  const clienteToOrg = new Map<string, string | null>();
+  const allClientesList = Array.from(allClientes);
+  const batchSizeOrg = 500;
+  for (let i = 0; i < allClientesList.length; i += batchSizeOrg) {
+    const batch = allClientesList.slice(i, i + batchSizeOrg);
+    const orgResult = await db.execute(sql`
+      SELECT codigo_t, organizacao_id
+      FROM organizacoes
+      WHERE codigo_t IN (${sql.join(batch.map(c => sql`${c}`), sql`, `)})
+    `);
+    for (const r of (orgResult as any)[0] || []) {
+      clienteToOrg.set(r.codigo_t, r.organizacao_id);
+    }
+  }
+  // Clientes sem organização ficam com null
+  for (const c of allClientesList) {
+    if (!clienteToOrg.has(c)) {
+      clienteToOrg.set(c, null);
+    }
+  }
+
   // Build maps: cliente -> { total, byTipo: { tipo: valor } }
   interface ClienteFat {
     total: number;
@@ -3952,51 +3983,107 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string):
   const mapInicial = buildMap((fatInicialResult as any)[0] || []);
   const mapFinal = buildMap((fatFinalResult as any)[0] || []);
 
-  // Classify each client
+  // 4. Agrupar por organização para determinar se a org inteira entrou/saiu
+  // orgKey: organizacaoId para clientes com org, ou "__solo__:{codigoT}" para clientes sem org
+  function getOrgKey(cliente: string): string {
+    const orgId = clienteToOrg.get(cliente);
+    return orgId ? orgId : `__solo__:${cliente}`;
+  }
+
+  // Org -> set de clientes que faturaram em cada mês
+  const orgClientesInicial = new Map<string, Set<string>>();
+  const orgClientesFinal = new Map<string, Set<string>>();
+
+  Array.from(mapInicial.keys()).forEach((cliente) => {
+    const orgKey = getOrgKey(cliente);
+    if (!orgClientesInicial.has(orgKey)) orgClientesInicial.set(orgKey, new Set());
+    orgClientesInicial.get(orgKey)!.add(cliente);
+  });
+
+  Array.from(mapFinal.keys()).forEach((cliente) => {
+    const orgKey = getOrgKey(cliente);
+    if (!orgClientesFinal.has(orgKey)) orgClientesFinal.set(orgKey, new Set());
+    orgClientesFinal.get(orgKey)!.add(cliente);
+  });
+
+  // Determinar orgs que existiam no mês inicial e no mês final
+  const allOrgKeys = new Set([...Array.from(orgClientesInicial.keys()), ...Array.from(orgClientesFinal.keys())]);
+
+  // Classify each client based on org-level logic
   const churnClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
   const novasVendasClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
   const retracaoClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
   const expansaoClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
 
-  // Clients in initial but not in final = churn
-  Array.from(mapInicial.entries()).forEach(([cliente, fatInicial]) => {
-    const fatFinal = mapFinal.get(cliente);
-    if (!fatFinal) {
-      churnClientes.push({ cliente, valor: fatInicial.total, byTipo: fatInicial.byTipo });
-    } else {
-      const diff = fatFinal.total - fatInicial.total;
-      if (diff < -0.01) {
-        const diffByTipo: Record<string, number> = {};
-        const allTipos = new Set([...Object.keys(fatInicial.byTipo), ...Object.keys(fatFinal.byTipo)]);
-        allTipos.forEach((tipo) => {
-          const vi = fatInicial.byTipo[tipo] || 0;
-          const vf = fatFinal.byTipo[tipo] || 0;
-          const d = vf - vi;
-          if (d < -0.01) {
-            diffByTipo[tipo] = d;
-          }
-        });
-        retracaoClientes.push({ cliente, valor: diff, byTipo: diffByTipo });
-      } else if (diff > 0.01) {
-        const diffByTipo: Record<string, number> = {};
-        const allTipos = new Set([...Object.keys(fatInicial.byTipo), ...Object.keys(fatFinal.byTipo)]);
-        allTipos.forEach((tipo) => {
-          const vi = fatInicial.byTipo[tipo] || 0;
-          const vf = fatFinal.byTipo[tipo] || 0;
-          const d = vf - vi;
-          if (d > 0.01) {
-            diffByTipo[tipo] = d;
-          }
-        });
-        expansaoClientes.push({ cliente, valor: diff, byTipo: diffByTipo });
-      }
-    }
-  });
+  allOrgKeys.forEach((orgKey) => {
+    const clientesInicial = orgClientesInicial.get(orgKey);
+    const clientesFinal = orgClientesFinal.get(orgKey);
+    const orgExistiaInicial = !!clientesInicial && clientesInicial.size > 0;
+    const orgExisteFinal = !!clientesFinal && clientesFinal.size > 0;
 
-  // Clients in final but not in initial = novas vendas
-  Array.from(mapFinal.entries()).forEach(([cliente, fatFinal]) => {
-    if (!mapInicial.has(cliente)) {
-      novasVendasClientes.push({ cliente, valor: fatFinal.total, byTipo: fatFinal.byTipo });
+    if (orgExistiaInicial && !orgExisteFinal) {
+      // CHURN: organização inteira parou de faturar
+      clientesInicial!.forEach((cliente) => {
+        const fat = mapInicial.get(cliente)!;
+        churnClientes.push({ cliente, valor: fat.total, byTipo: { ...fat.byTipo } });
+      });
+    } else if (!orgExistiaInicial && orgExisteFinal) {
+      // NOVAS VENDAS: organização inteira começou a faturar
+      clientesFinal!.forEach((cliente) => {
+        const fat = mapFinal.get(cliente)!;
+        novasVendasClientes.push({ cliente, valor: fat.total, byTipo: { ...fat.byTipo } });
+      });
+    } else if (orgExistiaInicial && orgExisteFinal) {
+      // Organização existia em ambos os meses - analisar por cliente
+      // Clientes que estavam no inicial
+      clientesInicial!.forEach((cliente) => {
+        const fatI = mapInicial.get(cliente)!;
+        const fatF = mapFinal.get(cliente);
+        if (!fatF) {
+          // Cliente saiu da org que continua faturando = RETRAÇÃO
+          const diffByTipo: Record<string, number> = {};
+          for (const [tipo, val] of Object.entries(fatI.byTipo)) {
+            diffByTipo[tipo] = -val;
+          }
+          retracaoClientes.push({ cliente, valor: -fatI.total, byTipo: diffByTipo });
+        } else {
+          const diff = fatF.total - fatI.total;
+          if (diff < -0.01) {
+            // Redução de valor = RETRAÇÃO
+            const diffByTipo: Record<string, number> = {};
+            const allTipos = new Set([...Object.keys(fatI.byTipo), ...Object.keys(fatF.byTipo)]);
+            allTipos.forEach((tipo) => {
+              const vi = fatI.byTipo[tipo] || 0;
+              const vf = fatF.byTipo[tipo] || 0;
+              const d = vf - vi;
+              if (d < -0.01) {
+                diffByTipo[tipo] = d;
+              }
+            });
+            retracaoClientes.push({ cliente, valor: diff, byTipo: diffByTipo });
+          } else if (diff > 0.01) {
+            // Aumento de valor = EXPANSÃO
+            const diffByTipo: Record<string, number> = {};
+            const allTipos = new Set([...Object.keys(fatI.byTipo), ...Object.keys(fatF.byTipo)]);
+            allTipos.forEach((tipo) => {
+              const vi = fatI.byTipo[tipo] || 0;
+              const vf = fatF.byTipo[tipo] || 0;
+              const d = vf - vi;
+              if (d > 0.01) {
+                diffByTipo[tipo] = d;
+              }
+            });
+            expansaoClientes.push({ cliente, valor: diff, byTipo: diffByTipo });
+          }
+        }
+      });
+      // Clientes novos no final que não estavam no inicial (org já existia) = EXPANSÃO
+      clientesFinal!.forEach((cliente) => {
+        if (!clientesInicial!.has(cliente)) {
+          const fat = mapFinal.get(cliente)!;
+          expansaoClientes.push({ cliente, valor: fat.total, byTipo: { ...fat.byTipo } });
+        }
+      });
     }
   });
 
@@ -4097,6 +4184,7 @@ export interface WaterfallDrillDownItem {
 
 /**
  * Retorna a lista detalhada de clientes para um componente específico do waterfall.
+ * Usa lógica por organização: churn/novas vendas só quando a org inteira sai/entra.
  */
 export async function getMrrWaterfallDrillDown(
   mesInicial: string,
@@ -4152,7 +4240,6 @@ export async function getMrrWaterfallDrillDown(
       entry.total += valor;
       entry.byTipo[tipo] = (entry.byTipo[tipo] || 0) + valor;
     }
-    // Set mainTipo as the one with highest value
     Array.from(map.entries()).forEach(([, entry]) => {
       let maxVal = 0;
       for (const [tipo, val] of Object.entries(entry.byTipo)) {
@@ -4168,7 +4255,53 @@ export async function getMrrWaterfallDrillDown(
   const mapInicial = buildDetailMap((fatInicialResult as any)[0] || []);
   const mapFinal = buildDetailMap((fatFinalResult as any)[0] || []);
 
-  // Collect client codes based on componente
+  // Buscar mapeamento cliente -> organização
+  const allClientes = new Set<string>();
+  Array.from(mapInicial.keys()).forEach(c => allClientes.add(c));
+  Array.from(mapFinal.keys()).forEach(c => allClientes.add(c));
+
+  const clienteToOrg = new Map<string, string | null>();
+  const allClientesList = Array.from(allClientes);
+  const batchSizeOrg = 500;
+  for (let i = 0; i < allClientesList.length; i += batchSizeOrg) {
+    const batch = allClientesList.slice(i, i + batchSizeOrg);
+    const orgResult = await db.execute(sql`
+      SELECT codigo_t, organizacao_id
+      FROM organizacoes
+      WHERE codigo_t IN (${sql.join(batch.map(c => sql`${c}`), sql`, `)})
+    `);
+    for (const r of (orgResult as any)[0] || []) {
+      clienteToOrg.set(r.codigo_t, r.organizacao_id);
+    }
+  }
+  for (const c of allClientesList) {
+    if (!clienteToOrg.has(c)) clienteToOrg.set(c, null);
+  }
+
+  function getOrgKey(cliente: string): string {
+    const orgId = clienteToOrg.get(cliente);
+    return orgId ? orgId : `__solo__:${cliente}`;
+  }
+
+  // Org -> set de clientes por mês
+  const orgClientesInicial = new Map<string, Set<string>>();
+  const orgClientesFinal = new Map<string, Set<string>>();
+
+  Array.from(mapInicial.keys()).forEach((cliente) => {
+    const orgKey = getOrgKey(cliente);
+    if (!orgClientesInicial.has(orgKey)) orgClientesInicial.set(orgKey, new Set());
+    orgClientesInicial.get(orgKey)!.add(cliente);
+  });
+
+  Array.from(mapFinal.keys()).forEach((cliente) => {
+    const orgKey = getOrgKey(cliente);
+    if (!orgClientesFinal.has(orgKey)) orgClientesFinal.set(orgKey, new Set());
+    orgClientesFinal.get(orgKey)!.add(cliente);
+  });
+
+  const allOrgKeys = new Set([...Array.from(orgClientesInicial.keys()), ...Array.from(orgClientesFinal.keys())]);
+
+  // Collect client codes based on componente using org logic
   const clientCodes: string[] = [];
   const clienteData: Map<string, { valorInicial: number; valorFinal: number; diferenca: number; tipoContrato: string; componenteLabel: string }> = new Map();
 
@@ -4194,58 +4327,98 @@ export async function getMrrWaterfallDrillDown(
         componenteLabel: 'MRR Final',
       });
     });
-  } else if (componente === 'churn') {
-    Array.from(mapInicial.entries()).forEach(([cliente, fat]) => {
-      if (!mapFinal.has(cliente)) {
-        clientCodes.push(cliente);
-        clienteData.set(cliente, {
-          valorInicial: fat.total,
-          valorFinal: 0,
-          diferenca: -fat.total,
-          tipoContrato: fat.mainTipo,
-          componenteLabel: 'Churn',
+  } else {
+    // Use org-level logic for churn, novasVendas, retracao, expansao
+    allOrgKeys.forEach((orgKey) => {
+      const clientesInicial = orgClientesInicial.get(orgKey);
+      const clientesFinalSet = orgClientesFinal.get(orgKey);
+      const orgExistiaInicial = !!clientesInicial && clientesInicial.size > 0;
+      const orgExisteFinal = !!clientesFinalSet && clientesFinalSet.size > 0;
+
+      if (componente === 'churn' && orgExistiaInicial && !orgExisteFinal) {
+        // Org inteira parou de faturar
+        clientesInicial!.forEach((cliente) => {
+          const fat = mapInicial.get(cliente)!;
+          clientCodes.push(cliente);
+          clienteData.set(cliente, {
+            valorInicial: fat.total,
+            valorFinal: 0,
+            diferenca: -fat.total,
+            tipoContrato: fat.mainTipo,
+            componenteLabel: 'Churn',
+          });
         });
-      }
-    });
-  } else if (componente === 'novasVendas') {
-    Array.from(mapFinal.entries()).forEach(([cliente, fat]) => {
-      if (!mapInicial.has(cliente)) {
-        clientCodes.push(cliente);
-        clienteData.set(cliente, {
-          valorInicial: 0,
-          valorFinal: fat.total,
-          diferenca: fat.total,
-          tipoContrato: fat.mainTipo,
-          componenteLabel: 'Novas Vendas',
+      } else if (componente === 'novasVendas' && !orgExistiaInicial && orgExisteFinal) {
+        // Org inteira começou a faturar
+        clientesFinalSet!.forEach((cliente) => {
+          const fat = mapFinal.get(cliente)!;
+          clientCodes.push(cliente);
+          clienteData.set(cliente, {
+            valorInicial: 0,
+            valorFinal: fat.total,
+            diferenca: fat.total,
+            tipoContrato: fat.mainTipo,
+            componenteLabel: 'Novas Vendas',
+          });
         });
-      }
-    });
-  } else if (componente === 'retracao') {
-    Array.from(mapInicial.entries()).forEach(([cliente, fatInicial]) => {
-      const fatFinal = mapFinal.get(cliente);
-      if (fatFinal && fatFinal.total < fatInicial.total - 0.01) {
-        clientCodes.push(cliente);
-        clienteData.set(cliente, {
-          valorInicial: fatInicial.total,
-          valorFinal: fatFinal.total,
-          diferenca: fatFinal.total - fatInicial.total,
-          tipoContrato: fatInicial.mainTipo,
-          componenteLabel: 'Retração',
-        });
-      }
-    });
-  } else if (componente === 'expansao') {
-    Array.from(mapInicial.entries()).forEach(([cliente, fatInicial]) => {
-      const fatFinal = mapFinal.get(cliente);
-      if (fatFinal && fatFinal.total > fatInicial.total + 0.01) {
-        clientCodes.push(cliente);
-        clienteData.set(cliente, {
-          valorInicial: fatInicial.total,
-          valorFinal: fatFinal.total,
-          diferenca: fatFinal.total - fatInicial.total,
-          tipoContrato: fatFinal.mainTipo,
-          componenteLabel: 'Expansão',
-        });
+      } else if (orgExistiaInicial && orgExisteFinal) {
+        // Org existe em ambos - analisar por cliente
+        if (componente === 'retracao') {
+          // Clientes que saíram (org continua)
+          clientesInicial!.forEach((cliente) => {
+            const fatI = mapInicial.get(cliente)!;
+            const fatF = mapFinal.get(cliente);
+            if (!fatF) {
+              clientCodes.push(cliente);
+              clienteData.set(cliente, {
+                valorInicial: fatI.total,
+                valorFinal: 0,
+                diferenca: -fatI.total,
+                tipoContrato: fatI.mainTipo,
+                componenteLabel: 'Retração',
+              });
+            } else if (fatF.total < fatI.total - 0.01) {
+              clientCodes.push(cliente);
+              clienteData.set(cliente, {
+                valorInicial: fatI.total,
+                valorFinal: fatF.total,
+                diferenca: fatF.total - fatI.total,
+                tipoContrato: fatI.mainTipo,
+                componenteLabel: 'Retração',
+              });
+            }
+          });
+        } else if (componente === 'expansao') {
+          // Clientes existentes com aumento
+          clientesInicial!.forEach((cliente) => {
+            const fatI = mapInicial.get(cliente)!;
+            const fatF = mapFinal.get(cliente);
+            if (fatF && fatF.total > fatI.total + 0.01) {
+              clientCodes.push(cliente);
+              clienteData.set(cliente, {
+                valorInicial: fatI.total,
+                valorFinal: fatF.total,
+                diferenca: fatF.total - fatI.total,
+                tipoContrato: fatF.mainTipo,
+                componenteLabel: 'Expansão',
+              });
+            }
+          });
+          // Novos clientes em org que já existia
+          clientesFinalSet!.forEach((cliente) => {
+            if (!clientesInicial!.has(cliente)) {
+              const fat = mapFinal.get(cliente)!;
+              clientCodes.push(cliente);
+              clienteData.set(cliente, {
+                valorInicial: 0,
+                valorFinal: fat.total,
+                diferenca: fat.total,
+                tipoContrato: fat.mainTipo,
+                componenteLabel: 'Expansão',
+              });
+            }
+          });
+        }
       }
     });
   }

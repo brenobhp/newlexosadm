@@ -524,3 +524,12 @@
 - [x] Frontend: gráfico Waterfall Chart com barras de cada componente
 - [x] Frontend: tooltips com valor total, quantidade de clientes e quebra por tipo de contrato
 - [x] Frontend: drill-down ao clicar em componente (lista de clientes com valor inicial, final, diferença, tipo contrato)
+
+## Waterfall MRR - Lógica por Organização
+- [x] Backend: agrupar faturamento por organização (não por cliente individual)
+- [x] Backend: Churn = organização inteira parou de faturar (nenhum cliente vinculado tem faturamento no mês final)
+- [x] Backend: Novas Vendas = organização inteira começou a faturar (nenhum cliente vinculado tinha faturamento no mês inicial)
+- [x] Backend: Clientes sem organização são tratados individualmente (como se fossem sua própria organização)
+- [x] Backend: Expansão = novo cliente começou a faturar em organização que já tinha faturamento, ou aumento de valor
+- [x] Backend: Retração = cliente parou de faturar em organização que continua faturando, ou redução de valor
+- [x] Ajustar drill-down para refletir nova lógica por organização
