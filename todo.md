@@ -587,3 +587,7 @@
 - [x] Aplicar cálculo na tela de Organizações
 - [x] Aplicar cálculo na tela de Receita Contábil (comparação)
 - [x] Aplicar cálculo na tela de Analytics
+
+## Seletor Total/Líquido no Waterfall
+- [x] Backend: adicionar parâmetro tipoFaturamento nas procedures getMrrWaterfallData e getMrrWaterfallDrillDown
+- [x] Frontend: adicionar seletor Total/Líquido no gráfico Waterfall (ao lado dos seletores de mês)

@@ -439,18 +439,20 @@ export const appRouter = router({
       .input(z.object({
         mesInicial: z.string().regex(/^\d{4}-\d{2}$/),
         mesFinal: z.string().regex(/^\d{4}-\d{2}$/),
+        tipoFaturamento: z.enum(['liquido', 'bruto']).default('liquido'),
       }))
       .query(async ({ input }) => {
-        return getMrrWaterfallData(input.mesInicial, input.mesFinal);
+        return getMrrWaterfallData(input.mesInicial, input.mesFinal, input.tipoFaturamento);
       }),
     mrrWaterfallDrillDown: protectedProcedure
       .input(z.object({
         mesInicial: z.string().regex(/^\d{4}-\d{2}$/),
         mesFinal: z.string().regex(/^\d{4}-\d{2}$/),
         componente: z.enum(['churn', 'novasVendas', 'retracao', 'expansao', 'mrrInicial', 'mrrFinal']),
+        tipoFaturamento: z.enum(['liquido', 'bruto']).default('liquido'),
       }))
       .query(async ({ input }) => {
-        return getMrrWaterfallDrillDown(input.mesInicial, input.mesFinal, input.componente);
+        return getMrrWaterfallDrillDown(input.mesInicial, input.mesFinal, input.componente, input.tipoFaturamento);
       }),
   }),
 

@@ -203,6 +203,7 @@ export default function Analytics() {
   const [fatTipo, setFatTipo] = useState<'total' | 'liquido'>('total');
   const [wfMesInicial, setWfMesInicial] = useState<string>('');
   const [wfMesFinal, setWfMesFinal] = useState<string>('');
+  const [wfTipoFat, setWfTipoFat] = useState<'liquido' | 'bruto'>('liquido');
   const [wfDrillDown, setWfDrillDown] = useState<{ componente: string; mesInicial: string; mesFinal: string } | null>(null);
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
@@ -238,7 +239,7 @@ export default function Analytics() {
   const wfEnabled = !!effectiveMesInicial && !!effectiveMesFinal && effectiveMesInicial !== effectiveMesFinal;
   const { data: waterfallData, isLoading: loadingWaterfall } =
     trpc.analytics.mrrWaterfall.useQuery(
-      { mesInicial: effectiveMesInicial, mesFinal: effectiveMesFinal },
+      { mesInicial: effectiveMesInicial, mesFinal: effectiveMesFinal, tipoFaturamento: wfTipoFat },
       { enabled: wfEnabled }
     );
 
@@ -248,6 +249,7 @@ export default function Analytics() {
         mesInicial: wfDrillDown?.mesInicial || '2026-01',
         mesFinal: wfDrillDown?.mesFinal || '2026-02',
         componente: (wfDrillDown?.componente || 'churn') as any,
+        tipoFaturamento: wfTipoFat,
       },
       { enabled: !!wfDrillDown }
     );
@@ -402,6 +404,28 @@ export default function Analytics() {
         <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-3">
           <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
           <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
+              <button
+                onClick={() => setWfTipoFat('bruto')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                  wfTipoFat === 'bruto'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Total
+              </button>
+              <button
+                onClick={() => setWfTipoFat('liquido')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                  wfTipoFat === 'liquido'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Líquido
+              </button>
+            </div>
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-muted-foreground whitespace-nowrap">De:</span>
               <Select

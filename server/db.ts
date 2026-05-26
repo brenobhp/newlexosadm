@@ -4077,13 +4077,13 @@ export interface WaterfallResult {
  * 
  * Para cada componente, retorna a quebra por tipo de contrato (via tabela planos).
  */
-export async function getMrrWaterfallData(mesInicial: string, mesFinal: string): Promise<WaterfallResult> {
+export async function getMrrWaterfallData(mesInicial: string, mesFinal: string, tipoFaturamento: 'liquido' | 'bruto' = 'liquido'): Promise<WaterfallResult> {
   const db = await getDb();
   if (!db) return { components: [], mesInicial, mesFinal };
 
   const competInicial = toCompetFormat(mesInicial);
   const competFinal = toCompetFormat(mesFinal);
-  const fatorWf = await getFatorLiquido();
+  const fatorWf = tipoFaturamento === 'liquido' ? await getFatorLiquido() : 1;
 
   // 1. Faturamento por cliente no mês inicial (com tipo contrato)
   const fatInicialResult = await db.execute(sql.raw(`
@@ -4373,14 +4373,15 @@ export interface WaterfallDrillDownItem {
 export async function getMrrWaterfallDrillDown(
   mesInicial: string,
   mesFinal: string,
-  componente: 'churn' | 'novasVendas' | 'retracao' | 'expansao' | 'mrrInicial' | 'mrrFinal'
+  componente: 'churn' | 'novasVendas' | 'retracao' | 'expansao' | 'mrrInicial' | 'mrrFinal',
+  tipoFaturamento: 'liquido' | 'bruto' = 'liquido'
 ): Promise<WaterfallDrillDownItem[]> {
   const db = await getDb();
   if (!db) return [];
 
   const competInicial = toCompetFormat(mesInicial);
   const competFinal = toCompetFormat(mesFinal);
-  const fatorDd = await getFatorLiquido();
+  const fatorDd = tipoFaturamento === 'liquido' ? await getFatorLiquido() : 1;
 
   // Get faturamento per client per tipo for both months
   const fatInicialResult = await db.execute(sql.raw(`
