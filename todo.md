@@ -493,3 +493,6 @@
 ## Tooltip faturamento + Inconsistência "Não encontrado TOTVS"
 - [x] Tooltip com total por agrupador ao passar mouse nas células de faturamento na expansão do cliente (tela Clientes)
 - [x] Nova inconsistência "Não encontrado TOTVS" na tela de clientes (tag + filtro)
+
+## Badge "Não encontrado TOTVS" na linha do cliente
+- [x] Badge visual "Não encontrado TOTVS" na linha do cliente na tela de Clientes quando tem inconsistência client_not_found ativa

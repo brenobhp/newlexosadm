@@ -645,16 +645,23 @@ function ClienteRow({
           {cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : <span className="text-muted-foreground">—</span>}
         </TableCell>
         <TableCell className="text-center hidden sm:table-cell">
-          <Badge
-            variant={cliente.status_calculado === "Ativo" ? "default" : "secondary"}
-            className={`text-[10px] font-medium ${
-              cliente.status_calculado === "Ativo"
-                ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
-                : "bg-gray-100 text-gray-500 hover:bg-gray-100"
-            }`}
-          >
-            {cliente.status_calculado}
-          </Badge>
+          <div className="flex items-center justify-center gap-1 flex-wrap">
+            <Badge
+              variant={cliente.status_calculado === "Ativo" ? "default" : "secondary"}
+              className={`text-[10px] font-medium ${
+                cliente.status_calculado === "Ativo"
+                  ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+                  : "bg-gray-100 text-gray-500 hover:bg-gray-100"
+              }`}
+            >
+              {cliente.status_calculado}
+            </Badge>
+            {Number(cliente.nao_encontrado_totvs) === 1 && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-orange-400 text-orange-600 bg-orange-50">
+                Não encontrado TOTVS
+              </Badge>
+            )}
+          </div>
         </TableCell>
       </TableRow>
       {isExpanded && (

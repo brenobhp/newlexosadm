@@ -626,7 +626,14 @@ export async function getClientesList(params: ClienteListParams) {
         JOIN planos p_fat ON p_fat.codigo_produto = tf_fat.produto
         WHERE tf_fat.cliente_fatu = c.codigo_t
         AND tf_fat.compet = ${latestCompet || ''}
-      ) as faturamento
+      ) as faturamento,
+      (
+        SELECT COUNT(*) > 0
+        FROM client_inconsistencies ci_nf
+        WHERE ci_nf.codigo_t = c.codigo_t
+        AND ci_nf.type = 'client_not_found'
+        AND ci_nf.resolved_at IS NULL
+      ) as nao_encontrado_totvs
     FROM clientes c
     WHERE ${whereClause}
     ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : params.sortBy === 'faturamento' ? sql`faturamento` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
