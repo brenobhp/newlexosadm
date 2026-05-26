@@ -17,6 +17,7 @@ import AdminPedidosHub from "./pages/admin/PedidosHub";
 import TotvsPage from "./pages/Totvs";
 import ContratosPage from "./pages/Contratos";
 import OrganizacoesHub from "./pages/OrganizacoesHub";
+import ReceitaContabil from "./pages/ReceitaContabil";
 
 function Router() {
   return (
@@ -34,6 +35,7 @@ function Router() {
         <Route path="/organizacoes-hub" component={OrganizacoesHub} />
         <Route path="/totvs" component={TotvsPage} />
         <Route path="/contratos" component={ContratosPage} />
+        <Route path="/receita-contabil" component={ReceitaContabil} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>

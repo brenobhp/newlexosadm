@@ -56,6 +56,7 @@ import {
   getDistinctFatMonths,
   getMrrWaterfallData,
   getMrrWaterfallDrillDown,
+  getReceitaContabilList,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -498,6 +499,13 @@ export const appRouter = router({
         return getOrganizacaoHubDetail(input.organizacaoId);
       }),
   }),
+
+  // ========== RECEITA CONTÁBIL ==========
+  receitaContabil: protectedProcedure
+    .input(z.object({ filter: z.string().optional() }).optional())
+    .query(async ({ input }) => {
+      return getReceitaContabilList(input?.filter);
+    }),
 
   // ========== TOTVS FICHA DE FATURAMENTO ==========
   totvs: totvsRouter,

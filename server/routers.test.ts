@@ -806,3 +806,37 @@ describe("analytics.mrrWaterfallDrillDown endpoint", () => {
     })).rejects.toThrow();
   });
 });
+
+describe("receitaContabil endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access receitaContabil without filter", async () => {
+    const result = await userCaller.receitaContabil();
+    expect(result).toHaveProperty("meses");
+    expect(result).toHaveProperty("clientes");
+    expect(Array.isArray(result.meses)).toBe(true);
+    expect(Array.isArray(result.clientes)).toBe(true);
+    if (result.meses.length > 0) {
+      expect(result.meses[0]).toHaveProperty("mes");
+      expect(result.meses[0]).toHaveProperty("ano");
+      expect(result.meses[0]).toHaveProperty("label");
+    }
+    if (result.clientes.length > 0) {
+      expect(result.clientes[0]).toHaveProperty("codigoT");
+      expect(result.clientes[0]).toHaveProperty("nome");
+      expect(result.clientes[0]).toHaveProperty("valores");
+    }
+  });
+
+  it("authenticated user can access receitaContabil with filter", async () => {
+    const result = await userCaller.receitaContabil({ filter: "TDCL00" });
+    expect(result).toHaveProperty("meses");
+    expect(result).toHaveProperty("clientes");
+    expect(Array.isArray(result.clientes)).toBe(true);
+  });
+
+  it("unauthenticated user cannot access receitaContabil", async () => {
+    await expect(unauthCaller.receitaContabil()).rejects.toThrow();
+  });
+});

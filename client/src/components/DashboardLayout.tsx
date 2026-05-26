@@ -37,6 +37,7 @@ import {
   ShoppingCart,
   FileSpreadsheet,
   FileText,
+  Receipt,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -255,6 +256,17 @@ function DashboardLayoutContent({
                   >
                     <FileText className={`h-4 w-4 ${location === "/contratos" ? "text-sidebar-primary" : ""}`} />
                     <span>Contratos</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={location === "/receita-contabil"}
+                    onClick={() => setLocation("/receita-contabil")}
+                    tooltip="Receita Contábil"
+                    className="h-9 transition-all font-normal"
+                  >
+                    <Receipt className={`h-4 w-4 ${location === "/receita-contabil" ? "text-sidebar-primary" : ""}`} />
+                    <span>Receita Contábil</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>

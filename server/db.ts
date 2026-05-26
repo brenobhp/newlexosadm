@@ -4583,3 +4583,64 @@ export async function getMrrWaterfallDrillDown(
   items.sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca));
   return items;
 }
+
+// ========== RECEITA CONTÁBIL VIEW HELPERS ==========
+
+export async function getReceitaContabilList(filter?: string): Promise<{
+  meses: { mes: string; ano: number; label: string }[];
+  clientes: { codigoT: string; nome: string | null; valores: Record<string, number | null> }[];
+}> {
+  const db = await getDb();
+  if (!db) return { meses: [], clientes: [] };
+
+  // Get all distinct months ordered chronologically
+  const mesesResult = await db.execute(sql`
+    SELECT DISTINCT mes, ano FROM receita_contabil ORDER BY ano ASC, 
+      CASE mes 
+        WHEN 'JAN' THEN 1 WHEN 'FEV' THEN 2 WHEN 'MAR' THEN 3 
+        WHEN 'ABR' THEN 4 WHEN 'MAI' THEN 5 WHEN 'JUN' THEN 6 
+        WHEN 'JUL' THEN 7 WHEN 'AGO' THEN 8 WHEN 'SET' THEN 9 
+        WHEN 'OUT' THEN 10 WHEN 'NOV' THEN 11 WHEN 'DEZ' THEN 12 
+      END ASC
+  `);
+  const meses = ((mesesResult as any)[0] || []).map((r: any) => ({
+    mes: r.mes,
+    ano: Number(r.ano),
+    label: `${r.mes}/${String(r.ano).slice(-2)}`,
+  }));
+
+  // Build filter condition
+  let filterCondition = sql`1=1`;
+  if (filter && filter.trim()) {
+    const term = `%${filter.trim()}%`;
+    filterCondition = sql`(rc.codigo_t LIKE ${term} OR rc.cliente_nome LIKE ${term})`;
+  }
+
+  // Get all receita data (optionally filtered)
+  const dataResult = await db.execute(sql`
+    SELECT rc.codigo_t, rc.cliente_nome, rc.mes, rc.ano, rc.valor
+    FROM receita_contabil rc
+    WHERE ${filterCondition}
+    ORDER BY rc.cliente_nome ASC, rc.codigo_t ASC
+  `);
+  const rows = (dataResult as any)[0] || [];
+
+  // Pivot: group by codigoT
+  const clienteMap = new Map<string, { nome: string | null; valores: Record<string, number | null> }>();
+  for (const row of rows) {
+    const key = row.codigo_t;
+    if (!clienteMap.has(key)) {
+      clienteMap.set(key, { nome: row.cliente_nome, valores: {} });
+    }
+    const mesKey = `${row.mes}/${row.ano}`;
+    clienteMap.get(key)!.valores[mesKey] = row.valor ? Number(row.valor) : null;
+  }
+
+  const clientesList = Array.from(clienteMap.entries()).map(([codigoT, data]) => ({
+    codigoT,
+    nome: data.nome,
+    valores: data.valores,
+  }));
+
+  return { meses, clientes: clientesList };
+}

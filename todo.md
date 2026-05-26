@@ -550,3 +550,9 @@
 ## Receita Contábil - Mapeamento de Colunas e Auto-Cadastro
 - [x] Frontend: adicionar painel de mapeamento de colunas na aba Receita Contábil (código, nome, meses)
 - [x] Backend: auto-cadastrar clientes inexistentes na tabela de clientes durante importação de receita
+
+## Tela de Visualização da Receita Contábil
+- [x] Backend: query para listar receita contábil pivotada (clientes x meses) com filtro por nome/código
+- [x] Frontend: página ReceitaContabil com tabela de clientes e colunas de meses dinâmicas
+- [x] Frontend: filtro por nome do cliente ou código
+- [x] Navegação: adicionar no menu TOTVS abaixo de Contratos
