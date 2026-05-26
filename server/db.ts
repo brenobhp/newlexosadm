@@ -3829,3 +3829,465 @@ export async function getOrganizacoesHubInconsistencies() {
     latestPedidoAno,
   };
 }
+
+
+// ========== MRR WATERFALL DECOMPOSITION ==========
+
+/**
+ * Retorna os meses distintos de faturamento disponíveis no banco (formato "MM/YYYY" -> "YYYY-MM").
+ * Usado para popular os seletores de mês no frontend.
+ */
+export async function getDistinctFatMonths(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+
+  const result = await db.execute(sql`
+    SELECT DISTINCT tf.compet
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet IS NOT NULL AND tf.compet != ''
+    ORDER BY SUBSTRING(tf.compet, 4, 4) DESC, SUBSTRING(tf.compet, 1, 2) DESC
+  `);
+
+  return ((result as any)[0] || []).map((r: any) => {
+    const parts = (r.compet || '').split('/');
+    const mm = parts[0]?.padStart(2, '0');
+    const yyyy = parts[1];
+    return `${yyyy}-${mm}`;
+  }).filter((v: string) => v.length === 7);
+}
+
+/**
+ * Converte "YYYY-MM" para "MM/YYYY" (formato armazenado em compet).
+ */
+function toCompetFormat(yearMonth: string): string {
+  const [y, m] = yearMonth.split('-');
+  return `${m}/${y}`;
+}
+
+export interface WaterfallTipoBreakdown {
+  tipoContrato: string;
+  valor: number;
+}
+
+export interface WaterfallComponent {
+  name: string;
+  value: number;
+  clientCount: number;
+  breakdown: WaterfallTipoBreakdown[];
+}
+
+export interface WaterfallResult {
+  components: WaterfallComponent[];
+  mesInicial: string;
+  mesFinal: string;
+}
+
+/**
+ * Calcula a decomposição waterfall do MRR (baseado em faturamento) entre dois meses.
+ * 
+ * Lógica:
+ * - MRR inicial: soma do faturamento líquido de todos os clientes no mês inicial
+ * - Churn: clientes que faturaram no mês inicial mas NÃO no mês final
+ * - Novas vendas: clientes que faturaram no mês final mas NÃO no mês inicial
+ * - Retração: clientes presentes em ambos os meses, mas com faturamento menor no mês final
+ * - Expansão: clientes presentes em ambos os meses, mas com faturamento maior no mês final
+ * - MRR final: soma do faturamento líquido de todos os clientes no mês final
+ * 
+ * Para cada componente, retorna a quebra por tipo de contrato (via tabela planos).
+ */
+export async function getMrrWaterfallData(mesInicial: string, mesFinal: string): Promise<WaterfallResult> {
+  const db = await getDb();
+  if (!db) return { components: [], mesInicial, mesFinal };
+
+  const competInicial = toCompetFormat(mesInicial);
+  const competFinal = toCompetFormat(mesFinal);
+
+  // 1. Faturamento por cliente no mês inicial (com tipo contrato)
+  const fatInicialResult = await db.execute(sql`
+    SELECT 
+      tf.cliente_fatu,
+      COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
+      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet = ${competInicial}
+    GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
+  `);
+
+  // 2. Faturamento por cliente no mês final (com tipo contrato)
+  const fatFinalResult = await db.execute(sql`
+    SELECT 
+      tf.cliente_fatu,
+      COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
+      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet = ${competFinal}
+    GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
+  `);
+
+  // Build maps: cliente -> { total, byTipo: { tipo: valor } }
+  interface ClienteFat {
+    total: number;
+    byTipo: Record<string, number>;
+  }
+
+  function buildMap(rows: any[]): Map<string, ClienteFat> {
+    const map = new Map<string, ClienteFat>();
+    for (const r of rows) {
+      const cliente = r.cliente_fatu;
+      const tipo = r.tipo_contrato || 'Não identificado';
+      const valor = Number(r.valor || 0);
+      if (!map.has(cliente)) {
+        map.set(cliente, { total: 0, byTipo: {} });
+      }
+      const entry = map.get(cliente)!;
+      entry.total += valor;
+      entry.byTipo[tipo] = (entry.byTipo[tipo] || 0) + valor;
+    }
+    return map;
+  }
+
+  const mapInicial = buildMap((fatInicialResult as any)[0] || []);
+  const mapFinal = buildMap((fatFinalResult as any)[0] || []);
+
+  // Classify each client
+  const churnClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
+  const novasVendasClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
+  const retracaoClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
+  const expansaoClientes: { cliente: string; valor: number; byTipo: Record<string, number> }[] = [];
+
+  // Clients in initial but not in final = churn
+  Array.from(mapInicial.entries()).forEach(([cliente, fatInicial]) => {
+    const fatFinal = mapFinal.get(cliente);
+    if (!fatFinal) {
+      churnClientes.push({ cliente, valor: fatInicial.total, byTipo: fatInicial.byTipo });
+    } else {
+      const diff = fatFinal.total - fatInicial.total;
+      if (diff < -0.01) {
+        const diffByTipo: Record<string, number> = {};
+        const allTipos = new Set([...Object.keys(fatInicial.byTipo), ...Object.keys(fatFinal.byTipo)]);
+        allTipos.forEach((tipo) => {
+          const vi = fatInicial.byTipo[tipo] || 0;
+          const vf = fatFinal.byTipo[tipo] || 0;
+          const d = vf - vi;
+          if (d < -0.01) {
+            diffByTipo[tipo] = d;
+          }
+        });
+        retracaoClientes.push({ cliente, valor: diff, byTipo: diffByTipo });
+      } else if (diff > 0.01) {
+        const diffByTipo: Record<string, number> = {};
+        const allTipos = new Set([...Object.keys(fatInicial.byTipo), ...Object.keys(fatFinal.byTipo)]);
+        allTipos.forEach((tipo) => {
+          const vi = fatInicial.byTipo[tipo] || 0;
+          const vf = fatFinal.byTipo[tipo] || 0;
+          const d = vf - vi;
+          if (d > 0.01) {
+            diffByTipo[tipo] = d;
+          }
+        });
+        expansaoClientes.push({ cliente, valor: diff, byTipo: diffByTipo });
+      }
+    }
+  });
+
+  // Clients in final but not in initial = novas vendas
+  Array.from(mapFinal.entries()).forEach(([cliente, fatFinal]) => {
+    if (!mapInicial.has(cliente)) {
+      novasVendasClientes.push({ cliente, valor: fatFinal.total, byTipo: fatFinal.byTipo });
+    }
+  });
+
+  // Aggregate breakdowns
+  function aggregateBreakdown(items: { byTipo: Record<string, number> }[]): WaterfallTipoBreakdown[] {
+    const agg: Record<string, number> = {};
+    for (const item of items) {
+      for (const [tipo, val] of Object.entries(item.byTipo)) {
+        agg[tipo] = (agg[tipo] || 0) + val;
+      }
+    }
+    return Object.entries(agg)
+      .map(([tipoContrato, valor]) => ({ tipoContrato, valor }))
+      .sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
+  }
+
+  // MRR Inicial breakdown
+  const mrrInicialBreakdown: Record<string, number> = {};
+  Array.from(mapInicial.values()).forEach((fat) => {
+    for (const [tipo, val] of Object.entries(fat.byTipo)) {
+      mrrInicialBreakdown[tipo] = (mrrInicialBreakdown[tipo] || 0) + val;
+    }
+  });
+
+  // MRR Final breakdown
+  const mrrFinalBreakdown: Record<string, number> = {};
+  Array.from(mapFinal.values()).forEach((fat) => {
+    for (const [tipo, val] of Object.entries(fat.byTipo)) {
+      mrrFinalBreakdown[tipo] = (mrrFinalBreakdown[tipo] || 0) + val;
+    }
+  });
+
+  const mrrInicial = Array.from(mapInicial.values()).reduce((s, v) => s + v.total, 0);
+  const mrrFinal = Array.from(mapFinal.values()).reduce((s, v) => s + v.total, 0);
+  const churnTotal = churnClientes.reduce((s, v) => s + v.valor, 0);
+  const novasVendasTotal = novasVendasClientes.reduce((s, v) => s + v.valor, 0);
+  const retracaoTotal = retracaoClientes.reduce((s, v) => s + v.valor, 0);
+  const expansaoTotal = expansaoClientes.reduce((s, v) => s + v.valor, 0);
+
+  const components: WaterfallComponent[] = [
+    {
+      name: 'MRR Inicial',
+      value: mrrInicial,
+      clientCount: mapInicial.size,
+      breakdown: Object.entries(mrrInicialBreakdown)
+        .map(([tipoContrato, valor]) => ({ tipoContrato, valor }))
+        .sort((a, b) => b.valor - a.valor),
+    },
+    {
+      name: 'Churn',
+      value: -churnTotal, // negative
+      clientCount: churnClientes.length,
+      breakdown: aggregateBreakdown(churnClientes).map(b => ({ ...b, valor: -Math.abs(b.valor) })),
+    },
+    {
+      name: 'Novas Vendas',
+      value: novasVendasTotal,
+      clientCount: novasVendasClientes.length,
+      breakdown: aggregateBreakdown(novasVendasClientes),
+    },
+    {
+      name: 'Retração',
+      value: retracaoTotal, // already negative
+      clientCount: retracaoClientes.length,
+      breakdown: aggregateBreakdown(retracaoClientes),
+    },
+    {
+      name: 'Expansão',
+      value: expansaoTotal,
+      clientCount: expansaoClientes.length,
+      breakdown: aggregateBreakdown(expansaoClientes),
+    },
+    {
+      name: 'MRR Final',
+      value: mrrFinal,
+      clientCount: mapFinal.size,
+      breakdown: Object.entries(mrrFinalBreakdown)
+        .map(([tipoContrato, valor]) => ({ tipoContrato, valor }))
+        .sort((a, b) => b.valor - a.valor),
+    },
+  ];
+
+  return { components, mesInicial, mesFinal };
+}
+
+// ========== MRR WATERFALL DRILL-DOWN ==========
+
+export interface WaterfallDrillDownItem {
+  codigoT: string;
+  nome: string;
+  nomeFantasia: string | null;
+  valorInicial: number;
+  valorFinal: number;
+  diferenca: number;
+  tipoContrato: string;
+  componente: string;
+}
+
+/**
+ * Retorna a lista detalhada de clientes para um componente específico do waterfall.
+ */
+export async function getMrrWaterfallDrillDown(
+  mesInicial: string,
+  mesFinal: string,
+  componente: 'churn' | 'novasVendas' | 'retracao' | 'expansao' | 'mrrInicial' | 'mrrFinal'
+): Promise<WaterfallDrillDownItem[]> {
+  const db = await getDb();
+  if (!db) return [];
+
+  const competInicial = toCompetFormat(mesInicial);
+  const competFinal = toCompetFormat(mesFinal);
+
+  // Get faturamento per client per tipo for both months
+  const fatInicialResult = await db.execute(sql`
+    SELECT 
+      tf.cliente_fatu,
+      COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
+      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet = ${competInicial}
+    GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
+  `);
+
+  const fatFinalResult = await db.execute(sql`
+    SELECT 
+      tf.cliente_fatu,
+      COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
+      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet = ${competFinal}
+    GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
+  `);
+
+  // Build maps
+  interface ClienteFatDetail {
+    total: number;
+    byTipo: Record<string, number>;
+    mainTipo: string;
+  }
+
+  function buildDetailMap(rows: any[]): Map<string, ClienteFatDetail> {
+    const map = new Map<string, ClienteFatDetail>();
+    for (const r of rows) {
+      const cliente = r.cliente_fatu;
+      const tipo = r.tipo_contrato || 'Não identificado';
+      const valor = Number(r.valor || 0);
+      if (!map.has(cliente)) {
+        map.set(cliente, { total: 0, byTipo: {}, mainTipo: '' });
+      }
+      const entry = map.get(cliente)!;
+      entry.total += valor;
+      entry.byTipo[tipo] = (entry.byTipo[tipo] || 0) + valor;
+    }
+    // Set mainTipo as the one with highest value
+    Array.from(map.entries()).forEach(([, entry]) => {
+      let maxVal = 0;
+      for (const [tipo, val] of Object.entries(entry.byTipo)) {
+        if (val > maxVal) {
+          maxVal = val;
+          entry.mainTipo = tipo;
+        }
+      }
+    });
+    return map;
+  }
+
+  const mapInicial = buildDetailMap((fatInicialResult as any)[0] || []);
+  const mapFinal = buildDetailMap((fatFinalResult as any)[0] || []);
+
+  // Collect client codes based on componente
+  const clientCodes: string[] = [];
+  const clienteData: Map<string, { valorInicial: number; valorFinal: number; diferenca: number; tipoContrato: string; componenteLabel: string }> = new Map();
+
+  if (componente === 'mrrInicial') {
+    Array.from(mapInicial.entries()).forEach(([cliente, fat]) => {
+      clientCodes.push(cliente);
+      clienteData.set(cliente, {
+        valorInicial: fat.total,
+        valorFinal: mapFinal.get(cliente)?.total || 0,
+        diferenca: (mapFinal.get(cliente)?.total || 0) - fat.total,
+        tipoContrato: fat.mainTipo,
+        componenteLabel: 'MRR Inicial',
+      });
+    });
+  } else if (componente === 'mrrFinal') {
+    Array.from(mapFinal.entries()).forEach(([cliente, fat]) => {
+      clientCodes.push(cliente);
+      clienteData.set(cliente, {
+        valorInicial: mapInicial.get(cliente)?.total || 0,
+        valorFinal: fat.total,
+        diferenca: fat.total - (mapInicial.get(cliente)?.total || 0),
+        tipoContrato: fat.mainTipo,
+        componenteLabel: 'MRR Final',
+      });
+    });
+  } else if (componente === 'churn') {
+    Array.from(mapInicial.entries()).forEach(([cliente, fat]) => {
+      if (!mapFinal.has(cliente)) {
+        clientCodes.push(cliente);
+        clienteData.set(cliente, {
+          valorInicial: fat.total,
+          valorFinal: 0,
+          diferenca: -fat.total,
+          tipoContrato: fat.mainTipo,
+          componenteLabel: 'Churn',
+        });
+      }
+    });
+  } else if (componente === 'novasVendas') {
+    Array.from(mapFinal.entries()).forEach(([cliente, fat]) => {
+      if (!mapInicial.has(cliente)) {
+        clientCodes.push(cliente);
+        clienteData.set(cliente, {
+          valorInicial: 0,
+          valorFinal: fat.total,
+          diferenca: fat.total,
+          tipoContrato: fat.mainTipo,
+          componenteLabel: 'Novas Vendas',
+        });
+      }
+    });
+  } else if (componente === 'retracao') {
+    Array.from(mapInicial.entries()).forEach(([cliente, fatInicial]) => {
+      const fatFinal = mapFinal.get(cliente);
+      if (fatFinal && fatFinal.total < fatInicial.total - 0.01) {
+        clientCodes.push(cliente);
+        clienteData.set(cliente, {
+          valorInicial: fatInicial.total,
+          valorFinal: fatFinal.total,
+          diferenca: fatFinal.total - fatInicial.total,
+          tipoContrato: fatInicial.mainTipo,
+          componenteLabel: 'Retração',
+        });
+      }
+    });
+  } else if (componente === 'expansao') {
+    Array.from(mapInicial.entries()).forEach(([cliente, fatInicial]) => {
+      const fatFinal = mapFinal.get(cliente);
+      if (fatFinal && fatFinal.total > fatInicial.total + 0.01) {
+        clientCodes.push(cliente);
+        clienteData.set(cliente, {
+          valorInicial: fatInicial.total,
+          valorFinal: fatFinal.total,
+          diferenca: fatFinal.total - fatInicial.total,
+          tipoContrato: fatFinal.mainTipo,
+          componenteLabel: 'Expansão',
+        });
+      }
+    });
+  }
+
+  if (clientCodes.length === 0) return [];
+
+  // Fetch client names
+  const batchSize = 500;
+  const clienteNomes: Map<string, { nome: string; nomeFantasia: string | null }> = new Map();
+  for (let i = 0; i < clientCodes.length; i += batchSize) {
+    const batch = clientCodes.slice(i, i + batchSize);
+    const result = await db.execute(sql`
+      SELECT codigo_t, nome, nome_fantasia
+      FROM clientes
+      WHERE codigo_t IN (${sql.join(batch.map(c => sql`${c}`), sql`, `)})
+    `);
+    for (const r of (result as any)[0] || []) {
+      clienteNomes.set(r.codigo_t, { nome: r.nome || r.codigo_t, nomeFantasia: r.nome_fantasia || null });
+    }
+  }
+
+  // Build result
+  const items: WaterfallDrillDownItem[] = [];
+  for (const cliente of clientCodes) {
+    const data = clienteData.get(cliente);
+    const nomes = clienteNomes.get(cliente);
+    if (data) {
+      items.push({
+        codigoT: cliente,
+        nome: nomes?.nome || cliente,
+        nomeFantasia: nomes?.nomeFantasia || null,
+        valorInicial: data.valorInicial,
+        valorFinal: data.valorFinal,
+        diferenca: data.diferenca,
+        tipoContrato: data.tipoContrato,
+        componente: data.componenteLabel,
+      });
+    }
+  }
+
+  // Sort by absolute difference descending
+  items.sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca));
+
+  return items;
+}

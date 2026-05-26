@@ -53,6 +53,9 @@ import {
   getGmvDistribution,
   upsertErpIntegracoes,
   getDistinctErps,
+  getDistinctFatMonths,
+  getMrrWaterfallData,
+  getMrrWaterfallDrillDown,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -420,6 +423,26 @@ export const appRouter = router({
     distinctErps: protectedProcedure.query(async () => {
       return getDistinctErps();
     }),
+    fatMonths: protectedProcedure.query(async () => {
+      return getDistinctFatMonths();
+    }),
+    mrrWaterfall: protectedProcedure
+      .input(z.object({
+        mesInicial: z.string().regex(/^\d{4}-\d{2}$/),
+        mesFinal: z.string().regex(/^\d{4}-\d{2}$/),
+      }))
+      .query(async ({ input }) => {
+        return getMrrWaterfallData(input.mesInicial, input.mesFinal);
+      }),
+    mrrWaterfallDrillDown: protectedProcedure
+      .input(z.object({
+        mesInicial: z.string().regex(/^\d{4}-\d{2}$/),
+        mesFinal: z.string().regex(/^\d{4}-\d{2}$/),
+        componente: z.enum(['churn', 'novasVendas', 'retracao', 'expansao', 'mrrInicial', 'mrrFinal']),
+      }))
+      .query(async ({ input }) => {
+        return getMrrWaterfallDrillDown(input.mesInicial, input.mesFinal, input.componente);
+      }),
   }),
 
   // ========== ADMIN - USERS ==========

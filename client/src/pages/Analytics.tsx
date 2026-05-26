@@ -1,8 +1,15 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MultiSelect } from "@/components/MultiSelect";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -31,6 +38,7 @@ import {
   Legend,
   Area,
   AreaChart,
+  ReferenceLine,
 } from "recharts";
 
 const COLORS = [
@@ -137,11 +145,65 @@ const TIPO_COLORS: Record<string, string> = {
   expansion: '#0066CC',
 };
 
+const WATERFALL_COLORS: Record<string, string> = {
+  'MRR Inicial': '#0066CC',
+  'Churn': '#CC3333',
+  'Novas Vendas': '#00994D',
+  'Retração': '#E67E22',
+  'Expansão': '#3498DB',
+  'MRR Final': '#0066CC',
+};
+
+const WATERFALL_COMPONENTE_MAP: Record<string, string> = {
+  'MRR Inicial': 'mrrInicial',
+  'Churn': 'churn',
+  'Novas Vendas': 'novasVendas',
+  'Retração': 'retracao',
+  'Expansão': 'expansao',
+  'MRR Final': 'mrrFinal',
+};
+
+function WaterfallTooltip({ active, payload }: any) {
+  if (active && payload && payload.length) {
+    const data = payload[0]?.payload;
+    if (!data) return null;
+    const isNeg = data.value < 0;
+    return (
+      <div className="bg-background border border-border rounded-lg p-3 shadow-lg min-w-[220px]">
+        <p className="font-medium text-sm mb-1">{data.name}</p>
+        <p className={`text-sm font-semibold ${isNeg ? 'text-red-600' : 'text-green-700'}`}>
+          {isNeg ? '- ' : ''}{formatCurrency(Math.abs(data.value))}
+        </p>
+        <p className="text-xs text-muted-foreground mt-1">
+          {data.clientCount} {data.clientCount === 1 ? 'cliente' : 'clientes'}
+        </p>
+        {data.breakdown && data.breakdown.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-border">
+            <p className="text-xs font-medium mb-1">Por tipo de contrato:</p>
+            {data.breakdown.map((b: any, i: number) => (
+              <div key={i} className="flex justify-between text-xs gap-4">
+                <span className="text-muted-foreground truncate">{b.tipoContrato}</span>
+                <span className={`font-mono whitespace-nowrap ${b.valor < 0 ? 'text-red-600' : ''}`}>
+                  {b.valor < 0 ? '- ' : ''}{formatCurrency(Math.abs(b.valor))}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
 export default function Analytics() {
   const [drillDown, setDrillDown] = useState<{ tipo: 'newMRR' | 'churn' | 'expansion'; mes: string } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [selectedErps, setSelectedErps] = useState<string[]>([]);
   const [fatTipo, setFatTipo] = useState<'total' | 'liquido'>('total');
+  const [wfMesInicial, setWfMesInicial] = useState<string>('');
+  const [wfMesFinal, setWfMesFinal] = useState<string>('');
+  const [wfDrillDown, setWfDrillDown] = useState<{ componente: string; mesInicial: string; mesFinal: string } | null>(null);
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -165,6 +227,31 @@ export default function Analytics() {
       { erps: selectedErps.length > 0 ? selectedErps : undefined }
     );
 
+  // Waterfall MRR
+  const { data: fatMonths } = trpc.analytics.fatMonths.useQuery();
+
+  // Auto-select last two months when fatMonths loads
+  const wfMonthsReady = fatMonths && fatMonths.length >= 2;
+  const effectiveMesInicial = wfMesInicial || (wfMonthsReady ? fatMonths![1] : '');
+  const effectiveMesFinal = wfMesFinal || (wfMonthsReady ? fatMonths![0] : '');
+
+  const wfEnabled = !!effectiveMesInicial && !!effectiveMesFinal && effectiveMesInicial !== effectiveMesFinal;
+  const { data: waterfallData, isLoading: loadingWaterfall } =
+    trpc.analytics.mrrWaterfall.useQuery(
+      { mesInicial: effectiveMesInicial, mesFinal: effectiveMesFinal },
+      { enabled: wfEnabled }
+    );
+
+  const { data: wfDrillDownData, isLoading: loadingWfDrillDown } =
+    trpc.analytics.mrrWaterfallDrillDown.useQuery(
+      {
+        mesInicial: wfDrillDown?.mesInicial || '2026-01',
+        mesFinal: wfDrillDown?.mesFinal || '2026-02',
+        componente: (wfDrillDown?.componente || 'churn') as any,
+      },
+      { enabled: !!wfDrillDown }
+    );
+
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
   const receitaChartData = receitaMensal?.map((item) => ({
     label: `${item.mes}/${item.ano}`,
@@ -178,6 +265,49 @@ export default function Analytics() {
     'Churn': item.churn,
     'Expansion': item.expansion,
   })) || [];
+
+  // Waterfall chart data
+  const waterfallChartData = useMemo(() => {
+    if (!waterfallData?.components) return [];
+    let runningTotal = 0;
+    return waterfallData.components.map((comp) => {
+      const isTotal = comp.name === 'MRR Inicial' || comp.name === 'MRR Final';
+      if (isTotal) {
+        const result = {
+          name: comp.name,
+          value: comp.value,
+          offset: 0,
+          barValue: comp.value,
+          clientCount: comp.clientCount,
+          breakdown: comp.breakdown,
+          isTotal: true,
+          isNegative: false,
+        };
+        runningTotal = comp.value;
+        return result;
+      }
+      // For intermediate components
+      const isNeg = comp.value < 0;
+      const absVal = Math.abs(comp.value);
+      let offset: number;
+      if (isNeg) {
+        offset = runningTotal - absVal;
+      } else {
+        offset = runningTotal;
+      }
+      runningTotal += comp.value;
+      return {
+        name: comp.name,
+        value: comp.value,
+        offset: Math.max(0, offset),
+        barValue: absVal,
+        clientCount: comp.clientCount,
+        breakdown: comp.breakdown,
+        isTotal: false,
+        isNegative: isNeg,
+      };
+    });
+  }, [waterfallData]);
 
   // Convert label back to mes format for drill-down
   function getMesFromLabel(label: string): string {
@@ -267,7 +397,239 @@ export default function Analytics() {
         </CardContent>
       </Card>
 
+      {/* Waterfall MRR Decomposition */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-3">
+          <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground whitespace-nowrap">De:</span>
+              <Select
+                value={effectiveMesInicial}
+                onValueChange={(v) => setWfMesInicial(v)}
+              >
+                <SelectTrigger className="h-8 w-[140px] text-xs">
+                  <SelectValue placeholder="Mês inicial" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(fatMonths || []).map((m) => (
+                    <SelectItem key={m} value={m} className="text-xs">
+                      {formatMonthLabel(m)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground whitespace-nowrap">Até:</span>
+              <Select
+                value={effectiveMesFinal}
+                onValueChange={(v) => setWfMesFinal(v)}
+              >
+                <SelectTrigger className="h-8 w-[140px] text-xs">
+                  <SelectValue placeholder="Mês final" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(fatMonths || []).map((m) => (
+                    <SelectItem key={m} value={m} className="text-xs">
+                      {formatMonthLabel(m)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {!wfEnabled ? (
+            <div className="h-[350px] flex items-center justify-center text-muted-foreground text-sm">
+              Selecione dois meses diferentes para visualizar a decomposição
+            </div>
+          ) : loadingWaterfall ? (
+            <Skeleton className="h-[350px] w-full" />
+          ) : waterfallChartData.length > 0 ? (
+            <>
+              <ResponsiveContainer width="100%" height={350}>
+                <BarChart
+                  data={waterfallChartData}
+                  margin={{ top: 20, right: 20, left: 10, bottom: 10 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" className="opacity-30" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                  <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                  <Tooltip content={<WaterfallTooltip />} cursor={false} />
+                  {/* Invisible offset bar */}
+                  <Bar dataKey="offset" stackId="waterfall" fill="transparent" isAnimationActive={false} />
+                  {/* Visible value bar */}
+                  <Bar
+                    dataKey="barValue"
+                    stackId="waterfall"
+                    radius={[4, 4, 0, 0]}
+                    cursor="pointer"
+                    onClick={(data: any) => {
+                      if (data && data.name) {
+                        const comp = WATERFALL_COMPONENTE_MAP[data.name];
+                        if (comp) {
+                          setWfDrillDown({
+                            componente: comp,
+                            mesInicial: effectiveMesInicial,
+                            mesFinal: effectiveMesFinal,
+                          });
+                        }
+                      }
+                    }}
+                  >
+                    {waterfallChartData.map((entry, index) => (
+                      <Cell
+                        key={`wf-cell-${index}`}
+                        fill={WATERFALL_COLORS[entry.name] || '#888'}
+                        opacity={entry.isTotal ? 1 : 0.85}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+              <p className="text-xs text-muted-foreground mt-2 text-center">Clique em uma barra para ver os clientes detalhados</p>
+              {/* Waterfall summary */}
+              {waterfallData && waterfallData.components.length > 0 && (
+                <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                  {waterfallData.components.map((comp, idx) => {
+                    const isNeg = comp.value < 0;
+                    return (
+                      <button
+                        key={idx}
+                        onClick={() => {
+                          const c = WATERFALL_COMPONENTE_MAP[comp.name];
+                          if (c) setWfDrillDown({ componente: c, mesInicial: effectiveMesInicial, mesFinal: effectiveMesFinal });
+                        }}
+                        className="text-left p-2.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
+                      >
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: WATERFALL_COLORS[comp.name] }} />
+                          <span className="text-xs font-medium truncate">{comp.name}</span>
+                        </div>
+                        <p className={`text-sm font-semibold font-mono ${isNeg ? 'text-red-600' : 'text-foreground'}`}>
+                          {isNeg ? '- ' : ''}{formatCurrency(Math.abs(comp.value))}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{comp.clientCount} clientes</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="h-[350px] flex items-center justify-center text-muted-foreground">
+              Nenhum dado disponível para o período selecionado
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
+      {/* Waterfall Drill-Down Modal */}
+      <Dialog open={!!wfDrillDown} onOpenChange={(open) => !open && setWfDrillDown(null)}>
+        <DialogContent className="max-w-6xl sm:max-w-none w-[95vw] max-h-[85vh] overflow-hidden flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {wfDrillDown && (
+                <>
+                  <span
+                    className="w-3 h-3 rounded-sm inline-block"
+                    style={{ backgroundColor: WATERFALL_COLORS[
+                      Object.entries(WATERFALL_COMPONENTE_MAP).find(([, v]) => v === wfDrillDown.componente)?.[0] || ''
+                    ] || '#888' }}
+                  />
+                  {Object.entries(WATERFALL_COMPONENTE_MAP).find(([, v]) => v === wfDrillDown.componente)?.[0] || ''}
+                  {' — '}
+                  {formatMonthLabel(wfDrillDown.mesInicial)} → {formatMonthLabel(wfDrillDown.mesFinal)}
+                </>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            {loadingWfDrillDown ? (
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+              </div>
+            ) : wfDrillDownData && wfDrillDownData.length > 0 ? (
+              <div className="h-full drill-down-scroll">
+                <div className="min-w-[900px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="min-w-[200px]">Cliente</TableHead>
+                        <TableHead className="min-w-[140px]">Tipo Contrato</TableHead>
+                        <TableHead className="text-right min-w-[120px]">Valor Inicial</TableHead>
+                        <TableHead className="text-right min-w-[120px]">Valor Final</TableHead>
+                        <TableHead className="text-right min-w-[120px]">Diferença</TableHead>
+                        <TableHead className="min-w-[100px]">Componente</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {wfDrillDownData.map((item, idx) => (
+                        <TableRow key={idx}>
+                          <TableCell>
+                            <a
+                              href={`/?search=${encodeURIComponent(item.codigoT)}&expand=${encodeURIComponent(item.codigoT)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-primary hover:underline cursor-pointer"
+                            >
+                              {item.nome || item.codigoT}
+                            </a>
+                            {item.nomeFantasia && (
+                              <div className="text-xs text-muted-foreground">{item.nomeFantasia}</div>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-sm">{item.tipoContrato}</TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(item.valorInicial)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(item.valorFinal)}
+                          </TableCell>
+                          <TableCell className={`text-right font-mono text-sm font-semibold ${
+                            item.diferenca < 0 ? 'text-red-600' : item.diferenca > 0 ? 'text-green-700' : ''
+                          }`}>
+                            {item.diferenca > 0 ? '+' : ''}{formatCurrency(item.diferenca)}
+                          </TableCell>
+                          <TableCell>
+                            <span className={`text-xs px-2 py-0.5 rounded-full ${
+                              item.componente === 'Churn' ? 'bg-red-100 text-red-800' :
+                              item.componente === 'Novas Vendas' ? 'bg-green-100 text-green-800' :
+                              item.componente === 'Retração' ? 'bg-orange-100 text-orange-800' :
+                              item.componente === 'Expansão' ? 'bg-blue-100 text-blue-800' :
+                              'bg-gray-100 text-gray-800'
+                            }`}>
+                              {item.componente}
+                            </span>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center text-muted-foreground py-8">
+                Nenhum cliente encontrado para este componente
+              </div>
+            )}
+            {wfDrillDownData && wfDrillDownData.length > 0 && (
+              <div className="border-t p-3 text-sm font-medium text-right">
+                Total diferença: <span className={`font-mono ${
+                  wfDrillDownData.reduce((s, i) => s + i.diferenca, 0) < 0 ? 'text-red-600' : 'text-green-700'
+                }`}>
+                  {formatCurrency(wfDrillDownData.reduce((s, i) => s + i.diferenca, 0))}
+                </span>
+                {' '}({wfDrillDownData.length} {wfDrillDownData.length === 1 ? 'cliente' : 'clientes'})
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* NMRR, Churn e Expansion */}
       <Card>

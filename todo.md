@@ -515,3 +515,12 @@
 ## Ajuste filtros Ativos e Clientes Lexos na tela de clientes
 - [x] Filtro "Ativos": considerar ativo se tem contrato ativo com plano cadastrado OU faturamento no último mês disponível OU receita contábil no último mês disponível
 - [x] Filtro "Clientes Lexos": considerar Lexos se tem contrato com plano cadastrado OU faturamento de plano cadastrado (qualquer mês) OU receita contábil (qualquer mês)
+
+## Gráfico Waterfall de decomposição MRR (Analytics)
+- [x] Backend: procedure para calcular decomposição MRR entre dois meses (MRR inicial, Churn, Novas vendas, Retração, Expansão, MRR final)
+- [x] Backend: quebra por tipo de contrato (via planos cadastrados) para cada componente
+- [x] Backend: lista detalhada de clientes por componente (drill-down)
+- [x] Frontend: seletores de mês inicial e mês final
+- [x] Frontend: gráfico Waterfall Chart com barras de cada componente
+- [x] Frontend: tooltips com valor total, quantidade de clientes e quebra por tipo de contrato
+- [x] Frontend: drill-down ao clicar em componente (lista de clientes com valor inicial, final, diferença, tipo contrato)

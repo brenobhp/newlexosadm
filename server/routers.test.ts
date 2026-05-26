@@ -670,3 +670,139 @@ describe("clientes.list with inconsistencia receitaSemContrato", () => {
     }
   });
 });
+
+describe("analytics.fatMonths endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.fatMonths", async () => {
+    const result = await userCaller.analytics.fatMonths();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toMatch(/^\d{4}-\d{2}$/);
+    }
+  });
+
+  it("unauthenticated user cannot access analytics.fatMonths", async () => {
+    await expect(unauthCaller.analytics.fatMonths()).rejects.toThrow();
+  });
+});
+
+describe("analytics.mrrWaterfall endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access analytics.mrrWaterfall", async () => {
+    const result = await userCaller.analytics.mrrWaterfall({ mesInicial: '2026-01', mesFinal: '2026-02' });
+    expect(result).toHaveProperty("components");
+    expect(result).toHaveProperty("mesInicial", "2026-01");
+    expect(result).toHaveProperty("mesFinal", "2026-02");
+    expect(Array.isArray(result.components)).toBe(true);
+    if (result.components.length > 0) {
+      expect(result.components[0]).toHaveProperty("name");
+      expect(result.components[0]).toHaveProperty("value");
+      expect(result.components[0]).toHaveProperty("clientCount");
+      expect(result.components[0]).toHaveProperty("breakdown");
+    }
+  });
+
+  it("unauthenticated user cannot access analytics.mrrWaterfall", async () => {
+    await expect(unauthCaller.analytics.mrrWaterfall({ mesInicial: '2026-01', mesFinal: '2026-02' })).rejects.toThrow();
+  });
+
+  it("rejects invalid mes format", async () => {
+    await expect(userCaller.analytics.mrrWaterfall({ mesInicial: 'invalid', mesFinal: '2026-02' })).rejects.toThrow();
+  });
+});
+
+describe("analytics.mrrWaterfallDrillDown endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access mrrWaterfallDrillDown for churn", async () => {
+    const result = await userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'churn',
+    });
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("codigoT");
+      expect(result[0]).toHaveProperty("nome");
+      expect(result[0]).toHaveProperty("valorInicial");
+      expect(result[0]).toHaveProperty("valorFinal");
+      expect(result[0]).toHaveProperty("diferenca");
+      expect(result[0]).toHaveProperty("tipoContrato");
+      expect(result[0]).toHaveProperty("componente");
+    }
+  });
+
+  it("authenticated user can access mrrWaterfallDrillDown for novasVendas", async () => {
+    const result = await userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'novasVendas',
+    });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("authenticated user can access mrrWaterfallDrillDown for mrrInicial", async () => {
+    const result = await userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'mrrInicial',
+    });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("authenticated user can access mrrWaterfallDrillDown for mrrFinal", async () => {
+    const result = await userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'mrrFinal',
+    });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("authenticated user can access mrrWaterfallDrillDown for expansao", async () => {
+    const result = await userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'expansao',
+    });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("authenticated user can access mrrWaterfallDrillDown for retracao", async () => {
+    const result = await userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'retracao',
+    });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("unauthenticated user cannot access mrrWaterfallDrillDown", async () => {
+    await expect(unauthCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'churn',
+    })).rejects.toThrow();
+  });
+
+  it("rejects invalid componente", async () => {
+    await expect(userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: '2026-01',
+      mesFinal: '2026-02',
+      componente: 'invalidType' as any,
+    })).rejects.toThrow();
+  });
+
+  it("rejects invalid mes format", async () => {
+    await expect(userCaller.analytics.mrrWaterfallDrillDown({
+      mesInicial: 'bad',
+      mesFinal: '2026-02',
+      componente: 'churn',
+    })).rejects.toThrow();
+  });
+});
