@@ -327,10 +327,13 @@ export const totvsRouter = router({
 
       // Records with pagination
       const offset = (input.page - 1) * input.pageSize;
+      const paginatedJoin = needsPlanoJoin
+        ? sql`INNER JOIN planos p ON tf.produto = p.codigo_produto`
+        : sql`LEFT JOIN planos p ON tf.produto = p.codigo_produto`;
       const recordsResult = await db.execute(sql`
         SELECT tf.*, p.produto as plano_produto, p.tipo_contrato as plano_tipo_contrato, p.descricao_produto as plano_descricao
         FROM totvs_faturamento tf 
-        LEFT JOIN planos p ON tf.produto = p.codigo_produto
+        ${paginatedJoin}
         ${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}
         ORDER BY ${sql.raw(input.sortBy === 'compet' ? `SUBSTRING(tf.compet, 4, 4) ${input.sortDir}, SUBSTRING(tf.compet, 1, 2) ${input.sortDir}` : `tf.${input.sortBy} ${input.sortDir}`)}, tf.id DESC
         LIMIT ${input.pageSize} OFFSET ${offset}
