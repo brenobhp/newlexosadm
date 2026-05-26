@@ -482,3 +482,7 @@
 - [x] Remover "Faturamento [mês] sem receita contábil" da tela de clientes
 - [x] Manter "Sem tipo contrato principal" apenas na tela Organizações Hub (remover da tela clientes)
 - [x] Nova inconsistência no Organizações Hub: "Fat s/ Contrato" — organização com clientes que têm faturamento no último mês mas sem contrato ativo
+
+## Novas inconsistências na tela de clientes
+- [x] "Fat s/ Organização" — cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
+- [x] "Contrato s/ Organização" — cliente com contrato ativo sem vínculo com organização

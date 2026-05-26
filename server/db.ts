@@ -1051,6 +1051,37 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
+  // 8. Cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
+  const fatSemOrgResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE ${baseWhere}
+    AND EXISTS (
+      SELECT 1 FROM totvs_faturamento tf
+      JOIN planos p_fso ON p_fso.codigo_produto = tf.produto
+      WHERE tf.cliente_fatu = c.codigo_t
+      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
+    )
+  `);
+
+  // 9. Cliente com contrato ativo sem vínculo com organização
+  const contratoSemOrgResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    WHERE ${baseWhere}
+    AND EXISTS (
+      SELECT 1 FROM contratos ct
+      JOIN planos p_cso ON p_cso.codigo_produto = ct.codigo_produto
+      WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato = 'ATIVO'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
+    )
+  `);
+
   return {
     semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
     semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
@@ -1059,6 +1090,8 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     receitaSemContrato: Number((receitaSemContratoResult as any)[0]?.[0]?.total || 0),
     pedidosSemReceita: Number((pedidosSemReceitaResult as any)[0]?.[0]?.total || 0),
     faturamentoSemReceita: Number((faturamentoSemReceitaResult as any)[0]?.[0]?.total || 0),
+    fatSemOrg: Number((fatSemOrgResult as any)[0]?.[0]?.total || 0),
+    contratoSemOrg: Number((contratoSemOrgResult as any)[0]?.[0]?.total || 0),
   };
 }
 
@@ -1293,6 +1326,37 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         AND rc.mes = 'MAR'
         AND rc.ano = 2025
         AND rc.valor > 0
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'fatSemOrg') {
+    // Cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM totvs_faturamento tf
+        JOIN planos p_fso ON p_fso.codigo_produto = tf.produto
+        WHERE tf.cliente_fatu = c.codigo_t
+        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
+      )
+      ${extraClauses}
+    `;
+  } else if (type === 'contratoSemOrg') {
+    // Cliente com contrato ativo sem vínculo com organização
+    query = sql`
+      SELECT DISTINCT c.codigo_t
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p_cso ON p_cso.codigo_produto = ct.codigo_produto
+        WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato = 'ATIVO'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
       )
       ${extraClauses}
     `;
