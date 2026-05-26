@@ -353,6 +353,25 @@ export async function getClientesList(params: ClienteListParams) {
         AND rc_fsr.ano = 2025
         AND rc_fsr.valor > 0
       )`;
+    } else if (params.inconsistencia === 'fatSemOrg') {
+      // Cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_fso
+        JOIN planos p_fso ON p_fso.codigo_produto = tf_fso.produto
+        WHERE tf_fso.cliente_fatu = c.codigo_t
+        AND CAST(tf_fso.val_liqd AS DECIMAL(14,2)) > 0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o_fso WHERE o_fso.codigo_t = c.codigo_t
+      )`;
+    } else if (params.inconsistencia === 'contratoSemOrg') {
+      // Cliente com contrato ativo sem vínculo com organização
+      whereClause = sql`${whereClause} AND EXISTS (
+        SELECT 1 FROM contratos ct_cso
+        JOIN planos p_cso ON p_cso.codigo_produto = ct_cso.codigo_produto
+        WHERE ct_cso.codigo_t = c.codigo_t AND ct_cso.status_contrato = 'ATIVO'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o_cso WHERE o_cso.codigo_t = c.codigo_t
+      )`;
     }
   }
 
