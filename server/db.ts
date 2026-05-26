@@ -2200,13 +2200,14 @@ export async function getUnregisteredProducts(): Promise<{ codigoProduto: string
 
 // ========== RECEITA MENSAL ANALYTICS ==========
 
-export async function getReceitaMensal(): Promise<{ mes: string; ano: number; valor: number }[]> {
+export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Promise<{ mes: string; ano: number; valor: number }[]> {
   const db = await getDb();
   if (!db) return [];
+  const valorCol = tipo === 'liquido' ? sql`tf.val_liqd` : sql`tf.val_total`;
   const result = await db.execute(sql`
     SELECT 
       tf.compet,
-      COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0) as valor
+      COALESCE(SUM(CAST(${valorCol} AS DECIMAL(14,2))), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.compet IS NOT NULL AND tf.compet != ''

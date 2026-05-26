@@ -503,3 +503,6 @@
 - [x] Atualizar importação de faturamento para gravar ultima_sync_faturamento nos clientes importados com sucesso
 - [x] Atualizar importação de contratos para gravar ultima_sync_contratos nos clientes importados com sucesso
 - [x] Incluir ultima_sync_faturamento e ultima_sync_contratos como colunas na exportação (clipboard/TSV) dos clientes
+
+## Seletor faturamento total/líquido na tela de Analíticas
+- [x] Adicionar seletor para escolher entre faturamento total (val_total) e líquido (val_liqd) nos gráficos da tela de Analíticas

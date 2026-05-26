@@ -141,6 +141,7 @@ export default function Analytics() {
   const [drillDown, setDrillDown] = useState<{ tipo: 'newMRR' | 'churn' | 'expansion'; mes: string } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [selectedErps, setSelectedErps] = useState<string[]>([]);
+  const [fatTipo, setFatTipo] = useState<'total' | 'liquido'>('total');
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -149,7 +150,7 @@ export default function Analytics() {
   const { data: mrrByPlano, isLoading: loadingPlano } =
     trpc.analytics.mrrByPlano.useQuery();
   const { data: receitaMensal, isLoading: loadingReceita, error: errorReceita, refetch: refetchReceita } =
-    trpc.analytics.receitaMensal.useQuery();
+    trpc.analytics.receitaMensal.useQuery({ tipo: fatTipo });
 
   const { data: mrrMovements, isLoading: loadingMovements, error: errorMovements, refetch: refetchMovements } =
     trpc.analytics.mrrMovements.useQuery();
@@ -209,8 +210,30 @@ export default function Analytics() {
 
       {/* Receita Contábil ao longo dos meses */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-lg">Faturamento ao Longo dos Meses</CardTitle>
+          <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
+            <button
+              onClick={() => setFatTipo('total')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                fatTipo === 'total'
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Total
+            </button>
+            <button
+              onClick={() => setFatTipo('liquido')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+                fatTipo === 'liquido'
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Líquido
+            </button>
+          </div>
         </CardHeader>
         <CardContent>
           {loadingReceita ? (

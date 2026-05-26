@@ -390,9 +390,11 @@ export const appRouter = router({
     mrrByAgrupador: protectedProcedure.query(async () => {
       return getMRRByAgrupador();
     }),
-    receitaMensal: protectedProcedure.query(async () => {
-      return getReceitaMensal();
-    }),
+    receitaMensal: protectedProcedure
+      .input(z.object({ tipo: z.enum(['total', 'liquido']).optional().default('total') }).optional())
+      .query(async ({ input }) => {
+        return getReceitaMensal(input?.tipo || 'total');
+      }),
     mrrMensal: protectedProcedure.query(async () => {
       return getMRRMensal();
     }),
