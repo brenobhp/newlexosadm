@@ -511,3 +511,7 @@
 - [x] Adicionar dropdown de inconsistências na tela de Faturamento
 - [x] Inconsistência "Faturamento sem competência" (compet nulo ou vazio)
 - [x] Inconsistência "Competência anterior a 2025" (compet antes de 01/2025)
+
+## Ajuste filtros Ativos e Clientes Lexos na tela de clientes
+- [x] Filtro "Ativos": considerar ativo se tem contrato ativo com plano cadastrado OU faturamento no último mês disponível OU receita contábil no último mês disponível
+- [x] Filtro "Clientes Lexos": considerar Lexos se tem contrato com plano cadastrado OU faturamento de plano cadastrado (qualquer mês) OU receita contábil (qualquer mês)

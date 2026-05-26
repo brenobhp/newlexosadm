@@ -187,28 +187,57 @@ export async function getClientesList(params: ClienteListParams) {
     )`;
   }
 
-  // Lexos filter: only clients with receita_contabil OR organizacoes OR contratos linked to registered plans
+  // Lexos filter: client has contrato linked to plano cadastrado OR faturamento of plano cadastrado (any month) OR receita contábil (any month)
   if (params.filter === "lexos" || params.filter === undefined) {
     const lexosCondition = sql`(
-      EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
-      OR EXISTS (SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t)
-      OR EXISTS (
+      EXISTS (
         SELECT 1 FROM contratos ct_f
         JOIN planos p_f ON p_f.codigo_produto = ct_f.codigo_produto
         WHERE ct_f.codigo_t = c.codigo_t
       )
+      OR EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_f
+        JOIN planos p_tf ON p_tf.codigo_produto = tf_f.produto
+        WHERE tf_f.cliente_fatu = c.codigo_t
+      )
+      OR EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
     )`;
     whereClause = sql`${whereClause} AND ${lexosCondition}`;
   }
 
-  // Status filter: only active clients (have at least one active contract linked to a registered plan)
-  // Skip the "ativos" filter when looking for receitaSemContrato inconsistency
-  // (those clients by definition don't have active contracts with registered plans)
+  // Status filter: client is "ativo" if has:
+  // 1. Contrato ativo linked to plano cadastrado, OR
+  // 2. Faturamento no último mês de faturamento disponível na base (de produto com plano), OR
+  // 3. Receita contábil no último mês de receita disponível na base
+  // Skip for certain inconsistencies that by definition may not have active contracts
   if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita') {
-    const ativosCondition = sql`EXISTS (
-      SELECT 1 FROM contratos ct_a
-      JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
-      WHERE ct_a.codigo_t = c.codigo_t AND ct_a.status_contrato = 'ATIVO'
+    const ativosCondition = sql`(
+      EXISTS (
+        SELECT 1 FROM contratos ct_a
+        JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
+        WHERE ct_a.codigo_t = c.codigo_t AND ct_a.status_contrato = 'ATIVO'
+      )
+      OR EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_a
+        JOIN planos p_tfa ON p_tfa.codigo_produto = tf_a.produto
+        WHERE tf_a.cliente_fatu = c.codigo_t
+        AND tf_a.compet = (
+          SELECT tf_max.compet FROM totvs_faturamento tf_max
+          JOIN planos p_max ON p_max.codigo_produto = tf_max.produto
+          WHERE tf_max.compet IS NOT NULL AND tf_max.compet != ''
+          ORDER BY SUBSTRING(tf_max.compet, 4, 4) DESC, SUBSTRING(tf_max.compet, 1, 2) DESC
+          LIMIT 1
+        )
+      )
+      OR EXISTS (
+        SELECT 1 FROM receita_contabil rc_a
+        WHERE rc_a.codigo_t = c.codigo_t
+        AND (rc_a.mes, rc_a.ano) = (
+          SELECT rc_max.mes, rc_max.ano FROM receita_contabil rc_max
+          ORDER BY rc_max.ano DESC, FIELD(rc_max.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        )
+      )
     )`;
     whereClause = sql`${whereClause} AND ${ativosCondition}`;
   }
@@ -773,20 +802,47 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
   let baseWhere = sql`1=1`;
   if (!params?.filter || params.filter === "lexos") {
     baseWhere = sql`${baseWhere} AND (
-      EXISTS (SELECT 1 FROM receita_contabil rc_b WHERE rc_b.codigo_t = c.codigo_t)
-      OR EXISTS (SELECT 1 FROM organizacoes o_b WHERE o_b.codigo_t = c.codigo_t)
-      OR EXISTS (
+      EXISTS (
         SELECT 1 FROM contratos ct_b
         JOIN planos p_b ON p_b.codigo_produto = ct_b.codigo_produto
         WHERE ct_b.codigo_t = c.codigo_t
       )
+      OR EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_b
+        JOIN planos p_tfb ON p_tfb.codigo_produto = tf_b.produto
+        WHERE tf_b.cliente_fatu = c.codigo_t
+      )
+      OR EXISTS (SELECT 1 FROM receita_contabil rc_b WHERE rc_b.codigo_t = c.codigo_t)
     )`;
   }
   if (!params?.statusFilter || params.statusFilter === "ativos") {
-    baseWhere = sql`${baseWhere} AND EXISTS (
-      SELECT 1 FROM contratos ct_ab
-      JOIN planos p_ab ON p_ab.codigo_produto = ct_ab.codigo_produto
-      WHERE ct_ab.codigo_t = c.codigo_t AND ct_ab.status_contrato = 'ATIVO'
+    baseWhere = sql`${baseWhere} AND (
+      EXISTS (
+        SELECT 1 FROM contratos ct_ab
+        JOIN planos p_ab ON p_ab.codigo_produto = ct_ab.codigo_produto
+        WHERE ct_ab.codigo_t = c.codigo_t AND ct_ab.status_contrato = 'ATIVO'
+      )
+      OR EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_ab
+        JOIN planos p_tfab ON p_tfab.codigo_produto = tf_ab.produto
+        WHERE tf_ab.cliente_fatu = c.codigo_t
+        AND tf_ab.compet = (
+          SELECT tf_mx.compet FROM totvs_faturamento tf_mx
+          JOIN planos p_mx ON p_mx.codigo_produto = tf_mx.produto
+          WHERE tf_mx.compet IS NOT NULL AND tf_mx.compet != ''
+          ORDER BY SUBSTRING(tf_mx.compet, 4, 4) DESC, SUBSTRING(tf_mx.compet, 1, 2) DESC
+          LIMIT 1
+        )
+      )
+      OR EXISTS (
+        SELECT 1 FROM receita_contabil rc_ab
+        WHERE rc_ab.codigo_t = c.codigo_t
+        AND (rc_ab.mes, rc_ab.ano) = (
+          SELECT rc_mx.mes, rc_mx.ano FROM receita_contabil rc_mx
+          ORDER BY rc_mx.ano DESC, FIELD(rc_mx.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        )
+      )
     )`;
   }
   // Product filter
@@ -2505,21 +2561,48 @@ export async function getClientesExport(params: ClienteListParams) {
   }
   if (params.filter === "lexos" || params.filter === undefined) {
     const lexosCondition = sql`(
-      EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
-      OR EXISTS (SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t)
-      OR EXISTS (
+      EXISTS (
         SELECT 1 FROM contratos ct_f
         JOIN planos p_f ON p_f.codigo_produto = ct_f.codigo_produto
         WHERE ct_f.codigo_t = c.codigo_t
       )
+      OR EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_f
+        JOIN planos p_tf ON p_tf.codigo_produto = tf_f.produto
+        WHERE tf_f.cliente_fatu = c.codigo_t
+      )
+      OR EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
     )`;
     whereClause = sql`${whereClause} AND ${lexosCondition}`;
   }
   if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita') {
-    const ativosCondition = sql`EXISTS (
-      SELECT 1 FROM contratos ct_a
-      JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
-      WHERE ct_a.codigo_t = c.codigo_t AND ct_a.status_contrato = 'ATIVO'
+    const ativosCondition = sql`(
+      EXISTS (
+        SELECT 1 FROM contratos ct_a
+        JOIN planos p_a ON p_a.codigo_produto = ct_a.codigo_produto
+        WHERE ct_a.codigo_t = c.codigo_t AND ct_a.status_contrato = 'ATIVO'
+      )
+      OR EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_a2
+        JOIN planos p_tfa2 ON p_tfa2.codigo_produto = tf_a2.produto
+        WHERE tf_a2.cliente_fatu = c.codigo_t
+        AND tf_a2.compet = (
+          SELECT tf_mx2.compet FROM totvs_faturamento tf_mx2
+          JOIN planos p_mx2 ON p_mx2.codigo_produto = tf_mx2.produto
+          WHERE tf_mx2.compet IS NOT NULL AND tf_mx2.compet != ''
+          ORDER BY SUBSTRING(tf_mx2.compet, 4, 4) DESC, SUBSTRING(tf_mx2.compet, 1, 2) DESC
+          LIMIT 1
+        )
+      )
+      OR EXISTS (
+        SELECT 1 FROM receita_contabil rc_a2
+        WHERE rc_a2.codigo_t = c.codigo_t
+        AND (rc_a2.mes, rc_a2.ano) = (
+          SELECT rc_mx2.mes, rc_mx2.ano FROM receita_contabil rc_mx2
+          ORDER BY rc_mx2.ano DESC, FIELD(rc_mx2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
+          LIMIT 1
+        )
+      )
     )`;
     whereClause = sql`${whereClause} AND ${ativosCondition}`;
   }
