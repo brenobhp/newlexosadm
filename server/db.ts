@@ -1750,7 +1750,11 @@ export async function upsertReceitaContabil(rows: any[]) {
 
   let inserted = 0;
   let updated = 0;
+  let clientesCriados = 0;
   const errors: { line: number; error: string }[] = [];
+
+  // Track which codigos we've already checked/created in this batch to avoid repeated queries
+  const checkedClientes = new Set<string>();
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -1758,6 +1762,29 @@ export async function upsertReceitaContabil(rows: any[]) {
       if (!row.codigo_t || !row.mes || !row.ano) {
         errors.push({ line: i + 2, error: "Código T, mês e ano são obrigatórios" });
         continue;
+      }
+
+      // Auto-cadastrar cliente se não existir na tabela de clientes
+      if (!checkedClientes.has(row.codigo_t)) {
+        checkedClientes.add(row.codigo_t);
+        const existingCliente = await db
+          .select({ codigoT: clientes.codigoT })
+          .from(clientes)
+          .where(eq(clientes.codigoT, row.codigo_t))
+          .limit(1);
+
+        if (existingCliente.length === 0) {
+          await db.insert(clientes).values({
+            codigoT: row.codigo_t,
+            nome: row.cliente_nome || null,
+            nomeFantasia: null,
+            unidade: null,
+            cnpj: null,
+            ativo: "Sim",
+            mrrReal: null,
+          });
+          clientesCriados++;
+        }
       }
 
       const existing = await db
@@ -1798,7 +1825,7 @@ export async function upsertReceitaContabil(rows: any[]) {
     }
   }
 
-  return { inserted, updated, errors };
+  return { inserted, updated, clientesCriados, errors };
 }
 
 export async function upsertOrganizacoes(rows: any[]) {

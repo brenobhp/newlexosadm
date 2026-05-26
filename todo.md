@@ -546,3 +546,7 @@
 - [x] Frontend: preview dos dados parseados antes de confirmar importação
 - [x] Backend: procedure para receber dados e fazer upsert na tabela receita_contabil
 - [x] Integrar na navegação (menu Admin/Importação)
+
+## Receita Contábil - Mapeamento de Colunas e Auto-Cadastro
+- [x] Frontend: adicionar painel de mapeamento de colunas na aba Receita Contábil (código, nome, meses)
+- [x] Backend: auto-cadastrar clientes inexistentes na tabela de clientes durante importação de receita

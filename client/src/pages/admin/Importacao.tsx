@@ -33,6 +33,7 @@ import { toast } from "sonner";
 type ImportResult = {
   inserted: number;
   updated: number;
+  clientesCriados?: number;
   errors: { line: number; error: string }[];
 };
 
@@ -187,24 +188,38 @@ function mapRowsWithOverrides(headers: string[], rows: string[][], columnMap: Re
   });
 }
 
-function parseReceitaContabil(headers: string[], rows: string[][]): any[] {
+function parseReceitaContabil(headers: string[], rows: string[][], overrides?: Record<number, string>): any[] {
   const result: any[] = [];
-  // Detect codigo column: "Fornecedor - Código", "Código T", "Codigo T", "Código", "Codigo"
-  const codigoTIdx = headers.findIndex((h) => {
-    const hl = h.toLowerCase().trim();
-    return (hl.includes("código") || hl.includes("codigo"));
-  });
-  // Detect client name column: "Fornecedor - Nome", "Cliente", "Nome" (but NOT the one that also has "Código")
-  const clienteIdx = headers.findIndex((h, idx) => {
-    if (idx === codigoTIdx) return false;
-    const hl = h.toLowerCase().trim();
-    return hl.includes("nome") || hl === "cliente" || (hl.includes("fornecedor") && !hl.includes("código") && !hl.includes("codigo"));
-  });
+  // If overrides provided, use them to find codigo and nome columns
+  let codigoTIdx = -1;
+  let clienteIdx = -1;
+  if (overrides) {
+    for (const [idxStr, key] of Object.entries(overrides)) {
+      if (key === "codigo_t") codigoTIdx = parseInt(idxStr);
+      if (key === "cliente_nome") clienteIdx = parseInt(idxStr);
+    }
+  }
+  // Fallback to auto-detection if not overridden
+  if (codigoTIdx === -1) {
+    codigoTIdx = headers.findIndex((h) => {
+      const hl = h.toLowerCase().trim();
+      return (hl.includes("código") || hl.includes("codigo"));
+    });
+  }
+  if (clienteIdx === -1) {
+    clienteIdx = headers.findIndex((h, idx) => {
+      if (idx === codigoTIdx) return false;
+      const hl = h.toLowerCase().trim();
+      return hl.includes("nome") || hl === "cliente" || (hl.includes("fornecedor") && !hl.includes("código") && !hl.includes("codigo"));
+    });
+  }
 
-  // Detect month columns
+  // Detect month columns (also check overrides for "mes_*" pattern)
   const monthColumns: { idx: number; mes: string; ano: number }[] = [];
   headers.forEach((header, idx) => {
     if (idx === codigoTIdx || idx === clienteIdx) return;
+    // Check if this column is explicitly marked as "ignorar" in overrides
+    if (overrides && overrides[idx] === "__ignorar__") return;
     const headerLower = header.toLowerCase().trim();
     if (headerLower.includes("total")) return; // Ignore Total Geral
     if (headerLower === "soma de valor" || headerLower === "mês" || headerLower === "mes") return;
@@ -330,7 +345,7 @@ function ImportTab({
     setColumnOverrides({});
 
     if (entity === "receitaContabil") {
-      const mapped = parseReceitaContabil(headers, rows);
+      const mapped = parseReceitaContabil(headers, rows, {});
       setMappedRows(mapped);
     } else {
       const mapped = mapRowsWithOverrides(headers, rows, columnMap, {});
@@ -349,9 +364,14 @@ function ImportTab({
     setColumnOverrides(newOverrides);
 
     // Re-map rows with new overrides
-    if (preview && entity !== "receitaContabil") {
-      const mapped = mapRowsWithOverrides(preview.headers, preview.rows, columnMap, newOverrides);
-      setMappedRows(mapped);
+    if (preview) {
+      if (entity === "receitaContabil") {
+        const mapped = parseReceitaContabil(preview.headers, preview.rows, newOverrides);
+        setMappedRows(mapped);
+      } else {
+        const mapped = mapRowsWithOverrides(preview.headers, preview.rows, columnMap, newOverrides);
+        setMappedRows(mapped);
+      }
     }
   };
 
@@ -466,8 +486,8 @@ function ImportTab({
                 {preview.headers.length} colunas
               </Badge>
               {entity === "receitaContabil" && (
-                <Badge variant="secondary" className="text-xs">
-                  {mappedRows.length} registros de receita
+                <Badge className="text-xs bg-emerald-100 text-emerald-700 border-emerald-300">
+                  {mappedRows.length} registros de receita detectados
                 </Badge>
               )}
               {entity !== "receitaContabil" && (
@@ -553,6 +573,89 @@ function ImportTab({
                     </Select>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Column Mapping Panel for Receita Contábil */}
+          {entity === "receitaContabil" && preview && (
+            <div className="border rounded-lg p-4 space-y-3 bg-muted/30">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Mapeamento de Colunas</span>
+                <Badge className="text-[10px] bg-blue-100 text-blue-700">
+                  Ajuste se necessário
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Defina qual coluna é o Código e qual é o Nome. As demais colunas com nome de mês (JAN, FEV, etc.) serão detectadas automaticamente como valores.
+                Marque como "Ignorar" colunas que não devem ser importadas.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {preview.headers.map((header, idx) => {
+                  const override = columnOverrides[idx];
+                  // Auto-detect what this column is
+                  const headerLower = header.toLowerCase().trim();
+                  let autoRole: string | null = null;
+                  if (headerLower.includes("código") || headerLower.includes("codigo")) autoRole = "codigo_t";
+                  else if (headerLower.includes("nome") || headerLower === "cliente") autoRole = "cliente_nome";
+                  else {
+                    for (const pattern of Object.keys(MONTH_PATTERNS)) {
+                      if (headerLower.startsWith(pattern) || headerLower === pattern) {
+                        autoRole = "mes";
+                        break;
+                      }
+                    }
+                  }
+                  const currentRole = override || autoRole;
+                  const roleLabel = currentRole === "codigo_t" ? "Código" :
+                    currentRole === "cliente_nome" ? "Nome" :
+                    currentRole === "mes" ? "Mês (valor)" :
+                    currentRole === "__ignorar__" ? "Ignorar" : null;
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`flex items-center gap-2 p-2 rounded-md border text-xs ${
+                        currentRole === "codigo_t" ? "border-emerald-300 bg-emerald-50" :
+                        currentRole === "cliente_nome" ? "border-blue-300 bg-blue-50" :
+                        currentRole === "mes" ? "border-purple-300 bg-purple-50" :
+                        currentRole === "__ignorar__" ? "border-gray-300 bg-gray-50" :
+                        "border-orange-300 bg-orange-50"
+                      }`}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="font-mono truncate text-[11px]" title={header}>
+                          {header}
+                        </div>
+                        {roleLabel && (
+                          <div className="text-[9px] opacity-70">→ {roleLabel}</div>
+                        )}
+                      </div>
+                      <Select
+                        value={override || "__auto__"}
+                        onValueChange={(val) => {
+                          if (val === "__auto__") {
+                            handleOverrideChange(idx, "__none__");
+                          } else {
+                            handleOverrideChange(idx, val);
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="w-[120px] h-7 text-[11px]">
+                          <SelectValue placeholder="Auto" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__auto__">
+                            <span className="text-muted-foreground">Auto</span>
+                          </SelectItem>
+                          <SelectItem value="codigo_t">Código</SelectItem>
+                          <SelectItem value="cliente_nome">Nome</SelectItem>
+                          <SelectItem value="__ignorar__">Ignorar</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -652,7 +755,7 @@ function ImportTab({
               )}
               <span className="font-medium text-sm">Resultado da Importação</span>
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className={`grid gap-4 ${result.clientesCriados ? 'grid-cols-4' : 'grid-cols-3'}`}>
               <div className="text-center p-3 bg-emerald-50 rounded-md">
                 <p className="text-2xl font-semibold text-emerald-700">{result.inserted}</p>
                 <p className="text-[10px] text-emerald-600 uppercase tracking-wider">Inseridos</p>
@@ -661,6 +764,12 @@ function ImportTab({
                 <p className="text-2xl font-semibold text-blue-700">{result.updated}</p>
                 <p className="text-[10px] text-blue-600 uppercase tracking-wider">Atualizados</p>
               </div>
+              {result.clientesCriados !== undefined && result.clientesCriados > 0 && (
+                <div className="text-center p-3 bg-purple-50 rounded-md">
+                  <p className="text-2xl font-semibold text-purple-700">{result.clientesCriados}</p>
+                  <p className="text-[10px] text-purple-600 uppercase tracking-wider">Clientes Criados</p>
+                </div>
+              )}
               <div className="text-center p-3 bg-red-50 rounded-md">
                 <p className="text-2xl font-semibold text-red-700">{result.errors.length}</p>
                 <p className="text-[10px] text-red-600 uppercase tracking-wider">Erros</p>
