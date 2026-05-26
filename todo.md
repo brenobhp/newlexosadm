@@ -576,3 +576,14 @@
 - [x] Frontend: no modo comparação, exibir apenas colunas Receita Contábil e Faturamento (líquido) do mês selecionado
 - [x] Frontend: totais para ambas as colunas (receita e faturamento)
 - [x] Frontend: botão exportar (clipboard tab-separated)
+
+## Parametrização de Impostos e Cálculo de Faturamento Líquido
+- [x] Backend: criar tabela `impostos` no banco (nome, aliquota_percentual)
+- [x] Backend: seed com PIS 0,65%, COFINS 3%, INSS 2,7%, ISS 2%
+- [x] Backend: CRUD de impostos (listar, criar, atualizar, excluir)
+- [x] Frontend: tela de parametrização de impostos em Administração
+- [x] Backend: substituir val_liqd por cálculo dinâmico (val_total * (1 - soma_impostos/100)) em todas as queries
+- [x] Aplicar cálculo na tela de Clientes
+- [x] Aplicar cálculo na tela de Organizações
+- [x] Aplicar cálculo na tela de Receita Contábil (comparação)
+- [x] Aplicar cálculo na tela de Analytics

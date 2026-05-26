@@ -9,6 +9,7 @@ import {
   receitaContabil,
   organizacoes,
   agrupadores,
+  impostos,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
@@ -24,6 +25,36 @@ export async function getDb() {
     }
   }
   return _db;
+}
+
+// ========== IMPOSTOS HELPER ==========
+
+/**
+ * Cache do fator de desconto de impostos.
+ * Fator = 1 - (soma_aliquotas_ativas / 100)
+ * Ex: PIS 0.65 + COFINS 3 + INSS 2.7 + ISS 2 = 8.35% => fator = 0.9165
+ */
+let _fatorLiquidoCache: { value: number; ts: number } | null = null;
+const CACHE_TTL = 60_000; // 1 minuto
+
+export async function getFatorLiquido(): Promise<number> {
+  if (_fatorLiquidoCache && Date.now() - _fatorLiquidoCache.ts < CACHE_TTL) {
+    return _fatorLiquidoCache.value;
+  }
+  const db = await getDb();
+  if (!db) return 0.9165; // fallback padrão
+  const result = await db.execute(sql`SELECT COALESCE(SUM(aliquota), 0) as total FROM impostos WHERE ativo = 1`);
+  const soma = Number((result as any)[0]?.[0]?.total || 0);
+  const fator = 1 - soma / 100;
+  _fatorLiquidoCache = { value: fator, ts: Date.now() };
+  return fator;
+}
+
+/**
+ * Invalida o cache do fator líquido (chamar ao atualizar impostos)
+ */
+export function invalidateFatorLiquidoCache() {
+  _fatorLiquidoCache = null;
 }
 
 // ========== USER HELPERS ==========
@@ -380,7 +411,7 @@ export async function getClientesList(params: ClienteListParams) {
         ) ult_fsr
         WHERE tf_fsr.cliente_fatu = c.codigo_t
         AND tf_fsr.compet = CONCAT(LPAD(FIELD(ult_fsr.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_fsr.ano)
-        AND CAST(tf_fsr.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf_fsr.val_total AS DECIMAL(14,2)) > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_fsr
         INNER JOIN (
@@ -410,7 +441,7 @@ export async function getClientesList(params: ClienteListParams) {
         ) ult_rsf2
         WHERE tf_rsf.cliente_fatu = c.codigo_t
         AND tf_rsf.compet = CONCAT(LPAD(FIELD(ult_rsf2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_rsf2.ano)
-        AND CAST(tf_rsf.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf_rsf.val_total AS DECIMAL(14,2)) > 0
       )`;
     } else if (params.inconsistencia === 'fatSemOrg') {
       // Cliente com faturamento de planos Lexos (qualquer mês) sem vínculo com organização
@@ -418,7 +449,7 @@ export async function getClientesList(params: ClienteListParams) {
         SELECT 1 FROM totvs_faturamento tf_fso
         JOIN planos p_fso ON p_fso.codigo_produto = tf_fso.produto
         WHERE tf_fso.cliente_fatu = c.codigo_t
-        AND CAST(tf_fso.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf_fso.val_total AS DECIMAL(14,2)) > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM organizacoes o_fso WHERE o_fso.codigo_t = c.codigo_t
       )`;
@@ -577,12 +608,13 @@ export async function getClientesList(params: ClienteListParams) {
     LIMIT 1
   `);
   const latestCompet = (fatLatestResult as any)[0]?.[0]?.compet || null;
-  const fatCol = params.tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
+  const fatorLiq = await getFatorLiquido();
+  const fatCol = params.tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiq})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   let totalReceita = 0;
   let receitaMes: string | null = null;
   if (latestCompet) {
     const fatTotalResult = await db.execute(sql`
-      SELECT COALESCE(SUM(CAST(${sql.raw(`tf.${fatCol}`)} AS DECIMAL(14,2))), 0) as total_fat
+      SELECT COALESCE(SUM(${sql.raw(fatCol)}), 0) as total_fat
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.compet = ${latestCompet}
@@ -681,7 +713,7 @@ export async function getClientesList(params: ClienteListParams) {
         AND o2.codigo_t IS NOT NULL
       ) as org_outros_clientes,
       (
-        SELECT COALESCE(SUM(CAST(${sql.raw(`tf_fat.${fatCol}`)} AS DECIMAL(14,2))), 0)
+        SELECT COALESCE(SUM(${sql.raw(fatCol.replace(/tf\./g, 'tf_fat.'))}), 0)
         FROM totvs_faturamento tf_fat
         JOIN planos p_fat ON p_fat.codigo_produto = tf_fat.produto
         WHERE tf_fat.cliente_fatu = c.codigo_t
@@ -707,13 +739,14 @@ export async function getClientesList(params: ClienteListParams) {
 export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return null;
-  const fatColDetail = tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
+  const fatorLiqDetail = await getFatorLiquido();
+  const fatColDetail = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqDetail})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
   // Get faturamento by month (from totvs_faturamento, only products registered in planos/tipo contrato)
   const fatResult = await db.execute(sql`
     SELECT 
       tf.compet,
-      SUM(CAST(${sql.raw(`tf.${fatColDetail}`)} AS DECIMAL(14,2))) as total
+      SUM(${sql.raw(fatColDetail)}) as total
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.cliente_fatu = ${codigoT}
@@ -735,7 +768,7 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
     SELECT 
       tf.compet,
       p.agrupador,
-      SUM(CAST(${sql.raw(`tf.${fatColDetail}`)} AS DECIMAL(14,2))) as total
+      SUM(${sql.raw(fatColDetail)}) as total
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.cliente_fatu = ${codigoT}
@@ -1188,7 +1221,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
       JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
       WHERE tf.cliente_fatu = c.codigo_t
       AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
-      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
     )
     AND NOT EXISTS (
       SELECT 1 FROM receita_contabil rc
@@ -1215,7 +1248,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
       JOIN planos p_rsf ON p_rsf.codigo_produto = tf.produto
       WHERE tf.cliente_fatu = c.codigo_t
       AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
-      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
     )
   `);
 
@@ -1228,7 +1261,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
       SELECT 1 FROM totvs_faturamento tf
       JOIN planos p_fso ON p_fso.codigo_produto = tf.produto
       WHERE tf.cliente_fatu = c.codigo_t
-      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
     )
     AND NOT EXISTS (
       SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
@@ -1506,7 +1539,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
         WHERE tf.cliente_fatu = c.codigo_t
         AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
-        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
       AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc
@@ -1533,7 +1566,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         JOIN planos p_rsf ON p_rsf.codigo_produto = tf.produto
         WHERE tf.cliente_fatu = c.codigo_t
         AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
-        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
       ${extraClauses}
     `;
@@ -1546,7 +1579,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         SELECT 1 FROM totvs_faturamento tf
         JOIN planos p_fso ON p_fso.codigo_produto = tf.produto
         WHERE tf.cliente_fatu = c.codigo_t
-        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
       AND NOT EXISTS (
         SELECT 1 FROM organizacoes o WHERE o.codigo_t = c.codigo_t
@@ -2368,11 +2401,12 @@ export async function getUnregisteredProducts(): Promise<{ codigoProduto: string
 export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Promise<{ mes: string; ano: number; valor: number }[]> {
   const db = await getDb();
   if (!db) return [];
-  const valorCol = tipo === 'liquido' ? sql`tf.val_liqd` : sql`tf.val_total`;
+  const fatorLiqReceita = await getFatorLiquido();
+  const valorColExpr = tipo === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqReceita})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   const result = await db.execute(sql`
     SELECT 
       tf.compet,
-      COALESCE(SUM(CAST(${valorCol} AS DECIMAL(14,2))), 0) as valor
+      COALESCE(SUM(${sql.raw(valorColExpr)}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.compet IS NOT NULL AND tf.compet != ''
@@ -2848,7 +2882,7 @@ export async function getClientesExport(params: ClienteListParams) {
         ) ult_fsr
         WHERE tf_fsr.cliente_fatu = c.codigo_t
         AND tf_fsr.compet = CONCAT(LPAD(FIELD(ult_fsr.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_fsr.ano)
-        AND CAST(tf_fsr.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf_fsr.val_total AS DECIMAL(14,2)) > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_fsr
         INNER JOIN (
@@ -2877,7 +2911,7 @@ export async function getClientesExport(params: ClienteListParams) {
         ) ult_rsf2
         WHERE tf_rsf.cliente_fatu = c.codigo_t
         AND tf_rsf.compet = CONCAT(LPAD(FIELD(ult_rsf2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_rsf2.ano)
-        AND CAST(tf_rsf.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf_rsf.val_total AS DECIMAL(14,2)) > 0
       )`;
     }
   }
@@ -3058,11 +3092,12 @@ export async function getClientesExport(params: ClienteListParams) {
   }
 
   // 4. Get faturamento for all clients in the latest competencia (JOIN with planos)
-  const fatColExport = params.tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
+  const fatorLiqExport = await getFatorLiquido();
+  const fatColExport = params.tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqExport})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   let faturamentoMap: Record<string, number> = {};
   if (latestFatCompet) {
     const fatResult = await db.execute(sql`
-      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(CAST(${sql.raw(`tf.${fatColExport}`)} AS DECIMAL(14,2))), 0) as total
+      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(${sql.raw(fatColExport)}), 0) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
@@ -3338,7 +3373,8 @@ export async function getPedidosHubData() {
 export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null, latestFatCompet: null };
-  const fatColOrg = tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
+  const fatorLiqOrg = await getFatorLiquido();
+  const fatColOrg = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqOrg})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
   // First, find the latest month/year available in gmv_hub globally
   const latestGmvResult = await db.execute(sql`
@@ -3479,7 +3515,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     LEFT JOIN (
       SELECT 
         o.organizacao_id,
-        SUM(CAST(${sql.raw(`tf.${fatColOrg}`)} AS DECIMAL(14,2))) as faturamento
+        SUM(${sql.raw(fatColOrg)}) as faturamento
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto
@@ -3500,7 +3536,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       WHERE o.tenant_id IS NOT NULL
-      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
     ) fat_qualquer_agg ON fat_qualquer_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT DISTINCT o.organizacao_id, 1 as tem_fat_lexos
@@ -3508,7 +3544,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE o.tenant_id IS NOT NULL
-      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
     ) fat_lexos_agg ON fat_lexos_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT o.organizacao_id, 1 as tem_contrato_principal, MAX(ct.data_assinatura_item) as max_assinatura_principal
@@ -3529,7 +3565,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     LEFT JOIN (
       SELECT 
         o.organizacao_id,
-        SUM(CAST(tf.val_liqd AS DECIMAL(14,2))) as fat_principal
+        SUM(CAST(tf.val_total AS DECIMAL(14,2))) as fat_principal
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto
@@ -3562,7 +3598,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       WHERE o.tenant_id IS NOT NULL
       AND tf.compet = ${latestFatCompet}
-      AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       AND NOT EXISTS (
         SELECT 1 FROM organizacoes o2
         JOIN contratos ct ON ct.codigo_t = o2.codigo_t
@@ -3592,7 +3628,8 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
 export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return null;
-  const fatColOrgDetail = tipoFaturamento === 'liquido' ? 'val_liqd' : 'val_total';
+  const fatorLiqOrgDetail = await getFatorLiquido();
+  const fatColOrgDetail = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqOrgDetail})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
   // Get the org info including tenant_id
   const orgResult = await db.execute(sql`
@@ -3695,7 +3732,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     const fatResult = await db.execute(sql`
       SELECT 
         tf.compet,
-        SUM(CAST(${sql.raw(`tf.${fatColOrgDetail}`)} AS DECIMAL(14,2))) as total
+        SUM(${sql.raw(fatColOrgDetail)}) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
@@ -3713,7 +3750,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       SELECT 
         tf.compet,
         COALESCE(p.agrupador, 'Outros') as agrupador,
-        SUM(CAST(${sql.raw(`tf.${fatColOrgDetail}`)} AS DECIMAL(14,2))) as total
+        SUM(${sql.raw(fatColOrgDetail)}) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
@@ -3941,7 +3978,7 @@ export async function getOrganizacoesHubInconsistencies() {
         JOIN planos p ON p.codigo_produto = tf.produto
         WHERE o2.organizacao_id = o.organizacao_id
         AND tf.compet = ${competStr}
-        AND CAST(tf.val_liqd AS DECIMAL(14,2)) > 0
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
     `);
     pedidosSemFaturamentoIds = ((pedidosSemFatResult as any)[0] || []).map((r: any) => r.organizacao_id);
@@ -4046,30 +4083,31 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string):
 
   const competInicial = toCompetFormat(mesInicial);
   const competFinal = toCompetFormat(mesFinal);
+  const fatorWf = await getFatorLiquido();
 
   // 1. Faturamento por cliente no mês inicial (com tipo contrato)
-  const fatInicialResult = await db.execute(sql`
+  const fatInicialResult = await db.execute(sql.raw(`
     SELECT 
       tf.cliente_fatu,
       COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
-      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+      COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorWf}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = ${competInicial}
+    WHERE tf.compet = '${competInicial}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
-  `);
+  `));
 
   // 2. Faturamento por cliente no mês final (com tipo contrato)
-  const fatFinalResult = await db.execute(sql`
+  const fatFinalResult = await db.execute(sql.raw(`
     SELECT 
       tf.cliente_fatu,
       COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
-      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+      COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorWf}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = ${competFinal}
+    WHERE tf.compet = '${competFinal}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
-  `);
+  `));
 
   // 3. Buscar mapeamento cliente -> organização
   const allClientes = new Set<string>();
@@ -4342,29 +4380,30 @@ export async function getMrrWaterfallDrillDown(
 
   const competInicial = toCompetFormat(mesInicial);
   const competFinal = toCompetFormat(mesFinal);
+  const fatorDd = await getFatorLiquido();
 
   // Get faturamento per client per tipo for both months
-  const fatInicialResult = await db.execute(sql`
+  const fatInicialResult = await db.execute(sql.raw(`
     SELECT 
       tf.cliente_fatu,
       COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
-      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+      COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorDd}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = ${competInicial}
+    WHERE tf.compet = '${competInicial}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
-  `);
+  `));
 
-  const fatFinalResult = await db.execute(sql`
+  const fatFinalResult = await db.execute(sql.raw(`
     SELECT 
       tf.cliente_fatu,
       COALESCE(p.tipo_contrato, 'Não identificado') as tipo_contrato,
-      COALESCE(SUM(CAST(tf.val_liqd AS DECIMAL(14,2))), 0) as valor
+      COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorDd}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = ${competFinal}
+    WHERE tf.compet = '${competFinal}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
-  `);
+  `));
 
   // Build maps
   interface ClienteFatDetail {
@@ -4775,13 +4814,14 @@ export async function getReceitaContabilList(params: {
     const mesNum = mesMap[mesAbrev] || '01';
     const compet = `${mesNum}/${ano}`;
 
-    const fatResult = await db.execute(sql`
-      SELECT tf.cliente_fatu, SUM(CAST(tf.val_liqd AS DECIMAL(15,2))) as total_liqd
+    const fatorRc = await getFatorLiquido();
+    const fatResult = await db.execute(sql.raw(`
+      SELECT tf.cliente_fatu, SUM(CAST(tf.val_total AS DECIMAL(15,2)) * ${fatorRc}) as total_liqd
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE tf.compet = ${compet}
+      WHERE tf.compet = '${compet}'
       GROUP BY tf.cliente_fatu
-    `);
+    `));
     const fatRows = (fatResult as any)[0] || [];
     for (const r of fatRows) {
       fatMap.set(r.cliente_fatu, Number(r.total_liqd) || 0);
@@ -4797,4 +4837,68 @@ export async function getReceitaContabilList(params: {
   }));
 
   return { meses, clientes: clientesList };
+}
+
+// ==================== IMPOSTOS ====================
+
+export async function getImpostos() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`SELECT * FROM impostos ORDER BY nome ASC`);
+  return ((result as any)[0] || []) as Array<{
+    id: number;
+    nome: string;
+    aliquota: string;
+    ativo: number;
+    created_at: string;
+    updated_at: string;
+  }>;
+}
+
+export async function getImpostosAtivos() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`SELECT * FROM impostos WHERE ativo = 1 ORDER BY nome ASC`);
+  return ((result as any)[0] || []) as Array<{
+    id: number;
+    nome: string;
+    aliquota: string;
+    ativo: number;
+  }>;
+}
+
+/**
+ * Retorna a soma das alíquotas ativas (ex: 8.35 para PIS+COFINS+INSS+ISS)
+ */
+export async function getSomaAliquotas(): Promise<number> {
+  const db = await getDb();
+  if (!db) return 0;
+  const result = await db.execute(sql`SELECT COALESCE(SUM(aliquota), 0) as total FROM impostos WHERE ativo = 1`);
+  return Number((result as any)[0]?.[0]?.total || 0);
+}
+
+export async function createImposto(nome: string, aliquota: number) {
+  const db = await getDb();
+  if (!db) return null;
+  await db.execute(sql`INSERT INTO impostos (nome, aliquota) VALUES (${nome}, ${aliquota})`);
+  return { success: true };
+}
+
+export async function updateImposto(id: number, data: { nome?: string; aliquota?: number; ativo?: boolean }) {
+  const db = await getDb();
+  if (!db) return null;
+  const sets: string[] = [];
+  if (data.nome !== undefined) sets.push(`nome = '${data.nome}'`);
+  if (data.aliquota !== undefined) sets.push(`aliquota = ${data.aliquota}`);
+  if (data.ativo !== undefined) sets.push(`ativo = ${data.ativo ? 1 : 0}`);
+  if (sets.length === 0) return null;
+  await db.execute(sql.raw(`UPDATE impostos SET ${sets.join(', ')} WHERE id = ${id}`));
+  return { success: true };
+}
+
+export async function deleteImposto(id: number) {
+  const db = await getDb();
+  if (!db) return null;
+  await db.execute(sql`DELETE FROM impostos WHERE id = ${id}`);
+  return { success: true };
 }

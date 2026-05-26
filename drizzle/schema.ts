@@ -376,3 +376,22 @@ export const clientInconsistencies = mysqlTable(
 
 export type ClientInconsistency = typeof clientInconsistencies.$inferSelect;
 export type InsertClientInconsistency = typeof clientInconsistencies.$inferInsert;
+
+/**
+ * Parametrização de Impostos — alíquotas para cálculo do faturamento líquido.
+ * O faturamento líquido é calculado como: val_total * (1 - soma_aliquotas/100)
+ */
+export const impostos = mysqlTable(
+  "impostos",
+  {
+    id: serial("id").primaryKey(),
+    nome: varchar("nome", { length: 100 }).notNull().unique(),
+    aliquota: decimal("aliquota", { precision: 5, scale: 2 }).notNull(),
+    ativo: boolean("ativo").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  }
+);
+
+export type Imposto = typeof impostos.$inferSelect;
+export type InsertImposto = typeof impostos.$inferInsert;

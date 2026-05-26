@@ -18,6 +18,7 @@ import TotvsPage from "./pages/Totvs";
 import ContratosPage from "./pages/Contratos";
 import OrganizacoesHub from "./pages/OrganizacoesHub";
 import ReceitaContabil from "./pages/ReceitaContabil";
+import AdminImpostos from "./pages/admin/Impostos";
 
 function Router() {
   return (
@@ -32,6 +33,7 @@ function Router() {
         <Route path="/admin/planos" component={AdminPlanos} />
         <Route path="/admin/gmv-hub" component={AdminGmvHub} />
         <Route path="/admin/pedidos-hub" component={AdminPedidosHub} />
+        <Route path="/admin/impostos" component={AdminImpostos} />
         <Route path="/organizacoes-hub" component={OrganizacoesHub} />
         <Route path="/totvs" component={TotvsPage} />
         <Route path="/contratos" component={ContratosPage} />

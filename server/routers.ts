@@ -57,6 +57,12 @@ import {
   getMrrWaterfallData,
   getMrrWaterfallDrillDown,
   getReceitaContabilList,
+  getImpostos,
+  getImpostosAtivos,
+  getSomaAliquotas,
+  createImposto,
+  updateImposto,
+  deleteImposto,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -479,6 +485,43 @@ export const appRouter = router({
           await deleteUser(input.userId);
           return { success: true };
         }),
+    }),
+
+    impostos: router({
+      list: adminProcedure.query(async () => {
+        return getImpostos();
+      }),
+
+      create: adminProcedure
+        .input(z.object({ nome: z.string().min(1), aliquota: z.number().min(0).max(100) }))
+        .mutation(async ({ input }) => {
+          await createImposto(input.nome, input.aliquota);
+          return { success: true };
+        }),
+
+      update: adminProcedure
+        .input(z.object({
+          id: z.number(),
+          nome: z.string().min(1).optional(),
+          aliquota: z.number().min(0).max(100).optional(),
+          ativo: z.boolean().optional(),
+        }))
+        .mutation(async ({ input }) => {
+          const { id, ...data } = input;
+          await updateImposto(id, data);
+          return { success: true };
+        }),
+
+      delete: adminProcedure
+        .input(z.object({ id: z.number() }))
+        .mutation(async ({ input }) => {
+          await deleteImposto(input.id);
+          return { success: true };
+        }),
+    }),
+
+    somaAliquotas: adminProcedure.query(async () => {
+      return getSomaAliquotas();
     }),
   }),
 
