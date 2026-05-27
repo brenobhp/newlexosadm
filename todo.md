@@ -605,3 +605,11 @@
 - [x] Gráfico GMV: adicionar coluna com valor de faturamento e coluna com %faturamento
 - [x] Aba Contratos: gráficos relacionados a contratos (existentes)
 - [x] Seletor Líquido/Bruto visível apenas na aba de Faturamento
+
+## Gráfico Faturamento por Produto + Seletor Unificado
+- [x] Schema: adicionar coluna tipo_receita (Transacional/Recorrente) na tabela planos
+- [x] Backend: preencher tipo_receita para registros existentes (Pedido Coleta/Full = Transacional, demais = Recorrente)
+- [x] Frontend: exibir e permitir edição da coluna tipo_receita na tela de Tipo Contrato
+- [x] Backend: nova query de faturamento por produto ao longo dos meses com quebra por tipo_receita para HUB
+- [x] Frontend: novo gráfico de faturamento por produto (com HUB dividido em Transacional/Recorrente) na aba Faturamento
+- [x] Frontend: seletor único Total/Líquido no topo da aba Faturamento (remover seletores individuais dos gráficos)

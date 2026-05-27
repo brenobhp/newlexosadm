@@ -64,10 +64,11 @@ export default function AdminPlanos() {
     agrupador: "",
     produto: "",
     plano: "",
+    tipoReceita: "",
   });
 
   const resetForm = () => {
-    setForm({ codigoProduto: "", descricaoProduto: "", tipoContrato: "", agrupador: "", produto: "", plano: "" });
+    setForm({ codigoProduto: "", descricaoProduto: "", tipoContrato: "", agrupador: "", produto: "", plano: "", tipoReceita: "" });
   };
 
   const startEdit = (plano: any) => {
@@ -79,6 +80,7 @@ export default function AdminPlanos() {
       agrupador: plano.agrupador || "",
       produto: plano.produto || "",
       plano: plano.plano || "",
+      tipoReceita: plano.tipoReceita || "",
     });
   };
 
@@ -91,6 +93,7 @@ export default function AdminPlanos() {
       agrupador: form.agrupador || undefined,
       produto: form.produto || undefined,
       plano: form.plano || undefined,
+      tipoReceita: form.tipoReceita || undefined,
     });
   };
 
@@ -106,6 +109,7 @@ export default function AdminPlanos() {
       agrupador: form.agrupador || undefined,
       produto: form.produto || undefined,
       plano: form.plano || undefined,
+      tipoReceita: form.tipoReceita || undefined,
     });
   };
 
@@ -172,13 +176,14 @@ export default function AdminPlanos() {
                   <TableHead className="text-xs font-medium">Agrupador</TableHead>
                   <TableHead className="text-xs font-medium">Produto</TableHead>
                   <TableHead className="text-xs font-medium">Plano</TableHead>
+                  <TableHead className="text-xs font-medium">Tipo Receita</TableHead>
                   <TableHead className="text-xs font-medium text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredPlanos?.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center py-12 text-muted-foreground">
                       <Package className="h-8 w-8 mx-auto mb-2 opacity-40" />
                       Nenhum tipo contrato encontrado
                     </TableCell>
@@ -217,6 +222,17 @@ export default function AdminPlanos() {
                       {plano.plano ? (
                         <Badge variant="outline" className="text-[10px] font-normal bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800">
                           {plano.plano}
+                        </Badge>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {plano.tipoReceita ? (
+                        <Badge variant="outline" className={`text-[10px] font-normal ${
+                          plano.tipoReceita === 'Transacional' ? 'bg-orange-50 dark:bg-orange-950/30 border-orange-200 dark:border-orange-800' : 'bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800'
+                        }`}>
+                          {plano.tipoReceita}
                         </Badge>
                       ) : (
                         "—"
@@ -285,7 +301,7 @@ export default function AdminPlanos() {
                 onChange={(e) => setForm({ ...form, tipoContrato: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Agrupador</Label>
                 <Input
@@ -300,12 +316,22 @@ export default function AdminPlanos() {
                   onChange={(e) => setForm({ ...form, produto: e.target.value })}
                 />
               </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Plano</Label>
                 <Input
                   value={form.plano}
                   onChange={(e) => setForm({ ...form, plano: e.target.value })}
                   placeholder="Ex: Business"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Tipo Receita</Label>
+                <Input
+                  value={form.tipoReceita}
+                  onChange={(e) => setForm({ ...form, tipoReceita: e.target.value })}
+                  placeholder="Transacional ou Recorrente"
                 />
               </div>
             </div>
@@ -345,7 +371,7 @@ export default function AdminPlanos() {
                 onChange={(e) => setForm({ ...form, tipoContrato: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Agrupador</Label>
                 <Input
@@ -360,12 +386,22 @@ export default function AdminPlanos() {
                   onChange={(e) => setForm({ ...form, produto: e.target.value })}
                 />
               </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Plano</Label>
                 <Input
                   value={form.plano}
                   onChange={(e) => setForm({ ...form, plano: e.target.value })}
                   placeholder="Ex: Business"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Tipo Receita</Label>
+                <Input
+                  value={form.tipoReceita}
+                  onChange={(e) => setForm({ ...form, tipoReceita: e.target.value })}
+                  placeholder="Transacional ou Recorrente"
                 />
               </div>
             </div>

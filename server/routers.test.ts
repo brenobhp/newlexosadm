@@ -914,3 +914,60 @@ describe("clientes.inconsistencias includes receitaSemFaturamento count", () => 
     expect(typeof result.receitaSemFaturamento).toBe("number");
   });
 });
+
+describe("analytics.faturamentoPorProdutoMensal", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access faturamentoPorProdutoMensal with default tipo", async () => {
+    const result = await userCaller.analytics.faturamentoPorProdutoMensal();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("compet");
+      expect(result[0]).toHaveProperty("serie");
+      expect(result[0]).toHaveProperty("valor");
+    }
+  });
+
+  it("authenticated user can access faturamentoPorProdutoMensal with tipo liquido", async () => {
+    const result = await userCaller.analytics.faturamentoPorProdutoMensal({ tipo: "liquido" });
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("unauthenticated user cannot access faturamentoPorProdutoMensal", async () => {
+    await expect(unauthCaller.analytics.faturamentoPorProdutoMensal()).rejects.toThrow();
+  });
+});
+
+describe("planos.update with tipoReceita", () => {
+  const adminCaller = appRouter.createCaller(createAdminContext());
+
+  it("accepts tipoReceita in update input", async () => {
+    try {
+      await adminCaller.planos.update({
+        codigoProduto: "TEST-001",
+        tipoReceita: "Transacional",
+      });
+    } catch (e: any) {
+      // May fail due to non-existent record, but should not fail on input validation
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("planos.create with tipoReceita", () => {
+  const adminCaller = appRouter.createCaller(createAdminContext());
+
+  it("accepts tipoReceita in create input", async () => {
+    try {
+      await adminCaller.planos.create({
+        codigoProduto: "TEST-TIPO-RECEITA-" + Date.now(),
+        tipoReceita: "Recorrente",
+        produto: "HUB",
+      });
+    } catch (e: any) {
+      // May fail due to DB constraints, but should not fail on input validation
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});

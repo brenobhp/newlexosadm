@@ -61,6 +61,7 @@ export const planos = mysqlTable("planos", {
   agrupador: text("agrupador"),
   produto: text("produto"),
   plano: text("plano"),
+  tipoReceita: varchar("tipo_receita", { length: 50 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
 });

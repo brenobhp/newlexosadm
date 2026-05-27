@@ -39,6 +39,8 @@ import {
   Legend,
   Area,
   AreaChart,
+  LineChart,
+  Line,
   ReferenceLine,
 } from "recharts";
 
@@ -163,7 +165,6 @@ export default function Analytics() {
   const [fatTipo, setFatTipo] = useState<'total' | 'liquido'>('total');
   const [wfMesInicial, setWfMesInicial] = useState<string>('');
   const [wfMesFinal, setWfMesFinal] = useState<string>('');
-  const [wfTipoFat, setWfTipoFat] = useState<'liquido' | 'bruto'>('liquido');
   const [wfDrillDown, setWfDrillDown] = useState<{ componente: string; mesInicial: string; mesFinal: string } | null>(null);
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
@@ -174,6 +175,8 @@ export default function Analytics() {
     trpc.analytics.mrrByPlano.useQuery();
   const { data: receitaMensal, isLoading: loadingReceita, error: errorReceita, refetch: refetchReceita } =
     trpc.analytics.receitaMensal.useQuery({ tipo: fatTipo });
+  const { data: fatPorProduto, isLoading: loadingFatProduto } =
+    trpc.analytics.faturamentoPorProdutoMensal.useQuery({ tipo: fatTipo });
 
   const { data: mrrMovements, isLoading: loadingMovements, error: errorMovements, refetch: refetchMovements } =
     trpc.analytics.mrrMovements.useQuery();
@@ -196,6 +199,7 @@ export default function Analytics() {
   const effectiveMesInicial = wfMesInicial || (wfMonthsReady ? fatMonths![1] : '');
   const effectiveMesFinal = wfMesFinal || (wfMonthsReady ? fatMonths![0] : '');
 
+  const wfTipoFat = fatTipo === 'liquido' ? 'liquido' : 'bruto';
   const wfEnabled = !!effectiveMesInicial && !!effectiveMesFinal && effectiveMesInicial !== effectiveMesFinal;
   const { data: waterfallData, isLoading: loadingWaterfall } =
     trpc.analytics.mrrWaterfall.useQuery(
@@ -297,10 +301,10 @@ export default function Analytics() {
 
         {/* ==================== ABA FATURAMENTO ==================== */}
         <TabsContent value="faturamento" className="space-y-6 mt-4">
-          {/* Faturamento ao Longo dos Meses */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-lg">Faturamento ao Longo dos Meses</CardTitle>
+          {/* Seletor unificado Total/Líquido no topo */}
+          <div className="flex items-center justify-end">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Exibição:</span>
               <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
                 <button
                   onClick={() => setFatTipo('total')}
@@ -323,6 +327,13 @@ export default function Analytics() {
                   Líquido
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Faturamento ao Longo dos Meses */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Faturamento ao Longo dos Meses</CardTitle>
             </CardHeader>
             <CardContent>
               {loadingReceita ? (
@@ -356,33 +367,80 @@ export default function Analytics() {
             </CardContent>
           </Card>
 
+          {/* Faturamento por Produto */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Faturamento por Produto</CardTitle>
+              <p className="text-sm text-muted-foreground">Evolução mensal por produto (HUB dividido em Transacional e Recorrente)</p>
+            </CardHeader>
+            <CardContent>
+              {loadingFatProduto ? (
+                <Skeleton className="h-[350px] w-full" />
+              ) : fatPorProduto && fatPorProduto.length > 0 ? (
+                (() => {
+                  // Pivot data: group by compet, each serie becomes a column
+                  const seriesSet = new Set<string>();
+                  const byCompet: Record<string, Record<string, number>> = {};
+                  fatPorProduto.forEach((item) => {
+                    seriesSet.add(item.serie);
+                    if (!byCompet[item.compet]) byCompet[item.compet] = {};
+                    byCompet[item.compet][item.serie] = (byCompet[item.compet][item.serie] || 0) + item.valor;
+                  });
+                  const series = Array.from(seriesSet).sort();
+                  const MONTHS_MAP: Record<string, number> = {'01':1,'02':2,'03':3,'04':4,'05':5,'06':6,'07':7,'08':8,'09':9,'10':10,'11':11,'12':12};
+                  const chartData = Object.entries(byCompet)
+                    .sort(([a], [b]) => {
+                      const [am, ay] = a.split('/');
+                      const [bm, by] = b.split('/');
+                      return (parseInt(ay) * 100 + (MONTHS_MAP[am] || 0)) - (parseInt(by) * 100 + (MONTHS_MAP[bm] || 0));
+                    })
+                    .map(([compet, vals]) => {
+                      const [m, y] = compet.split('/');
+                      const MONTHS_ABBR = ['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                      return { label: `${MONTHS_ABBR[parseInt(m)]}/${(y || '').slice(2)}`, ...vals };
+                    });
+                  const PRODUCT_COLORS: Record<string, string> = {
+                    'ERP': '#0066CC',
+                    'HUB Recorrente': '#00994D',
+                    'HUB Transacional': '#FF9933',
+                    'Não identificado': '#999999',
+                  };
+                  return (
+                    <ResponsiveContainer width="100%" height={350}>
+                      <AreaChart data={chartData} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fontSize: 11 }} width={90} />
+                        <Tooltip content={<MultiLineTooltip />} />
+                        <Legend />
+                        {series.map((s, idx) => (
+                          <Area
+                            key={s}
+                            type="monotone"
+                            dataKey={s}
+                            stackId="1"
+                            stroke={PRODUCT_COLORS[s] || COLORS[idx % COLORS.length]}
+                            fill={PRODUCT_COLORS[s] || COLORS[idx % COLORS.length]}
+                            fillOpacity={0.6}
+                          />
+                        ))}
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  );
+                })()
+              ) : (
+                <div className="h-[350px] flex items-center justify-center text-muted-foreground">
+                  Nenhum dado disponível
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Waterfall MRR Decomposition */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-3">
               <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
-                  <button
-                    onClick={() => setWfTipoFat('bruto')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                      wfTipoFat === 'bruto'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    Total
-                  </button>
-                  <button
-                    onClick={() => setWfTipoFat('liquido')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
-                      wfTipoFat === 'liquido'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    Líquido
-                  </button>
-                </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs text-muted-foreground whitespace-nowrap">De:</span>
                   <Select

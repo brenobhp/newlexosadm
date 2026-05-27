@@ -56,6 +56,7 @@ import {
   getDistinctFatMonths,
   getMrrWaterfallData,
   getMrrWaterfallDrillDown,
+  getFaturamentoPorProdutoMensal,
   getReceitaContabilList,
   getImpostos,
   getImpostosAtivos,
@@ -358,6 +359,7 @@ export const appRouter = router({
           agrupador: z.string().optional(),
           produto: z.string().optional(),
           plano: z.string().optional(),
+          tipoReceita: z.string().optional(),
         })
       )
       .mutation(async ({ input }) => {
@@ -375,6 +377,7 @@ export const appRouter = router({
           agrupador: z.string().optional(),
           produto: z.string().optional(),
           plano: z.string().optional(),
+          tipoReceita: z.string().optional(),
         })
       )
       .mutation(async ({ input }) => {
@@ -423,6 +426,11 @@ export const appRouter = router({
       }))
       .query(async ({ input }) => {
         return getMRRMovementDetail(input.tipo, input.mes);
+      }),
+    faturamentoPorProdutoMensal: protectedProcedure
+      .input(z.object({ tipo: z.enum(['total', 'liquido']).optional().default('total') }).optional())
+      .query(async ({ input }) => {
+        return getFaturamentoPorProdutoMensal(input?.tipo || 'total');
       }),
     gmvDistribution: protectedProcedure
       .input(z.object({ erps: z.array(z.string()).optional() }).optional())

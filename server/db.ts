@@ -2160,7 +2160,7 @@ export async function getAllPlanos() {
 
 export async function updatePlano(
   codigoProduto: string,
-  data: { descricaoProduto?: string; tipoContrato?: string; agrupador?: string; produto?: string; plano?: string }
+  data: { descricaoProduto?: string; tipoContrato?: string; agrupador?: string; produto?: string; plano?: string; tipoReceita?: string }
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -2170,6 +2170,7 @@ export async function updatePlano(
   if (data.agrupador !== undefined) updateSet.agrupador = data.agrupador;
   if (data.produto !== undefined) updateSet.produto = data.produto;
   if (data.plano !== undefined) updateSet.plano = data.plano;
+  if (data.tipoReceita !== undefined) updateSet.tipoReceita = data.tipoReceita;
   if (Object.keys(updateSet).length === 0) return;
   await db.update(planos).set(updateSet).where(eq(planos.codigoProduto, codigoProduto));
 }
@@ -2273,6 +2274,7 @@ export async function createPlano(data: {
   agrupador?: string;
   produto?: string;
   plano?: string;
+  tipoReceita?: string;
 }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -2283,6 +2285,7 @@ export async function createPlano(data: {
     agrupador: data.agrupador || null,
     produto: data.produto || null,
     plano: data.plano || null,
+    tipoReceita: data.tipoReceita || null,
   });
 }
 
@@ -2421,6 +2424,51 @@ export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Pro
     return {
       mes: MONTHS[monthNum] || parts[0],
       ano,
+      valor: Number(r.valor || 0),
+    };
+  });
+}
+
+// ========== FATURAMENTO POR PRODUTO MENSAL ==========
+
+export interface FaturamentoProdutoMensalItem {
+  compet: string; // "01/2026"
+  serie: string; // "ERP", "HUB Transacional", "HUB Recorrente", etc.
+  valor: number;
+}
+
+/**
+ * Retorna faturamento mensal agrupado por produto.
+ * Para o produto HUB, divide em Transacional e Recorrente usando a coluna tipo_receita da tabela planos.
+ */
+export async function getFaturamentoPorProdutoMensal(tipo: 'total' | 'liquido' = 'total'): Promise<FaturamentoProdutoMensalItem[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const fator = await getFatorLiquido();
+  const valorExpr = tipo === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fator})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
+  const result = await db.execute(sql.raw(`
+    SELECT 
+      tf.compet,
+      COALESCE(p.produto, 'Não identificado') as produto,
+      COALESCE(p.tipo_receita, 'Recorrente') as tipo_receita,
+      COALESCE(SUM(${valorExpr}), 0) as valor
+    FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE tf.compet IS NOT NULL AND tf.compet != ''
+    GROUP BY tf.compet, p.produto, p.tipo_receita
+    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
+  `));
+  return ((result as any)[0] || []).map((r: any) => {
+    const produto = r.produto || 'Não identificado';
+    const tipoReceita = r.tipo_receita || 'Recorrente';
+    // Para HUB, dividir em "HUB Transacional" e "HUB Recorrente"
+    let serie = produto;
+    if (produto.toUpperCase() === 'HUB') {
+      serie = `HUB ${tipoReceita}`;
+    }
+    return {
+      compet: r.compet,
+      serie,
       valor: Number(r.valor || 0),
     };
   });

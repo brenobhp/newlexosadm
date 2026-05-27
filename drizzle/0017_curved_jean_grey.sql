@@ -1,0 +1,1 @@
+ALTER TABLE `planos` ADD `tipo_receita` varchar(50);
