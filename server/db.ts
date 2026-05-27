@@ -616,16 +616,20 @@ export async function getClientesList(params: ClienteListParams) {
   let totalReceita = 0;
   let receitaMes: string | null = null;
   if (latestCompet) {
-    const fatTotalResult = await db.execute(sql.raw(`
-      SELECT COALESCE(SUM(${fatCol}), 0) as total_fat
-      FROM totvs_faturamento tf
-      JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE (${competEfetivaList}) = '${latestCompet}'
-      AND tf.cliente_fatu IN (
-        SELECT c.codigo_t FROM clientes c WHERE ${whereClause}
-      )
-    `));
-    totalReceita = Number((fatTotalResult as any)[0]?.[0]?.total_fat || 0);
+    // First get the list of client codes matching the filter
+    const clientCodesResult = await db.execute(sql`SELECT c.codigo_t FROM clientes c WHERE ${whereClause}`);
+    const clientCodes = ((clientCodesResult as any)[0] || []).map((r: any) => r.codigo_t).filter(Boolean);
+    if (clientCodes.length > 0) {
+      const clientCodesStr = clientCodes.map((c: string) => `'${c.replace(/'/g, "''")}'`).join(',');
+      const fatTotalResult = await db.execute(sql.raw(`
+        SELECT COALESCE(SUM(${fatCol}), 0) as total_fat
+        FROM totvs_faturamento tf
+        JOIN planos p ON p.codigo_produto = tf.produto
+        WHERE (${competEfetivaList}) = '${latestCompet}'
+        AND tf.cliente_fatu IN (${clientCodesStr})
+      `));
+      totalReceita = Number((fatTotalResult as any)[0]?.[0]?.total_fat || 0);
+    }
     receitaMes = latestCompet;
   }
 

@@ -628,3 +628,6 @@
 - [x] Aplicar lógica de exceção na tela de Receita Contábil (comparação)
 - [x] Aplicar lógica de exceção na Ficha de Faturamento (filtro por competência - mantido filtro por compet original na listagem de registros individuais)
 - [x] Atualizar navegação: substituir link Impostos por Configurações no sidebar admin
+
+## Bug: Tela de clientes não retorna registros
+- [x] Investigar e corrigir: tela de clientes vazia após mudanças de competência efetiva (whereClause sendo interpolado em sql.raw como [object Object])
