@@ -396,3 +396,25 @@ export const impostos = mysqlTable(
 
 export type Imposto = typeof impostos.$inferSelect;
 export type InsertImposto = typeof impostos.$inferInsert;
+
+/**
+ * Exceções de Competência — meses em que a competência não é confiável.
+ * Quando um registro de faturamento cai em um mês de exceção (ou competência vazia),
+ * o sistema usa a data de emissão da nota no lugar da competência.
+ */
+export const excecoesCompetencia = mysqlTable(
+  "excecoes_competencia",
+  {
+    id: serial("id").primaryKey(),
+    mes: varchar("mes", { length: 3 }).notNull(),
+    ano: int("ano").notNull(),
+    descricao: text("descricao"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_excecao_mes_ano").on(table.mes, table.ano),
+  ]
+);
+
+export type ExcecaoCompetencia = typeof excecoesCompetencia.$inferSelect;
+export type InsertExcecaoCompetencia = typeof excecoesCompetencia.$inferInsert;

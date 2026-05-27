@@ -38,7 +38,7 @@ import {
   FileSpreadsheet,
   FileText,
   Receipt,
-  Percent,
+  Settings,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -60,7 +60,7 @@ const adminMenuItems = [
   { icon: Package, label: "Tipo Contrato", path: "/admin/planos" },
   { icon: Layers, label: "Agrupadores", path: "/admin/agrupadores" },
   { icon: Building2, label: "Organizações", path: "/admin/organizacoes" },
-  { icon: Percent, label: "Impostos", path: "/admin/impostos" },
+  { icon: Settings, label: "Configurações", path: "/admin/configuracoes" },
 ];
 
 const SIDEBAR_WIDTH_KEY = "sidebar-width";

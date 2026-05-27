@@ -601,27 +601,30 @@ export async function getClientesList(params: ClienteListParams) {
   const totalMRR = Number((mrrResult as any)[0]?.[0]?.total_mrr || 0);
 
   // Total Faturamento (sum only for the last available compet)
-  const fatLatestResult = await db.execute(sql`
-    SELECT compet FROM totvs_faturamento
-    WHERE compet IS NOT NULL AND compet != ''
-    ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC
+  const excecoesSetList = await getExcecoesCompetenciaSet();
+  const competEfetivaList = buildCompetenciaEfetivaSQL(excecoesSetList);
+  const fatLatestResult = await db.execute(sql.raw(`
+    SELECT (${competEfetivaList}) as compet_efetiva FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE (${competEfetivaList}) IS NOT NULL AND (${competEfetivaList}) != ''
+    ORDER BY SUBSTRING((${competEfetivaList}), 4, 4) DESC, SUBSTRING((${competEfetivaList}), 1, 2) DESC
     LIMIT 1
-  `);
-  const latestCompet = (fatLatestResult as any)[0]?.[0]?.compet || null;
+  `));
+  const latestCompet = (fatLatestResult as any)[0]?.[0]?.compet_efetiva || null;
   const fatorLiq = await getFatorLiquido();
   const fatCol = params.tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiq})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   let totalReceita = 0;
   let receitaMes: string | null = null;
   if (latestCompet) {
-    const fatTotalResult = await db.execute(sql`
-      SELECT COALESCE(SUM(${sql.raw(fatCol)}), 0) as total_fat
+    const fatTotalResult = await db.execute(sql.raw(`
+      SELECT COALESCE(SUM(${fatCol}), 0) as total_fat
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE tf.compet = ${latestCompet}
+      WHERE (${competEfetivaList}) = '${latestCompet}'
       AND tf.cliente_fatu IN (
         SELECT c.codigo_t FROM clientes c WHERE ${whereClause}
       )
-    `);
+    `));
     totalReceita = Number((fatTotalResult as any)[0]?.[0]?.total_fat || 0);
     receitaMes = latestCompet;
   }
@@ -717,7 +720,7 @@ export async function getClientesList(params: ClienteListParams) {
         FROM totvs_faturamento tf_fat
         JOIN planos p_fat ON p_fat.codigo_produto = tf_fat.produto
         WHERE tf_fat.cliente_fatu = c.codigo_t
-        AND tf_fat.compet = ${latestCompet || ''}
+        AND (${sql.raw(competEfetivaList.replace(/tf\./g, 'tf_fat.'))}) = ${latestCompet || ''}
       ) as faturamento,
       (
         SELECT COUNT(*) > 0
@@ -740,23 +743,24 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
   const db = await getDb();
   if (!db) return null;
   const fatorLiqDetail = await getFatorLiquido();
+  const excecoesSetDetail = await getExcecoesCompetenciaSet();
+  const competEfetivaDetail = buildCompetenciaEfetivaSQL(excecoesSetDetail);
   const fatColDetail = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqDetail})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
   // Get faturamento by month (from totvs_faturamento, only products registered in planos/tipo contrato)
-  const fatResult = await db.execute(sql`
+  const fatResult = await db.execute(sql.raw(`
     SELECT 
-      tf.compet,
-      SUM(${sql.raw(fatColDetail)}) as total
+      (${competEfetivaDetail}) as compet_efetiva,
+      SUM(${fatColDetail}) as total
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.cliente_fatu = ${codigoT}
-    AND tf.compet IS NOT NULL AND tf.compet != ''
-    GROUP BY tf.compet
-    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
-  `);
+    WHERE tf.cliente_fatu = '${codigoT}'
+    AND (${competEfetivaDetail}) IS NOT NULL AND (${competEfetivaDetail}) != ''
+    GROUP BY compet_efetiva
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
+  `));
   const faturamento = ((fatResult as any)[0] || []).map((r: any) => {
-    // compet is MM/YYYY format, convert to mes/ano for compatibility
-    const parts = (r.compet || '').split('/');
+    const parts = (r.compet_efetiva || '').split('/');
     const monthNum = parseInt(parts[0] || '0', 10);
     const ano = parseInt(parts[1] || '0', 10);
     const MONTHS = ['', 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
@@ -764,20 +768,20 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
   });
 
   // Get faturamento by month AND agrupador (for tooltip breakdown)
-  const fatByAgrupadorResult = await db.execute(sql`
+  const fatByAgrupadorResult = await db.execute(sql.raw(`
     SELECT 
-      tf.compet,
+      (${competEfetivaDetail}) as compet_efetiva,
       p.agrupador,
-      SUM(${sql.raw(fatColDetail)}) as total
+      SUM(${fatColDetail}) as total
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.cliente_fatu = ${codigoT}
-    AND tf.compet IS NOT NULL AND tf.compet != ''
-    GROUP BY tf.compet, p.agrupador
-    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
-  `);
+    WHERE tf.cliente_fatu = '${codigoT}'
+    AND (${competEfetivaDetail}) IS NOT NULL AND (${competEfetivaDetail}) != ''
+    GROUP BY compet_efetiva, p.agrupador
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
+  `));
   const faturamentoByAgrupador = ((fatByAgrupadorResult as any)[0] || []).map((r: any) => {
-    const parts = (r.compet || '').split('/');
+    const parts = (r.compet_efetiva || '').split('/');
     const monthNum = parseInt(parts[0] || '0', 10);
     const ano = parseInt(parts[1] || '0', 10);
     const MONTHS = ['', 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
@@ -2405,20 +2409,22 @@ export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Pro
   const db = await getDb();
   if (!db) return [];
   const fatorLiqReceita = await getFatorLiquido();
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
   const valorColExpr = tipo === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqReceita})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
-  const result = await db.execute(sql`
+  const result = await db.execute(sql.raw(`
     SELECT 
-      tf.compet,
-      COALESCE(SUM(${sql.raw(valorColExpr)}), 0) as valor
+      (${competEfetiva}) as compet_efetiva,
+      COALESCE(SUM(${valorColExpr}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet IS NOT NULL AND tf.compet != ''
-    GROUP BY tf.compet
-    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
-  `);
+    WHERE (${competEfetiva}) IS NOT NULL AND (${competEfetiva}) != ''
+    GROUP BY compet_efetiva
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
+  `));
   const MONTHS = ['', 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
   return ((result as any)[0] || []).map((r: any) => {
-    const parts = (r.compet || '').split('/');
+    const parts = (r.compet_efetiva || '').split('/');
     const monthNum = parseInt(parts[0] || '0', 10);
     const ano = parseInt(parts[1] || '0', 10);
     return {
@@ -2445,29 +2451,30 @@ export async function getFaturamentoPorProdutoMensal(tipo: 'total' | 'liquido' =
   const db = await getDb();
   if (!db) return [];
   const fator = await getFatorLiquido();
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
   const valorExpr = tipo === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fator})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   const result = await db.execute(sql.raw(`
     SELECT 
-      tf.compet,
+      (${competEfetiva}) as compet_efetiva,
       COALESCE(p.produto, 'Não identificado') as produto,
       COALESCE(p.tipo_receita, 'Recorrente') as tipo_receita,
       COALESCE(SUM(${valorExpr}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet IS NOT NULL AND tf.compet != ''
-    GROUP BY tf.compet, p.produto, p.tipo_receita
-    ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
+    WHERE (${competEfetiva}) IS NOT NULL AND (${competEfetiva}) != ''
+    GROUP BY compet_efetiva, p.produto, p.tipo_receita
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
   return ((result as any)[0] || []).map((r: any) => {
     const produto = r.produto || 'Não identificado';
     const tipoReceita = r.tipo_receita || 'Recorrente';
-    // Para HUB, dividir em "HUB Transacional" e "HUB Recorrente"
     let serie = produto;
     if (produto.toUpperCase() === 'HUB') {
       serie = `HUB ${tipoReceita}`;
     }
     return {
-      compet: r.compet,
+      compet: r.compet_efetiva,
       serie,
       valor: Number(r.valor || 0),
     };
@@ -3037,15 +3044,18 @@ export async function getClientesExport(params: ClienteListParams) {
     whereClause = sql`${whereClause} AND ${dataContratacaoAteCondition}`;
   }
 
-  // 1. Get the latest faturamento competencia available (format MM/YYYY)
-  const latestFatResult = await db.execute(sql`
-    SELECT compet FROM totvs_faturamento
-    WHERE compet IS NOT NULL AND compet != ''
-    ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC
+  // 1. Get the latest faturamento competencia available (format MM/YYYY) using competência efetiva
+  const excecoesSetExport = await getExcecoesCompetenciaSet();
+  const competEfetivaExport = buildCompetenciaEfetivaSQL(excecoesSetExport);
+  const latestFatResult = await db.execute(sql.raw(`
+    SELECT (${competEfetivaExport}) as compet_efetiva FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE (${competEfetivaExport}) IS NOT NULL AND (${competEfetivaExport}) != ''
+    ORDER BY SUBSTRING((${competEfetivaExport}), 4, 4) DESC, SUBSTRING((${competEfetivaExport}), 1, 2) DESC
     LIMIT 1
-  `);
+  `));
   const latestFatRows = (latestFatResult as any)[0] || [];
-  const latestFatCompet: string = latestFatRows.length > 0 ? latestFatRows[0].compet : '';
+  const latestFatCompet: string = latestFatRows.length > 0 ? latestFatRows[0].compet_efetiva : '';
   // Keep months empty - we no longer export monthly receita columns
   const months: { mes: string; ano: number }[] = [];
 
@@ -3144,14 +3154,14 @@ export async function getClientesExport(params: ClienteListParams) {
   const fatColExport = params.tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqExport})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   let faturamentoMap: Record<string, number> = {};
   if (latestFatCompet) {
-    const fatResult = await db.execute(sql`
-      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(${sql.raw(fatColExport)}), 0) as total
+    const fatResult = await db.execute(sql.raw(`
+      SELECT tf.cliente_fatu as codigo_t, COALESCE(SUM(${fatColExport}), 0) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE ${whereClause})
-      AND tf.compet = ${latestFatCompet}
+      WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE 1=1)
+      AND (${competEfetivaExport}) = '${latestFatCompet}'
       GROUP BY tf.cliente_fatu
-    `);
+    `));
     const fatRows = (fatResult as any)[0] || [];
     for (const r of fatRows) {
       faturamentoMap[r.codigo_t] = Number(r.total || 0);
@@ -3434,15 +3444,18 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
   const latestGmvMes = latestGmv?.mes || null;
   const latestGmvAno = latestGmv?.ano || null;
 
-  // Find the latest compet available in totvs_faturamento
-  const latestFatResult = await db.execute(sql`
-    SELECT compet FROM totvs_faturamento
-    WHERE compet IS NOT NULL AND compet != ''
-    ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC
+  // Find the latest compet available in totvs_faturamento (using competência efetiva)
+  const excecoesSetOrg = await getExcecoesCompetenciaSet();
+  const competEfetivaOrg = buildCompetenciaEfetivaSQL(excecoesSetOrg);
+  const latestFatResult = await db.execute(sql.raw(`
+    SELECT (${competEfetivaOrg}) as compet_efetiva FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE (${competEfetivaOrg}) IS NOT NULL AND (${competEfetivaOrg}) != ''
+    ORDER BY SUBSTRING((${competEfetivaOrg}), 4, 4) DESC, SUBSTRING((${competEfetivaOrg}), 1, 2) DESC
     LIMIT 1
-  `);
+  `));
   const latestFatRow = (latestFatResult as any)[0]?.[0];
-  const latestFatCompet = latestFatRow?.compet || null;
+  const latestFatCompet = latestFatRow?.compet_efetiva || null;
 
   // Find the latest pedidos month
   const latestPedidoResult = await db.execute(sql`
@@ -3568,7 +3581,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE o.tenant_id IS NOT NULL
-      AND tf.compet = ${latestFatCompet}
+      AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
       GROUP BY o.organizacao_id
     ) fat_agg ON fat_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
@@ -3618,7 +3631,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE o.tenant_id IS NOT NULL
-      AND tf.compet = ${latestFatCompet}
+      AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
       AND (
         p.tipo_contrato LIKE '%Lexos RP%' 
         OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
@@ -3644,8 +3657,9 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       SELECT DISTINCT o.organizacao_id, 1 as tem_fat_sem_contrato
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      JOIN planos p_fsc ON p_fsc.codigo_produto = tf.produto
       WHERE o.tenant_id IS NOT NULL
-      AND tf.compet = ${latestFatCompet}
+      AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
       AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       AND NOT EXISTS (
         SELECT 1 FROM organizacoes o2
@@ -3677,6 +3691,8 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
   const db = await getDb();
   if (!db) return null;
   const fatorLiqOrgDetail = await getFatorLiquido();
+  const excecoesSetOrgDetail = await getExcecoesCompetenciaSet();
+  const competEfetivaOrgDetail = buildCompetenciaEfetivaSQL(excecoesSetOrgDetail);
   const fatColOrgDetail = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqOrgDetail})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
   // Get the org info including tenant_id
@@ -3776,38 +3792,39 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     // Build IN clause for client codes
     const placeholders = clientCodes.map((c: string) => sql`${c}`);
     
-    // Total faturamento by month (compet field is MM/YYYY format)
-    const fatResult = await db.execute(sql`
+    // Total faturamento by month (using competência efetiva)
+    const clientCodesStr = clientCodes.map((c: string) => `'${c}'`).join(',');
+    const fatResult = await db.execute(sql.raw(`
       SELECT 
-        tf.compet,
-        SUM(${sql.raw(fatColOrgDetail)}) as total
+        (${competEfetivaOrgDetail}) as compet_efetiva,
+        SUM(${fatColOrgDetail}) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
-      AND tf.compet IS NOT NULL AND tf.compet != ''
-      GROUP BY tf.compet
-      ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
-    `);
+      WHERE tf.cliente_fatu IN (${clientCodesStr})
+      AND (${competEfetivaOrgDetail}) IS NOT NULL AND (${competEfetivaOrgDetail}) != ''
+      GROUP BY compet_efetiva
+      ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
+    `));
     faturamento = ((fatResult as any)[0] || []).map((r: any) => ({
-      compet: r.compet,
+      compet: r.compet_efetiva,
       total: Number(r.total || 0),
     }));
 
     // Faturamento breakdown by agrupador per month (for tooltip)
-    const fatAgrupResult = await db.execute(sql`
+    const fatAgrupResult = await db.execute(sql.raw(`
       SELECT 
-        tf.compet,
+        (${competEfetivaOrgDetail}) as compet_efetiva,
         COALESCE(p.agrupador, 'Outros') as agrupador,
-        SUM(${sql.raw(fatColOrgDetail)}) as total
+        SUM(${fatColOrgDetail}) as total
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE tf.cliente_fatu IN (${sql.join(placeholders, sql`, `)})
-      AND tf.compet IS NOT NULL AND tf.compet != ''
-      GROUP BY tf.compet, p.agrupador
-      ORDER BY SUBSTRING(tf.compet, 4, 4) ASC, SUBSTRING(tf.compet, 1, 2) ASC
-    `);
+      WHERE tf.cliente_fatu IN (${clientCodesStr})
+      AND (${competEfetivaOrgDetail}) IS NOT NULL AND (${competEfetivaOrgDetail}) != ''
+      GROUP BY compet_efetiva, p.agrupador
+      ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
+    `));
     faturamentoByAgrupador = ((fatAgrupResult as any)[0] || []).map((r: any) => ({
-      compet: r.compet,
+      compet: r.compet_efetiva,
       agrupador: r.agrupador,
       total: Number(r.total || 0),
     }));
@@ -3919,23 +3936,27 @@ export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges
   // Get faturamento (líquido) for each tenant_id in the latest competencia
   if (tenantGmvMap.size > 0) {
     const fatorLiqGmv = await getFatorLiquido();
-    // Find latest competencia
-    const latestCompetResult = await db.execute(sql`
-      SELECT compet FROM totvs_faturamento WHERE compet IS NOT NULL AND compet != '' 
-      ORDER BY SUBSTRING(compet, 4, 4) DESC, SUBSTRING(compet, 1, 2) DESC LIMIT 1
-    `);
-    const latestCompet = (latestCompetResult as any)[0]?.[0]?.compet;
+    const excecoesSetGmv = await getExcecoesCompetenciaSet();
+    const competEfetivaGmv = buildCompetenciaEfetivaSQL(excecoesSetGmv);
+    // Find latest competencia efetiva
+    const latestCompetResult = await db.execute(sql.raw(`
+      SELECT (${competEfetivaGmv}) as compet_efetiva FROM totvs_faturamento tf
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE (${competEfetivaGmv}) IS NOT NULL AND (${competEfetivaGmv}) != '' 
+      ORDER BY SUBSTRING((${competEfetivaGmv}), 4, 4) DESC, SUBSTRING((${competEfetivaGmv}), 1, 2) DESC LIMIT 1
+    `));
+    const latestCompet = (latestCompetResult as any)[0]?.[0]?.compet_efetiva;
     if (latestCompet) {
       // Get faturamento by tenant via organizacoes -> clientes -> totvs_faturamento
-      const fatByTenantResult = await db.execute(sql`
+      const fatByTenantResult = await db.execute(sql.raw(`
         SELECT o.tenant_id, COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqGmv}), 0) as total_fat
         FROM totvs_faturamento tf
         JOIN planos p ON p.codigo_produto = tf.produto
         JOIN clientes c ON c.codigo_t = tf.cliente_fatu
         JOIN organizacoes o ON o.codigo_t = c.codigo_t
-        WHERE tf.compet = ${latestCompet} AND o.tenant_id IS NOT NULL
+        WHERE (${competEfetivaGmv}) = '${latestCompet}' AND o.tenant_id IS NOT NULL
         GROUP BY o.tenant_id
-      `);
+      `));
       const fatRows2 = (fatByTenantResult as any)[0] || [];
       for (const fr of fatRows2) {
         const tenantId = Number(fr.tenant_id);
@@ -4054,12 +4075,14 @@ export async function getOrganizacoesHubInconsistencies() {
     const competMes = mesMap[latestPedidoMes] || '01';
     const competStr = `${competMes}/${latestPedidoAno}`;
 
-    const pedidosSemFatResult = await db.execute(sql`
+    const excecoesSetIncon = await getExcecoesCompetenciaSet();
+    const competEfetivaIncon = buildCompetenciaEfetivaSQL(excecoesSetIncon);
+    const pedidosSemFatResult = await db.execute(sql.raw(`
       SELECT DISTINCT o.organizacao_id
       FROM organizacoes o
       JOIN pedidos_hub ph ON ph.tenant_id = o.tenant_id
       WHERE o.tenant_id IS NOT NULL
-      AND ph.mes = ${latestPedidoMes}
+      AND ph.mes = '${latestPedidoMes}'
       AND ph.ano = ${latestPedidoAno}
       AND ph.quantidade > 0
       AND NOT EXISTS (
@@ -4067,10 +4090,10 @@ export async function getOrganizacoesHubInconsistencies() {
         JOIN totvs_faturamento tf ON tf.cliente_fatu = o2.codigo_t
         JOIN planos p ON p.codigo_produto = tf.produto
         WHERE o2.organizacao_id = o.organizacao_id
-        AND tf.compet = ${competStr}
+        AND (${competEfetivaIncon}) = '${competStr}'
         AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
-    `);
+    `));
     pedidosSemFaturamentoIds = ((pedidosSemFatResult as any)[0] || []).map((r: any) => r.organizacao_id);
   }
 
@@ -4107,17 +4130,19 @@ export async function getOrganizacoesHubInconsistencies() {
 export async function getDistinctFatMonths(): Promise<string[]> {
   const db = await getDb();
   if (!db) return [];
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
 
-  const result = await db.execute(sql`
-    SELECT DISTINCT tf.compet
+  const result = await db.execute(sql.raw(`
+    SELECT DISTINCT (${competEfetiva}) as compet_efetiva
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet IS NOT NULL AND tf.compet != ''
-    ORDER BY SUBSTRING(tf.compet, 4, 4) DESC, SUBSTRING(tf.compet, 1, 2) DESC
-  `);
+    WHERE (${competEfetiva}) IS NOT NULL AND (${competEfetiva}) != ''
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
+  `));
 
   return ((result as any)[0] || []).map((r: any) => {
-    const parts = (r.compet || '').split('/');
+    const parts = (r.compet_efetiva || '').split('/');
     const mm = parts[0]?.padStart(2, '0');
     const yyyy = parts[1];
     return `${yyyy}-${mm}`;
@@ -4174,6 +4199,8 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string, 
   const competInicial = toCompetFormat(mesInicial);
   const competFinal = toCompetFormat(mesFinal);
   const fatorWf = tipoFaturamento === 'liquido' ? await getFatorLiquido() : 1;
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
 
   // 1. Faturamento por cliente no mês inicial (com tipo contrato)
   const fatInicialResult = await db.execute(sql.raw(`
@@ -4183,7 +4210,7 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string, 
       COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorWf}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = '${competInicial}'
+    WHERE (${competEfetiva}) = '${competInicial}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4195,7 +4222,7 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string, 
       COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorWf}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = '${competFinal}'
+    WHERE (${competEfetiva}) = '${competFinal}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4472,6 +4499,8 @@ export async function getMrrWaterfallDrillDown(
   const competInicial = toCompetFormat(mesInicial);
   const competFinal = toCompetFormat(mesFinal);
   const fatorDd = tipoFaturamento === 'liquido' ? await getFatorLiquido() : 1;
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
 
   // Get faturamento per client per tipo for both months
   const fatInicialResult = await db.execute(sql.raw(`
@@ -4481,7 +4510,7 @@ export async function getMrrWaterfallDrillDown(
       COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorDd}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = '${competInicial}'
+    WHERE (${competEfetiva}) = '${competInicial}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4492,7 +4521,7 @@ export async function getMrrWaterfallDrillDown(
       COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorDd}), 0) as valor
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE tf.compet = '${competFinal}'
+    WHERE (${competEfetiva}) = '${competFinal}'
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4907,11 +4936,13 @@ export async function getReceitaContabilList(params: {
     const compet = `${mesNum}/${ano}`;
 
     const fatorRc = await getFatorLiquido();
+    const excecoesSetRc = await getExcecoesCompetenciaSet();
+    const competEfetivaRc = buildCompetenciaEfetivaSQL(excecoesSetRc);
     const fatResult = await db.execute(sql.raw(`
       SELECT tf.cliente_fatu, SUM(CAST(tf.val_total AS DECIMAL(15,2)) * ${fatorRc}) as total_liqd
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE tf.compet = '${compet}'
+      WHERE (${competEfetivaRc}) = '${compet}'
       GROUP BY tf.cliente_fatu
     `));
     const fatRows = (fatResult as any)[0] || [];
@@ -5016,4 +5047,68 @@ export async function deleteImposto(id: number) {
   if (!db) return null;
   await db.execute(sql`DELETE FROM impostos WHERE id = ${id}`);
   return { success: true };
+}
+
+// ========== EXCEÇÕES DE COMPETÊNCIA ==========
+
+export async function getExcecoesCompetencia() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`SELECT * FROM excecoes_competencia ORDER BY ano ASC, mes ASC`);
+  return ((result as any)[0] || []) as Array<{
+    id: number;
+    mes: string;
+    ano: number;
+    descricao: string | null;
+    created_at: string;
+  }>;
+}
+
+export async function createExcecaoCompetencia(mes: string, ano: number, descricao?: string) {
+  const db = await getDb();
+  if (!db) return null;
+  await db.execute(sql`INSERT INTO excecoes_competencia (mes, ano, descricao) VALUES (${mes}, ${ano}, ${descricao || null})`);
+  return { success: true };
+}
+
+export async function deleteExcecaoCompetencia(id: number) {
+  const db = await getDb();
+  if (!db) return null;
+  await db.execute(sql`DELETE FROM excecoes_competencia WHERE id = ${id}`);
+  return { success: true };
+}
+
+/**
+ * Retorna a lista de exceções como um Set de strings "MM/YYYY" para lookup rápido.
+ * Usado internamente pelas queries de faturamento.
+ */
+export async function getExcecoesCompetenciaSet(): Promise<Set<string>> {
+  const excecoes = await getExcecoesCompetencia();
+  const set = new Set<string>();
+  for (const e of excecoes) {
+    set.add(`${e.mes}/${e.ano}`);
+  }
+  return set;
+}
+
+/**
+ * Gera a expressão SQL para "competência efetiva" que respeita exceções.
+ * Quando a competência está vazia ou cai em um mês de exceção, usa a data de emissão.
+ * 
+ * Retorna uma expressão CASE WHEN que pode ser usada em SELECT/GROUP BY:
+ * - Se compet vazio ou em mês de exceção → usa DATE_FORMAT(emissao, '%m/%Y')
+ * - Caso contrário → usa compet original
+ * 
+ * @param excecoesSet - Set de strings "MM/YYYY" representando meses de exceção
+ */
+export function buildCompetenciaEfetivaSQL(excecoesSet: Set<string>): string {
+  if (excecoesSet.size === 0) {
+    // Sem exceções, apenas trata competência vazia
+    return `CASE WHEN (tf.compet IS NULL OR tf.compet = '' OR TRIM(tf.compet) = '') THEN DATE_FORMAT(tf.emissao, '%m/%Y') ELSE tf.compet END`;
+  }
+  
+  // Construir lista de valores de exceção para IN clause
+  const excecaoValues = Array.from(excecoesSet).map(v => `'${v}'`).join(',');
+  
+  return `CASE WHEN (tf.compet IS NULL OR tf.compet = '' OR TRIM(tf.compet) = '') THEN DATE_FORMAT(tf.emissao, '%m/%Y') WHEN tf.compet IN (${excecaoValues}) THEN DATE_FORMAT(tf.emissao, '%m/%Y') ELSE tf.compet END`;
 }

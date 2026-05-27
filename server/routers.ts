@@ -64,6 +64,9 @@ import {
   createImposto,
   updateImposto,
   deleteImposto,
+  getExcecoesCompetencia,
+  createExcecaoCompetencia,
+  deleteExcecaoCompetencia,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -532,6 +535,26 @@ export const appRouter = router({
 
     somaAliquotas: adminProcedure.query(async () => {
       return getSomaAliquotas();
+    }),
+
+    excecoesCompetencia: router({
+      list: adminProcedure.query(async () => {
+        return getExcecoesCompetencia();
+      }),
+
+      create: adminProcedure
+        .input(z.object({ mes: z.string().min(2).max(2), ano: z.number().min(2000).max(2100), descricao: z.string().optional() }))
+        .mutation(async ({ input }) => {
+          await createExcecaoCompetencia(input.mes, input.ano, input.descricao);
+          return { success: true };
+        }),
+
+      delete: adminProcedure
+        .input(z.object({ id: z.number() }))
+        .mutation(async ({ input }) => {
+          await deleteExcecaoCompetencia(input.id);
+          return { success: true };
+        }),
     }),
   }),
 

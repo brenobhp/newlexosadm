@@ -971,3 +971,47 @@ describe("planos.create with tipoReceita", () => {
     }
   });
 });
+
+describe("admin.excecoesCompetencia procedures", () => {
+  const caller = appRouter.createCaller(createAdminContext());
+
+  it("list returns array of excecoes", async () => {
+    const result = await caller.admin.excecoesCompetencia.list();
+    expect(Array.isArray(result)).toBe(true);
+    // Should have pre-seeded data (2017 + 2018 = 24 months)
+    expect(result.length).toBeGreaterThanOrEqual(24);
+    // Each item should have id, mes, ano
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("id");
+      expect(result[0]).toHaveProperty("mes");
+      expect(result[0]).toHaveProperty("ano");
+    }
+  });
+
+  it("create adds a new excecao", async () => {
+    const before = await caller.admin.excecoesCompetencia.list();
+    await caller.admin.excecoesCompetencia.create({ mes: "06", ano: 2099, descricao: "Teste" });
+    const after = await caller.admin.excecoesCompetencia.list();
+    expect(after.length).toBe(before.length + 1);
+    const created = after.find((e: any) => e.ano === 2099 && e.mes === "06");
+    expect(created).toBeDefined();
+    expect(created!.descricao).toBe("Teste");
+    // Cleanup
+    await caller.admin.excecoesCompetencia.delete({ id: created!.id });
+  });
+
+  it("delete removes an excecao", async () => {
+    await caller.admin.excecoesCompetencia.create({ mes: "07", ano: 2099 });
+    const list = await caller.admin.excecoesCompetencia.list();
+    const item = list.find((e: any) => e.ano === 2099 && e.mes === "07");
+    expect(item).toBeDefined();
+    await caller.admin.excecoesCompetencia.delete({ id: item!.id });
+    const afterDelete = await caller.admin.excecoesCompetencia.list();
+    expect(afterDelete.find((e: any) => e.id === item!.id)).toBeUndefined();
+  });
+
+  it("non-admin cannot access excecoesCompetencia", async () => {
+    const userCaller = appRouter.createCaller(createUserContext());
+    await expect(userCaller.admin.excecoesCompetencia.list()).rejects.toThrow();
+  });
+});

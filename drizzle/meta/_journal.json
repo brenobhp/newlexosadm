@@ -127,6 +127,13 @@
       "when": 1779844452707,
       "tag": "0017_curved_jean_grey",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1779890333361,
+      "tag": "0018_good_madripoor",
+      "breakpoints": true
     }
   ]
 }

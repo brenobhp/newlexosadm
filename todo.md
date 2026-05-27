@@ -613,3 +613,18 @@
 - [x] Backend: nova query de faturamento por produto ao longo dos meses com quebra por tipo_receita para HUB
 - [x] Frontend: novo gráfico de faturamento por produto (com HUB dividido em Transacional/Recorrente) na aba Faturamento
 - [x] Frontend: seletor único Total/Líquido no topo da aba Faturamento (remover seletores individuais dos gráficos)
+
+## Tela de Configurações + Exceções de Competência
+- [x] Frontend: criar tela Configurações na área admin com abas (Impostos + Exceções de Competências)
+- [x] Frontend: mover conteúdo da tela Impostos para aba dentro de Configurações
+- [x] Schema: criar tabela excecoes_competencia (id, mes, ano, descricao, created_at)
+- [x] Backend: CRUD de exceções de competência (listar, criar, excluir)
+- [x] Backend: seed com exceções para competências vazias + todos os meses de 2017 e 2018
+- [x] Frontend: aba Exceções de Competências com listagem e formulário para adicionar/remover
+- [x] Backend: atualizar todas as queries de faturamento para usar data_emissao quando competência vazia ou em mês de exceção
+- [x] Aplicar lógica de exceção na tela de Clientes (faturamento expandido)
+- [x] Aplicar lógica de exceção na tela de Organizações Hub
+- [x] Aplicar lógica de exceção nos gráficos do Analytics (faturamento mensal, por produto, waterfall)
+- [x] Aplicar lógica de exceção na tela de Receita Contábil (comparação)
+- [x] Aplicar lógica de exceção na Ficha de Faturamento (filtro por competência - mantido filtro por compet original na listagem de registros individuais)
+- [x] Atualizar navegação: substituir link Impostos por Configurações no sidebar admin
