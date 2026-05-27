@@ -8,7 +8,7 @@
 import { protectedProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { getDb } from "./db";
+import { getDb, buildIsDuplicateSQL } from "./db";
 import { totvsFaturamento, totvsJobs, contratos, planos, clientes } from "../drizzle/schema";
 import { eq, and, sql, desc, gte, lte, like, or, inArray } from "drizzle-orm";
 
@@ -330,8 +330,10 @@ export const totvsRouter = router({
       const paginatedJoin = needsPlanoJoin
         ? sql`INNER JOIN planos p ON tf.produto = p.codigo_produto`
         : sql`LEFT JOIN planos p ON tf.produto = p.codigo_produto`;
+      const isDuplicateExpr = buildIsDuplicateSQL('tf');
       const recordsResult = await db.execute(sql`
-        SELECT tf.*, p.produto as plano_produto, p.tipo_contrato as plano_tipo_contrato, p.descricao_produto as plano_descricao
+        SELECT tf.*, p.produto as plano_produto, p.tipo_contrato as plano_tipo_contrato, p.descricao_produto as plano_descricao,
+          ${sql.raw(isDuplicateExpr)} as is_duplicate
         FROM totvs_faturamento tf 
         ${paginatedJoin}
         ${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}

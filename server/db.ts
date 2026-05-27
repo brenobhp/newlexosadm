@@ -622,12 +622,14 @@ export async function getClientesList(params: ClienteListParams) {
     const clientCodes = ((clientCodesResult as any)[0] || []).map((r: any) => r.codigo_t).filter(Boolean);
     if (clientCodes.length > 0) {
       const clientCodesStr = clientCodes.map((c: string) => `'${c.replace(/'/g, "''")}'`).join(',');
+      const dupExcl = buildDuplicateExclusionSQL('tf');
       const fatTotalResult = await db.execute(sql.raw(`
         SELECT COALESCE(SUM(${fatCol}), 0) as total_fat
         FROM totvs_faturamento tf
         JOIN planos p ON p.codigo_produto = tf.produto
         WHERE (${competEfetivaList}) = '${latestCompet}'
         AND tf.cliente_fatu IN (${clientCodesStr})
+        AND ${dupExcl}
       `));
       totalReceita = Number((fatTotalResult as any)[0]?.[0]?.total_fat || 0);
     }
@@ -726,6 +728,7 @@ export async function getClientesList(params: ClienteListParams) {
         JOIN planos p_fat ON p_fat.codigo_produto = tf_fat.produto
         WHERE tf_fat.cliente_fatu = c.codigo_t
         AND (${sql.raw(competEfetivaList.replace(/tf\./g, 'tf_fat.'))}) = ${latestCompet || ''}
+        AND ${sql.raw(buildDuplicateExclusionSQL('tf_fat'))}
       ) as faturamento,
       (
         SELECT COUNT(*) > 0
@@ -768,6 +771,7 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.cliente_fatu = '${codigoT}'
     AND (${competEfetivaDetail}) IS NOT NULL AND (${competEfetivaDetail}) != ''
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY compet_efetiva
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
@@ -789,6 +793,7 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE tf.cliente_fatu = '${codigoT}'
     AND (${competEfetivaDetail}) IS NOT NULL AND (${competEfetivaDetail}) != ''
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY compet_efetiva, p.agrupador
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
@@ -2431,6 +2436,7 @@ export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Pro
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetiva}) IS NOT NULL AND (${competEfetiva}) != ''
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY compet_efetiva
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
@@ -2475,6 +2481,7 @@ export async function getFaturamentoPorProdutoMensal(tipo: 'total' | 'liquido' =
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetiva}) IS NOT NULL AND (${competEfetiva}) != ''
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY compet_efetiva, p.produto, p.tipo_receita
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
@@ -3172,6 +3179,7 @@ export async function getClientesExport(params: ClienteListParams) {
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (SELECT c.codigo_t FROM clientes c WHERE 1=1)
       AND (${competEfetivaExport}) = '${latestFatCompet}'
+      AND ${buildDuplicateExclusionSQL('tf')}
       GROUP BY tf.cliente_fatu
     `));
     const fatRows = (fatResult as any)[0] || [];
@@ -3597,6 +3605,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE o.tenant_id IS NOT NULL
       AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
+      AND ${sql.raw(buildDuplicateExclusionSQL('tf'))}
       GROUP BY o.organizacao_id
     ) fat_agg ON fat_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
@@ -3647,6 +3656,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE o.tenant_id IS NOT NULL
       AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
+      AND ${sql.raw(buildDuplicateExclusionSQL('tf'))}
       AND (
         p.tipo_contrato LIKE '%Lexos RP%' 
         OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
@@ -3676,6 +3686,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       WHERE o.tenant_id IS NOT NULL
       AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
       AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+      AND ${sql.raw(buildDuplicateExclusionSQL('tf'))}
       AND NOT EXISTS (
         SELECT 1 FROM organizacoes o2
         JOIN contratos ct ON ct.codigo_t = o2.codigo_t
@@ -3836,6 +3847,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${clientCodesStr})
       AND (${competEfetivaOrgDetail}) IS NOT NULL AND (${competEfetivaOrgDetail}) != ''
+      AND ${buildDuplicateExclusionSQL('tf')}
       GROUP BY compet_efetiva
       ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
     `));
@@ -3854,6 +3866,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE tf.cliente_fatu IN (${clientCodesStr})
       AND (${competEfetivaOrgDetail}) IS NOT NULL AND (${competEfetivaOrgDetail}) != ''
+      AND ${buildDuplicateExclusionSQL('tf')}
       GROUP BY compet_efetiva, p.agrupador
       ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
     `));
@@ -3989,6 +4002,7 @@ export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges
         JOIN clientes c ON c.codigo_t = tf.cliente_fatu
         JOIN organizacoes o ON o.codigo_t = c.codigo_t
         WHERE (${competEfetivaGmv}) = '${latestCompet}' AND o.tenant_id IS NOT NULL
+        AND ${buildDuplicateExclusionSQL('tf')}
         GROUP BY o.tenant_id
       `));
       const fatRows2 = (fatByTenantResult as any)[0] || [];
@@ -4245,6 +4259,7 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string, 
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetiva}) = '${competInicial}'
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4257,6 +4272,7 @@ export async function getMrrWaterfallData(mesInicial: string, mesFinal: string, 
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetiva}) = '${competFinal}'
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4545,6 +4561,7 @@ export async function getMrrWaterfallDrillDown(
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetiva}) = '${competInicial}'
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4556,6 +4573,7 @@ export async function getMrrWaterfallDrillDown(
     FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetiva}) = '${competFinal}'
+    AND ${buildDuplicateExclusionSQL('tf')}
     GROUP BY tf.cliente_fatu, COALESCE(p.tipo_contrato, 'Não identificado')
   `));
 
@@ -4977,6 +4995,7 @@ export async function getReceitaContabilList(params: {
       FROM totvs_faturamento tf
       JOIN planos p ON p.codigo_produto = tf.produto
       WHERE (${competEfetivaRc}) = '${compet}'
+      AND ${buildDuplicateExclusionSQL('tf')}
       GROUP BY tf.cliente_fatu
     `));
     const fatRows = (fatResult as any)[0] || [];
@@ -5145,4 +5164,45 @@ export function buildCompetenciaEfetivaSQL(excecoesSet: Set<string>): string {
   const excecaoValues = Array.from(excecoesSet).map(v => `'${v}'`).join(',');
   
   return `CASE WHEN (tf.compet IS NULL OR tf.compet = '' OR TRIM(tf.compet) = '') THEN DATE_FORMAT(tf.emissao, '%m/%Y') WHEN tf.compet IN (${excecaoValues}) THEN DATE_FORMAT(tf.emissao, '%m/%Y') ELSE tf.compet END`;
+}
+
+/**
+ * Gera cláusula SQL para excluir registros duplicados de faturamento.
+ * Duplicado = registro com competência vazia que tem outro registro com mesma NF + mesmo val_liqd + competência preenchida.
+ * O prefixo permite usar em subqueries com alias diferente (ex: tf_fat, tf2, etc.)
+ */
+export function buildDuplicateExclusionSQL(prefix = 'tf'): string {
+  return `NOT (
+    (${prefix}.compet IS NULL OR ${prefix}.compet = '' OR TRIM(${prefix}.compet) = '')
+    AND EXISTS (
+      SELECT 1 FROM totvs_faturamento dup
+      WHERE dup.nf_eletr = ${prefix}.nf_eletr
+      AND dup.val_liqd = ${prefix}.val_liqd
+      AND dup.nf_eletr != ''
+      AND dup.val_liqd IS NOT NULL
+      AND dup.val_liqd != ''
+      AND (dup.compet IS NOT NULL AND dup.compet != '' AND TRIM(dup.compet) != '')
+      AND dup.id != ${prefix}.id
+    )
+  )`;
+}
+
+/**
+ * Gera cláusula SQL que identifica se um registro é duplicado (para marcar na listagem).
+ * Retorna 1 se duplicado, 0 caso contrário.
+ */
+export function buildIsDuplicateSQL(prefix = 'tf'): string {
+  return `CASE WHEN (
+    (${prefix}.compet IS NULL OR ${prefix}.compet = '' OR TRIM(${prefix}.compet) = '')
+    AND EXISTS (
+      SELECT 1 FROM totvs_faturamento dup
+      WHERE dup.nf_eletr = ${prefix}.nf_eletr
+      AND dup.val_liqd = ${prefix}.val_liqd
+      AND dup.nf_eletr != ''
+      AND dup.val_liqd IS NOT NULL
+      AND dup.val_liqd != ''
+      AND (dup.compet IS NOT NULL AND dup.compet != '' AND TRIM(dup.compet) != '')
+      AND dup.id != ${prefix}.id
+    )
+  ) THEN 1 ELSE 0 END`;
 }

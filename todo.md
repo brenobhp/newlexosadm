@@ -646,3 +646,9 @@
 - [x] Frontend Organizações: coluna opcional de receita contábil no grid (oculta por padrão, selecionável)
 - [x] Frontend Clientes: coluna opcional de receita contábil no grid (oculta por padrão, selecionável)
 - [x] Backend: retornar receita contábil por organização/cliente no mês selecionado
+
+## Detecção de Duplicidades de Faturamento
+- [x] Backend: identificar registros duplicados (mesma NF + mesmo val_liqd, competência vazia quando existe outro com competência preenchida)
+- [x] Backend: excluir registros duplicados de todos os cálculos de faturamento (queries de soma/agrupamento)
+- [x] Frontend: na tela de faturamento, exibir tag "Ignorado (duplicado)" nos registros ignorados
+- [x] Backend: marcar registros duplicados na listagem da tela de faturamento para exibição da tag

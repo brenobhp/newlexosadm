@@ -543,7 +543,7 @@ function FaturamentoTab() {
             </TableHeader>
             <TableBody>
               {records.data?.records?.map((r: any) => (
-                <TableRow key={r.id} className="text-xs">
+                <TableRow key={r.id} className={`text-xs ${r.is_duplicate ? 'opacity-50' : ''}`}>
                   <TableCell className="font-mono">{r.cliente_fatu}</TableCell>
                   <TableCell className="max-w-[120px] truncate">{r.nome_clien}</TableCell>
                   <TableCell className="font-mono">{r.contrato}</TableCell>
@@ -551,7 +551,14 @@ function FaturamentoTab() {
                   <TableCell className="max-w-[150px] truncate">{r.descpro}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.quant}</TableCell>
                   <TableCell className="text-right tabular-nums font-medium">{r.val_total}</TableCell>
-                  <TableCell>{r.compet}</TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-1">
+                      {r.compet}
+                      {r.is_duplicate === 1 && (
+                        <Badge variant="outline" className="text-[9px] px-1 py-0 font-medium text-orange-600 border-orange-300 bg-orange-50 dark:bg-orange-900/20 dark:text-orange-400 dark:border-orange-700 whitespace-nowrap">Ignorado (duplicado)</Badge>
+                      )}
+                    </span>
+                  </TableCell>
                   <TableCell className="font-mono">
                     <span className="inline-flex items-center gap-1">
                       {r.nf_eletr}
