@@ -140,6 +140,7 @@ export default function OrganizacoesHub() {
     let clienteNaoLocalizado = 0;
     let semFatUltimoMes = 0;
     let fatSemContrato = 0;
+    let divergenciaFatReceita = 0;
     for (const o of orgs as any[]) {
       if (Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null) pedidosSemFat++;
       if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel)) contratoSemFat++;
@@ -147,8 +148,12 @@ export default function OrganizacoesHub() {
       if (Number(o.cliente_nao_localizado) > 0) clienteNaoLocalizado++;
       if (isSemFatUltimoMes(o)) semFatUltimoMes++;
       if (Number(o.tem_fat_sem_contrato) === 1) fatSemContrato++;
+      // Divergência: ambos > 0 e diferença > 10%
+      const fat = Number(o.faturamento || 0);
+      const rec = Number(o.receita_contabil || 0);
+      if (fat > 0 && rec > 0 && Math.abs(fat - rec) > 0.10 * Math.max(fat, rec, 0.01)) divergenciaFatReceita++;
     }
-    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato };
+    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato, divergenciaFatReceita };
   }, [orgs, latestFatLabel]);
 
   const filtered = useMemo(() => {
@@ -166,6 +171,12 @@ export default function OrganizacoesHub() {
       data = data.filter((o: any) => Number(o.cliente_nao_localizado) > 0);
     } else if (inconsistencia === 'fatSemContrato') {
       data = data.filter((o: any) => Number(o.tem_fat_sem_contrato) === 1);
+    } else if (inconsistencia === 'divergenciaFatReceita') {
+      data = data.filter((o: any) => {
+        const fat = Number(o.faturamento || 0);
+        const rec = Number(o.receita_contabil || 0);
+        return fat > 0 && rec > 0 && Math.abs(fat - rec) > 0.10 * Math.max(fat, rec, 0.01);
+      });
     }
     // Sort
     data.sort((a: any, b: any) => {
@@ -395,6 +406,9 @@ export default function OrganizacoesHub() {
             </SelectItem>
             <SelectItem value="fatSemContrato">
               Fat s/ Contrato ({inconsistencyCounts.fatSemContrato})
+            </SelectItem>
+            <SelectItem value="divergenciaFatReceita">
+              Divergência Fat x Receita ({inconsistencyCounts.divergenciaFatReceita})
             </SelectItem>
           </SelectContent>
         </Select>

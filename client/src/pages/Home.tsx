@@ -119,6 +119,8 @@ export default function Home() {
     tipoPlanoFilter: tipoPlanoFilter.length > 0 ? tipoPlanoFilter : undefined,
     agrupadorFilter: agrupadorFilter.length > 0 ? agrupadorFilter : undefined,
     planoFilter: planoFilter.length > 0 ? planoFilter : undefined,
+    fatCompet: fatCompet || data?.receitaMes || undefined,
+    tipoFaturamento,
   });
 
   const totalPages = Math.ceil((data?.total || 0) / 50);
@@ -498,6 +500,9 @@ export default function Home() {
             </SelectItem>
             <SelectItem value="faturamentoSemReceita">
               Faturamento s/ Receita ({inconsistencyCounts?.faturamentoSemReceita ?? "..."})
+            </SelectItem>
+            <SelectItem value="divergenciaFatReceita">
+              Divergência Fat x Receita ({inconsistencyCounts?.divergenciaFatReceita ?? "..."})
             </SelectItem>
           </SelectContent>
         </Select>

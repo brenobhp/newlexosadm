@@ -915,6 +915,44 @@ describe("clientes.inconsistencias includes receitaSemFaturamento count", () => 
   });
 });
 
+describe("clientes.list with inconsistencia divergenciaFatReceita", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("accepts inconsistencia divergenciaFatReceita in list", async () => {
+    try {
+      await userCaller.clientes.list({
+        page: 1,
+        pageSize: 10,
+        inconsistencia: "divergenciaFatReceita",
+        tipoFaturamento: "bruto",
+        fatCompet: "01/2026",
+      });
+    } catch (e: any) {
+      expect(e.code).not.toBe("UNAUTHORIZED");
+      expect(e.code).not.toBe("BAD_REQUEST");
+    }
+  });
+});
+
+describe("clientes.inconsistencias includes divergenciaFatReceita count", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+
+  it("returns divergenciaFatReceita in counts when fatCompet provided", async () => {
+    const result = await userCaller.clientes.inconsistencias({
+      fatCompet: "01/2026",
+      tipoFaturamento: "bruto",
+    });
+    expect(result).toHaveProperty("divergenciaFatReceita");
+    expect(typeof result.divergenciaFatReceita).toBe("number");
+  });
+
+  it("returns divergenciaFatReceita as 0 when no fatCompet provided", async () => {
+    const result = await userCaller.clientes.inconsistencias({});
+    expect(result).toHaveProperty("divergenciaFatReceita");
+    expect(result.divergenciaFatReceita).toBe(0);
+  });
+});
+
 describe("analytics.faturamentoPorProdutoMensal", () => {
   const userCaller = appRouter.createCaller(createUserContext());
   const unauthCaller = appRouter.createCaller(createUnauthContext());

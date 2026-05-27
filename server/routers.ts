@@ -135,6 +135,8 @@ export const appRouter = router({
         tipoPlanoFilter: z.array(z.string()).optional(),
         agrupadorFilter: z.array(z.string()).optional(),
         planoFilter: z.array(z.string()).optional(),
+        fatCompet: z.string().optional(),
+        tipoFaturamento: z.enum(['liquido', 'bruto']).optional(),
       }))
       .query(async ({ input }) => {
         return getInconsistencyCounts(input);

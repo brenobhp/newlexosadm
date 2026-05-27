@@ -652,3 +652,9 @@
 - [x] Backend: excluir registros duplicados de todos os cálculos de faturamento (queries de soma/agrupamento)
 - [x] Frontend: na tela de faturamento, exibir tag "Ignorado (duplicado)" nos registros ignorados
 - [x] Backend: marcar registros duplicados na listagem da tela de faturamento para exibição da tag
+
+## Filtro de Inconsistência: Divergência Faturamento x Receita Contábil
+- [x] Backend Clientes: nova opção de inconsistência que filtra clientes com diferença entre faturamento e receita contábil no mês selecionado
+- [x] Backend Organizações: nova opção de inconsistência que filtra organizações com diferença entre faturamento e receita contábil no mês selecionado
+- [x] Frontend Clientes: adicionar opção no seletor de inconsistências
+- [x] Frontend Organizações: adicionar opção no seletor de inconsistências

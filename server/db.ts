@@ -243,7 +243,7 @@ export async function getClientesList(params: ClienteListParams) {
   // 2. Faturamento no último mês de faturamento disponível na base (de produto com plano), OR
   // 3. Receita contábil no último mês de receita disponível na base
   // Skip for certain inconsistencies that by definition may not have active contracts
-  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita' && params.inconsistencia !== 'receitaSemFaturamento') {
+  if ((params.statusFilter === "ativos" || params.statusFilter === undefined) && params.inconsistencia !== 'receitaSemContrato' && params.inconsistencia !== 'pedidosSemReceita' && params.inconsistencia !== 'faturamentoSemReceita' && params.inconsistencia !== 'receitaSemFaturamento' && params.inconsistencia !== 'divergenciaFatReceita') {
     const ativosCondition = sql`(
       EXISTS (
         SELECT 1 FROM contratos ct_a
@@ -471,6 +471,72 @@ export async function getClientesList(params: ClienteListParams) {
         AND ci_net.type = 'client_not_found'
         AND ci_net.resolved_at IS NULL
       )`;
+    } else if (params.inconsistencia === 'divergenciaFatReceita') {
+      // Clientes com divergência entre faturamento e receita contábil no mês selecionado
+      // Usa latestCompet (já calculado mais abaixo) - precisamos calcular aqui também
+      const excecoesSetDiv = await getExcecoesCompetenciaSet();
+      const competEfetivaDiv = buildCompetenciaEfetivaSQL(excecoesSetDiv);
+      const fatorDiv = await getFatorLiquido();
+      const fatColDiv = params.tipoFaturamento === 'liquido' ? `(CAST(tf_div.val_total AS DECIMAL(14,2)) * ${fatorDiv})` : 'CAST(tf_div.val_total AS DECIMAL(14,2))';
+      // Determine the month to compare
+      let compDiv = params.fatCompet || null;
+      if (!compDiv) {
+        const latestRes = await db.execute(sql.raw(`
+          SELECT DISTINCT (${competEfetivaDiv}) as compet_efetiva FROM totvs_faturamento tf
+          JOIN planos p ON p.codigo_produto = tf.produto
+          WHERE (${competEfetivaDiv}) IS NOT NULL AND (${competEfetivaDiv}) != ''
+          ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
+          LIMIT 1
+        `));
+        compDiv = (latestRes as any)[0]?.[0]?.compet_efetiva || null;
+      }
+      if (compDiv) {
+        const mesNumDiv = compDiv.split('/')[0];
+        const anoDiv = compDiv.split('/')[1];
+        const mesesAbrev = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+        const mesAbrevDiv = mesesAbrev[parseInt(mesNumDiv, 10) - 1] || 'JAN';
+        const dupExclDiv = buildDuplicateExclusionSQL('tf_div');
+        // Has both faturamento AND receita, but values differ by more than 10%
+        whereClause = sql`${whereClause} AND EXISTS (
+          SELECT 1 FROM totvs_faturamento tf_div
+          JOIN planos p_div ON p_div.codigo_produto = tf_div.produto
+          WHERE tf_div.cliente_fatu = c.codigo_t
+          AND (${sql.raw(competEfetivaDiv.replace(/tf\./g, 'tf_div.'))}) = ${compDiv}
+          AND ${sql.raw(dupExclDiv)}
+        ) AND EXISTS (
+          SELECT 1 FROM receita_contabil rc_div
+          WHERE rc_div.codigo_t = c.codigo_t
+          AND rc_div.ano = ${anoDiv}
+          AND rc_div.mes = ${mesAbrevDiv}
+          AND rc_div.valor > 0
+        ) AND ABS(
+          (SELECT COALESCE(SUM(${sql.raw(fatColDiv)}), 0)
+           FROM totvs_faturamento tf_div
+           JOIN planos p_div ON p_div.codigo_produto = tf_div.produto
+           WHERE tf_div.cliente_fatu = c.codigo_t
+           AND (${sql.raw(competEfetivaDiv.replace(/tf\./g, 'tf_div.'))}) = ${compDiv}
+           AND ${sql.raw(dupExclDiv)})
+          -
+          (SELECT COALESCE(SUM(rc_div2.valor), 0)
+           FROM receita_contabil rc_div2
+           WHERE rc_div2.codigo_t = c.codigo_t
+           AND rc_div2.ano = ${anoDiv}
+           AND rc_div2.mes = ${mesAbrevDiv})
+        ) > 0.10 * GREATEST(
+          (SELECT COALESCE(SUM(${sql.raw(fatColDiv)}), 0)
+           FROM totvs_faturamento tf_div
+           JOIN planos p_div ON p_div.codigo_produto = tf_div.produto
+           WHERE tf_div.cliente_fatu = c.codigo_t
+           AND (${sql.raw(competEfetivaDiv.replace(/tf\./g, 'tf_div.'))}) = ${compDiv}
+           AND ${sql.raw(dupExclDiv)}),
+          (SELECT COALESCE(SUM(rc_div2.valor), 0)
+           FROM receita_contabil rc_div2
+           WHERE rc_div2.codigo_t = c.codigo_t
+           AND rc_div2.ano = ${anoDiv}
+           AND rc_div2.mes = ${mesAbrevDiv}),
+          0.01
+        )`;
+      }
     }
   }
 
@@ -878,6 +944,8 @@ export interface InconsistencyFilterParams {
   tipoPlanoFilter?: string[];
   agrupadorFilter?: string[];
   planoFilter?: string[];
+  fatCompet?: string;
+  tipoFaturamento?: 'liquido' | 'bruto';
 }
 
 export async function getInconsistencyCounts(params?: InconsistencyFilterParams) {
@@ -1317,6 +1385,67 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
   `);
 
+  // 11. Divergência Faturamento x Receita Contábil no mês selecionado
+  let divergenciaFatReceitaCount = 0;
+  if (params?.fatCompet) {
+    const excecoesSetInc = await getExcecoesCompetenciaSet();
+    const competEfetivaInc = buildCompetenciaEfetivaSQL(excecoesSetInc);
+    const fatorInc = await getFatorLiquido();
+    const fatColInc = params.tipoFaturamento === 'liquido' ? `(CAST(tf_inc.val_total AS DECIMAL(14,2)) * ${fatorInc})` : 'CAST(tf_inc.val_total AS DECIMAL(14,2))';
+    const mesNumInc = params.fatCompet.split('/')[0];
+    const anoInc = params.fatCompet.split('/')[1];
+    const mesesAbrevInc = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+    const mesAbrevInc = mesesAbrevInc[parseInt(mesNumInc, 10) - 1] || 'JAN';
+    const dupExclInc = buildDuplicateExclusionSQL('tf_inc');
+    const competEfetivaIncAlias = competEfetivaInc.replace(/tf\./g, 'tf_inc.');
+    const divergResult = await db.execute(sql.raw(`
+      SELECT COUNT(DISTINCT c.codigo_t) as total
+      FROM clientes c
+      WHERE EXISTS (
+        SELECT 1 FROM totvs_faturamento tf_inc
+        JOIN planos p_inc ON p_inc.codigo_produto = tf_inc.produto
+        WHERE tf_inc.cliente_fatu = c.codigo_t
+        AND (${competEfetivaIncAlias}) = '${params.fatCompet}'
+        AND ${dupExclInc}
+      )
+      AND EXISTS (
+        SELECT 1 FROM receita_contabil rc_inc
+        WHERE rc_inc.codigo_t = c.codigo_t
+        AND rc_inc.ano = '${anoInc}'
+        AND rc_inc.mes = '${mesAbrevInc}'
+        AND rc_inc.valor > 0
+      )
+      AND ABS(
+        (SELECT COALESCE(SUM(${fatColInc}), 0)
+         FROM totvs_faturamento tf_inc
+         JOIN planos p_inc ON p_inc.codigo_produto = tf_inc.produto
+         WHERE tf_inc.cliente_fatu = c.codigo_t
+         AND (${competEfetivaIncAlias}) = '${params.fatCompet}'
+         AND ${dupExclInc})
+        -
+        (SELECT COALESCE(SUM(rc_inc2.valor), 0)
+         FROM receita_contabil rc_inc2
+         WHERE rc_inc2.codigo_t = c.codigo_t
+         AND rc_inc2.ano = '${anoInc}'
+         AND rc_inc2.mes = '${mesAbrevInc}')
+      ) > 0.10 * GREATEST(
+        (SELECT COALESCE(SUM(${fatColInc}), 0)
+         FROM totvs_faturamento tf_inc
+         JOIN planos p_inc ON p_inc.codigo_produto = tf_inc.produto
+         WHERE tf_inc.cliente_fatu = c.codigo_t
+         AND (${competEfetivaIncAlias}) = '${params.fatCompet}'
+         AND ${dupExclInc}),
+        (SELECT COALESCE(SUM(rc_inc2.valor), 0)
+         FROM receita_contabil rc_inc2
+         WHERE rc_inc2.codigo_t = c.codigo_t
+         AND rc_inc2.ano = '${anoInc}'
+         AND rc_inc2.mes = '${mesAbrevInc}'),
+        0.01
+      )
+    `));
+    divergenciaFatReceitaCount = Number((divergResult as any)[0]?.[0]?.total || 0);
+  }
+
   return {
     semReceita: Number((semReceitaResult as any)[0]?.[0]?.total || 0),
     semPlanoPrincipal: Number((semPlanoPrincipalResult as any)[0]?.[0]?.total || 0),
@@ -1329,6 +1458,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     fatSemOrg: Number((fatSemOrgResult as any)[0]?.[0]?.total || 0),
     contratoSemOrg: Number((contratoSemOrgResult as any)[0]?.[0]?.total || 0),
     naoEncontradoTotvs: Number((naoEncontradoTotvsResult as any)[0]?.[0]?.total || 0),
+    divergenciaFatReceita: divergenciaFatReceitaCount,
   };
 }
 
