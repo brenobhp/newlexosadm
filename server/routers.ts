@@ -114,6 +114,7 @@ export const appRouter = router({
           dataContratacaoDe: z.string().optional(),
           dataContratacaoAte: z.string().optional(),
           tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto'),
+          fatCompet: z.string().optional(),
         })
       )
       .query(async ({ input }) => {
@@ -561,9 +562,9 @@ export const appRouter = router({
   // ========== ORGANIZAÇÕES HUB ==========
   organizacoesHub: router({
     list: protectedProcedure
-      .input(z.object({ search: z.string().optional(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto') }).optional())
+      .input(z.object({ search: z.string().optional(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto'), fatCompet: z.string().optional() }).optional())
       .query(async ({ input }) => {
-        return getOrganizacoesHub(input?.search || undefined, input?.tipoFaturamento || 'bruto');
+        return getOrganizacoesHub(input?.search || undefined, input?.tipoFaturamento || 'bruto', input?.fatCompet || undefined);
       }),
 
     inconsistencias: protectedProcedure

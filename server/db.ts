@@ -189,6 +189,7 @@ export interface ClienteListParams {
   dataContratacaoDe?: string;
   dataContratacaoAte?: string;
   tipoFaturamento?: 'liquido' | 'bruto';
+  fatCompet?: string;
 }
 
 export async function getClientesList(params: ClienteListParams) {
@@ -600,17 +601,17 @@ export async function getClientesList(params: ClienteListParams) {
   `);
   const totalMRR = Number((mrrResult as any)[0]?.[0]?.total_mrr || 0);
 
-  // Total Faturamento (sum only for the last available compet)
+  // Total Faturamento (sum only for the selected/last available compet)
   const excecoesSetList = await getExcecoesCompetenciaSet();
   const competEfetivaList = buildCompetenciaEfetivaSQL(excecoesSetList);
-  const fatLatestResult = await db.execute(sql.raw(`
-    SELECT (${competEfetivaList}) as compet_efetiva FROM totvs_faturamento tf
+  const availableMonthsClientResult = await db.execute(sql.raw(`
+    SELECT DISTINCT (${competEfetivaList}) as compet_efetiva FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetivaList}) IS NOT NULL AND (${competEfetivaList}) != ''
     ORDER BY SUBSTRING((${competEfetivaList}), 4, 4) DESC, SUBSTRING((${competEfetivaList}), 1, 2) DESC
-    LIMIT 1
   `));
-  const latestCompet = (fatLatestResult as any)[0]?.[0]?.compet_efetiva || null;
+  const availableFatMonths: string[] = ((availableMonthsClientResult as any)[0] || []).map((r: any) => r.compet_efetiva).filter(Boolean);
+  const latestCompet = params.fatCompet || availableFatMonths[0] || null;
   const fatorLiq = await getFatorLiquido();
   const fatCol = params.tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiq})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   let totalReceita = 0;
@@ -732,7 +733,14 @@ export async function getClientesList(params: ClienteListParams) {
         WHERE ci_nf.codigo_t = c.codigo_t
         AND ci_nf.type = 'client_not_found'
         AND ci_nf.resolved_at IS NULL
-      ) as nao_encontrado_totvs
+      ) as nao_encontrado_totvs,
+      (
+        SELECT COALESCE(SUM(rc.valor), 0)
+        FROM receita_contabil rc
+        WHERE rc.codigo_t = c.codigo_t
+        AND rc.ano = ${latestCompet ? latestCompet.split('/')[1] : ''}
+        AND rc.mes = ${latestCompet ? (['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'][parseInt(latestCompet.split('/')[0], 10) - 1] || '') : ''}
+      ) as receita_contabil
     FROM clientes c
     WHERE ${whereClause}
     ORDER BY ${params.sortBy === 'codigo_t' ? sql`c.codigo_t` : params.sortBy === 'mrr_real' ? sql`c.mrr_real` : params.sortBy === 'valor_contrato' ? sql`valor_contrato` : params.sortBy === 'data_contratacao' ? sql`data_contratacao` : params.sortBy === 'faturamento' ? sql`faturamento` : sql`c.nome`} ${params.sortDir === 'desc' ? sql`DESC` : sql`ASC`}
@@ -740,7 +748,7 @@ export async function getClientesList(params: ClienteListParams) {
   `);
 
   const data = (result as any)[0] || [];
-  return { data, total, totalMRR, totalReceita, receitaMes };
+  return { data, total, totalMRR, totalReceita, receitaMes, availableFatMonths };
 }
 
 export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
@@ -3432,9 +3440,9 @@ export async function getPedidosHubData() {
  * - Último GMV: value from the latest month available in gmv_hub for this tenant
  * - Contrato Ativo: whether any linked client has an active contract with a registered tipo_contrato
  */
-export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
+export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto', fatCompet?: string) {
   const db = await getDb();
-  if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null, latestFatCompet: null };
+  if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null, latestFatCompet: null, availableFatMonths: [] };
   const fatorLiqOrg = await getFatorLiquido();
   const fatColOrg = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqOrg})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
@@ -3451,15 +3459,17 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
   // Find the latest compet available in totvs_faturamento (using competência efetiva)
   const excecoesSetOrg = await getExcecoesCompetenciaSet();
   const competEfetivaOrg = buildCompetenciaEfetivaSQL(excecoesSetOrg);
-  const latestFatResult = await db.execute(sql.raw(`
-    SELECT (${competEfetivaOrg}) as compet_efetiva FROM totvs_faturamento tf
+  
+  // Get available months for the selector
+  const availableMonthsResult = await db.execute(sql.raw(`
+    SELECT DISTINCT (${competEfetivaOrg}) as compet_efetiva FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetivaOrg}) IS NOT NULL AND (${competEfetivaOrg}) != ''
     ORDER BY SUBSTRING((${competEfetivaOrg}), 4, 4) DESC, SUBSTRING((${competEfetivaOrg}), 1, 2) DESC
-    LIMIT 1
   `));
-  const latestFatRow = (latestFatResult as any)[0]?.[0];
-  const latestFatCompet = latestFatRow?.compet_efetiva || null;
+  const availableFatMonths: string[] = ((availableMonthsResult as any)[0] || []).map((r: any) => r.compet_efetiva).filter(Boolean);
+  
+  const latestFatCompet = fatCompet || availableFatMonths[0] || null;
 
   // Find the latest pedidos month
   const latestPedidoResult = await db.execute(sql`
@@ -3492,6 +3502,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       COALESCE(fat_principal_agg.fat_principal, 0) as fat_principal,
       COALESCE(incon_agg.cliente_nao_localizado, 0) as cliente_nao_localizado,
       COALESCE(fat_sem_contrato_agg.tem_fat_sem_contrato, 0) as tem_fat_sem_contrato,
+      COALESCE(receita_contabil_agg.receita_contabil, 0) as receita_contabil,
       base.codigos_clientes
     FROM (
       SELECT 
@@ -3673,6 +3684,24 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
         AND ct.status_contrato = 'ATIVO'
       )
     ) fat_sem_contrato_agg ON fat_sem_contrato_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT 
+        o.organizacao_id,
+        SUM(rc.valor) as receita_contabil
+      FROM organizacoes o
+      JOIN receita_contabil rc ON rc.codigo_t = o.codigo_t
+      WHERE o.tenant_id IS NOT NULL
+      AND CONCAT(
+        CASE rc.mes
+          WHEN 'JAN' THEN '01' WHEN 'FEV' THEN '02' WHEN 'MAR' THEN '03'
+          WHEN 'ABR' THEN '04' WHEN 'MAI' THEN '05' WHEN 'JUN' THEN '06'
+          WHEN 'JUL' THEN '07' WHEN 'AGO' THEN '08' WHEN 'SET' THEN '09'
+          WHEN 'OUT' THEN '10' WHEN 'NOV' THEN '11' WHEN 'DEZ' THEN '12'
+          ELSE '00'
+        END, '/', rc.ano
+      ) = ${latestFatCompet}
+      GROUP BY o.organizacao_id
+    ) receita_contabil_agg ON receita_contabil_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 
@@ -3682,6 +3711,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     latestGmvMes,
     latestGmvAno,
     latestFatCompet,
+    availableFatMonths,
   };
 }
 

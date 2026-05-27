@@ -635,3 +635,14 @@
 ## Drill-down Waterfall: rolagem e exportação
 - [x] Adicionar barra de rolagem vertical no modal de drill-down do Waterfall (Churn, Novas Vendas, Retração, Expansão, MRR Inicial, MRR Final)
 - [x] Adicionar botão de exportar para área de transferência (tab-separated, compatível Google Sheets) em todos os modais de drill-down
+
+## Seletor de Mês e Reorganização Visual do Topo (Organizações + Clientes)
+- [x] Backend: aceitar parâmetro de mês opcional na query de organizações (default: último mês)
+- [x] Backend: aceitar parâmetro de mês opcional na query de clientes (default: último mês)
+- [x] Frontend Organizações: seletor de competência para faturamento no grid
+- [x] Frontend Clientes: seletor de competência para faturamento no grid
+- [x] Frontend: reorganizar topo agrupando visualmente seletor de competência + líquido/bruto + total faturado (separado dos filtros de busca/inconsistência)
+- [x] Aplicar mesma reorganização visual na tela de Clientes
+- [x] Frontend Organizações: coluna opcional de receita contábil no grid (oculta por padrão, selecionável)
+- [x] Frontend Clientes: coluna opcional de receita contábil no grid (oculta por padrão, selecionável)
+- [x] Backend: retornar receita contábil por organização/cliente no mês selecionado

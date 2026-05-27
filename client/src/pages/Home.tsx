@@ -67,6 +67,8 @@ export default function Home() {
   const [dataContratacaoAte, setDataContratacaoAte] = useState<string>("");
   const [isExporting, setIsExporting] = useState(false);
   const [tipoFaturamento, setTipoFaturamento] = useState<'liquido' | 'bruto'>('bruto');
+  const [fatCompet, setFatCompet] = useState<string | undefined>(undefined);
+  const [showReceitaCol, setShowReceitaCol] = useState(false);
 
   // Handle URL params for deep linking from Analytics drill-down
   useEffect(() => {
@@ -107,6 +109,7 @@ export default function Home() {
     dataContratacaoDe: dataContratacaoDe || undefined,
     dataContratacaoAte: dataContratacaoAte || undefined,
     tipoFaturamento,
+    fatCompet,
   });
 
   const { data: inconsistencyCounts } = trpc.clientes.inconsistencias.useQuery({
@@ -237,22 +240,17 @@ export default function Home() {
           </h1>
           <p className="text-xs md:text-sm text-muted-foreground mt-1">
             Visão consolidada de clientes, contratos e receita
+            {data?.totalMRR !== undefined && data.totalMRR > 0 && (
+              <span className="ml-3 font-medium text-foreground">
+                Contrato Lexos: {formatCurrency(data.totalMRR)}
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {data && (
             <Badge variant="secondary" className="text-xs font-normal">
               {inconsistencia !== "none" ? `${filteredData.length} de ${data.total}` : data.total} {data.total === 1 ? "cliente" : "clientes"}
-            </Badge>
-          )}
-          {data?.totalMRR !== undefined && (
-            <Badge variant="outline" className="text-xs font-normal">
-              Contrato Lexos: {formatCurrency(data.totalMRR)}
-            </Badge>
-          )}
-          {data?.totalReceita !== undefined && data.totalReceita > 0 && (
-            <Badge variant="outline" className="text-xs font-normal">
-              {tipoFaturamento === 'liquido' ? 'Fat. Líquido' : 'Fat. Bruto'}{data.receitaMes ? ` (${data.receitaMes})` : ''}: {formatCurrency(data.totalReceita)}
             </Badge>
           )}
           <Button
@@ -266,6 +264,49 @@ export default function Home() {
             {isExporting ? 'Exportando...' : 'Exportar'}
           </Button>
         </div>
+      </div>
+
+      {/* Faturamento block - visually grouped */}
+      <div className="flex items-center gap-3 flex-wrap bg-muted/30 border rounded-lg px-3 py-2">
+        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Faturamento</span>
+        <Select
+          value={fatCompet || data?.receitaMes || '_default'}
+          onValueChange={(val: string) => {
+            setFatCompet(val === '_default' ? undefined : val);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[120px]">
+            <SelectValue placeholder="Competência" />
+          </SelectTrigger>
+          <SelectContent>
+            {(data?.availableFatMonths || []).map((m: string) => (
+              <SelectItem key={m} value={m}>{m}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={tipoFaturamento}
+          onValueChange={(val: 'liquido' | 'bruto') => {
+            setTipoFaturamento(val);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[120px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="bruto">Bruto</SelectItem>
+            <SelectItem value="liquido">Líquido</SelectItem>
+          </SelectContent>
+        </Select>
+        <span className="text-sm font-semibold text-foreground">
+          {tipoFaturamento === 'liquido' ? 'Líquido' : 'Bruto'} ({data?.receitaMes || '...'}): {formatCurrency(data?.totalReceita || 0)}
+        </span>
+        <label className="flex items-center gap-1.5 ml-auto text-xs text-muted-foreground cursor-pointer">
+          <input type="checkbox" checked={showReceitaCol} onChange={(e) => setShowReceitaCol(e.target.checked)} className="rounded border-border" />
+          Exibir Receita Contábil
+        </label>
       </div>
 
       {/* Organization filter banner */}
@@ -424,23 +465,6 @@ export default function Home() {
           )}
         </div>
 
-        {/* Tipo Faturamento */}
-        <Select
-          value={tipoFaturamento}
-          onValueChange={(val: 'liquido' | 'bruto') => {
-            setTipoFaturamento(val);
-            setPage(1);
-          }}
-        >
-          <SelectTrigger size="sm" className="w-[130px] md:w-[160px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="bruto">Fat. Bruto</SelectItem>
-            <SelectItem value="liquido">Fat. Líquido</SelectItem>
-          </SelectContent>
-        </Select>
-
         {/* Inconsistency Filter */}
         <Select
           value={inconsistencia}
@@ -519,6 +543,11 @@ export default function Home() {
                   >
                     Faturamento <SortIndicator col="faturamento" />
                   </TableHead>
+                  {showReceitaCol && (
+                    <TableHead className="text-xs font-medium text-right hidden lg:table-cell">
+                      Receita Contábil
+                    </TableHead>
+                  )}
                   <TableHead
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-center hidden md:table-cell"
                     onClick={() => handleSort("data_contratacao")}
@@ -531,7 +560,7 @@ export default function Home() {
               <TableBody>
                 {filteredData.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={showReceitaCol ? 10 : 9} className="text-center py-12 text-muted-foreground">
                       Nenhum cliente encontrado
                     </TableCell>
                   </TableRow>
@@ -548,6 +577,7 @@ export default function Home() {
                     }
                     onOrgFilter={handleOrgFilter}
                     tipoFaturamento={tipoFaturamento}
+                    showReceitaCol={showReceitaCol}
                   />
                 ))}
               </TableBody>
@@ -612,12 +642,14 @@ function ClienteRow({
   onToggle,
   onOrgFilter,
   tipoFaturamento,
+  showReceitaCol,
 }: {
   cliente: any;
   isExpanded: boolean;
   onToggle: () => void;
   onOrgFilter: (orgId: string, orgNome: string) => void;
   tipoFaturamento: 'liquido' | 'bruto';
+  showReceitaCol: boolean;
 }) {
   return (
     <>
@@ -672,6 +704,11 @@ function ClienteRow({
         <TableCell className="text-right text-sm tabular-nums whitespace-nowrap hidden lg:table-cell">
           {Number(cliente.faturamento) ? formatCurrency(cliente.faturamento) : <span className="text-muted-foreground">—</span>}
         </TableCell>
+        {showReceitaCol && (
+          <TableCell className="text-right text-sm tabular-nums whitespace-nowrap hidden lg:table-cell">
+            {Number(cliente.receita_contabil) ? formatCurrency(cliente.receita_contabil) : <span className="text-muted-foreground">—</span>}
+          </TableCell>
+        )}
         <TableCell className="text-center text-sm whitespace-nowrap hidden md:table-cell">
           {cliente.data_contratacao ? new Date(cliente.data_contratacao + 'T00:00:00').toLocaleDateString('pt-BR') : <span className="text-muted-foreground">—</span>}
         </TableCell>

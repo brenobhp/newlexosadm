@@ -91,6 +91,8 @@ export default function OrganizacoesHub() {
   const [isCopying, setIsCopying] = useState(false);
   const [inconsistencia, setInconsistencia] = useState<string>("none");
   const [tipoFaturamento, setTipoFaturamento] = useState<'liquido' | 'bruto'>('bruto');
+  const [fatCompet, setFatCompet] = useState<string | undefined>(undefined);
+  const [showReceitaCol, setShowReceitaCol] = useState(false);
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -101,7 +103,7 @@ export default function OrganizacoesHub() {
   }, [search]);
 
   const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery(
-    { search: debouncedSearch || undefined, tipoFaturamento },
+    { search: debouncedSearch || undefined, tipoFaturamento, fatCompet },
   );
 
 
@@ -122,6 +124,11 @@ export default function OrganizacoesHub() {
   const latestFatLabel = useMemo(() => {
     if (!result || Array.isArray(result)) return "";
     return (result as any).latestFatCompet || "";
+  }, [result]);
+
+  const availableFatMonths = useMemo(() => {
+    if (!result || Array.isArray(result)) return [];
+    return (result as any).availableFatMonths || [];
   }, [result]);
 
 
@@ -289,11 +296,6 @@ export default function OrganizacoesHub() {
                 GMV ({latestGmvLabel}): {formatCurrency(totalGMV)}
               </span>
             )}
-            {totalFat > 0 && (
-              <span className="ml-3 font-medium text-foreground">
-                {tipoFaturamento === 'liquido' ? 'Fat. Líquido' : 'Fat. Bruto'} ({latestFatLabel}): {formatCurrency(totalFat)}
-              </span>
-            )}
           </p>
         </div>
 
@@ -319,24 +321,49 @@ export default function OrganizacoesHub() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {/* Tipo Faturamento */}
+      {/* Faturamento block - visually grouped */}
+      <div className="flex items-center gap-3 flex-wrap bg-muted/30 border rounded-lg px-3 py-2">
+        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Faturamento</span>
+        <Select
+          value={fatCompet || latestFatLabel || '_default'}
+          onValueChange={(val: string) => {
+            setFatCompet(val === '_default' ? undefined : val);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[120px]">
+            <SelectValue placeholder="Competência" />
+          </SelectTrigger>
+          <SelectContent>
+            {availableFatMonths.map((m: string) => (
+              <SelectItem key={m} value={m}>{m}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Select
           value={tipoFaturamento}
           onValueChange={(val: 'liquido' | 'bruto') => {
             setTipoFaturamento(val);
           }}
         >
-          <SelectTrigger size="sm" className="w-[130px] md:w-[160px]">
+          <SelectTrigger size="sm" className="w-[120px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="bruto">Fat. Bruto</SelectItem>
-            <SelectItem value="liquido">Fat. Líquido</SelectItem>
+            <SelectItem value="bruto">Bruto</SelectItem>
+            <SelectItem value="liquido">Líquido</SelectItem>
           </SelectContent>
         </Select>
+        <span className="text-sm font-semibold text-foreground">
+          {tipoFaturamento === 'liquido' ? 'Líquido' : 'Bruto'} ({latestFatLabel}): {formatCurrency(totalFat)}
+        </span>
+        <label className="flex items-center gap-1.5 ml-auto text-xs text-muted-foreground cursor-pointer">
+          <input type="checkbox" checked={showReceitaCol} onChange={(e) => setShowReceitaCol(e.target.checked)} className="rounded border-border" />
+          Exibir Receita Contábil
+        </label>
+      </div>
 
+      {/* Filters */}
+      <div className="flex items-center gap-2 flex-wrap">
         {/* Inconsistency filter */}
         <Select
           value={inconsistencia}
@@ -397,6 +424,11 @@ export default function OrganizacoesHub() {
                   <SortIcon col="faturamento" />
                 </span>
               </TableHead>
+              {showReceitaCol && (
+                <TableHead className="font-medium text-xs text-right">
+                  <span className="flex items-center justify-end">Receita Contábil</span>
+                </TableHead>
+              )}
               <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('ultimo_gmv')}>
                 <span className="flex items-center justify-end">
                   GMV {latestGmvLabel && <span className="text-muted-foreground ml-1">({latestGmvLabel})</span>}
@@ -412,7 +444,7 @@ export default function OrganizacoesHub() {
           <TableBody>
             {paginatedOrgs.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={showReceitaCol ? 9 : 8} className="text-center py-8 text-muted-foreground">
                   Nenhuma organização encontrada.
                 </TableCell>
               </TableRow>
@@ -429,6 +461,7 @@ export default function OrganizacoesHub() {
                   }
                   latestFatLabel={latestFatLabel}
                   tipoFaturamento={tipoFaturamento}
+                  showReceitaCol={showReceitaCol}
                 />
               ))
             )}
@@ -475,12 +508,14 @@ function OrgRow({
   onToggle,
   latestFatLabel,
   tipoFaturamento,
+  showReceitaCol,
 }: {
   org: any;
   isExpanded: boolean;
   onToggle: () => void;
   latestFatLabel: string;
   tipoFaturamento: 'liquido' | 'bruto';
+  showReceitaCol: boolean;
 }) {
   return (
     <>
@@ -555,6 +590,11 @@ function OrgRow({
         <TableCell className="text-right text-sm tabular-nums font-medium">
           {Number(org.faturamento) > 0 ? formatCurrency(org.faturamento) : "—"}
         </TableCell>
+        {showReceitaCol && (
+          <TableCell className="text-right text-sm tabular-nums font-medium text-muted-foreground">
+            {Number(org.receita_contabil) > 0 ? formatCurrency(org.receita_contabil) : "—"}
+          </TableCell>
+        )}
         <TableCell className="text-right text-sm tabular-nums font-medium">
           {Number(org.ultimo_gmv) > 0 ? formatCurrency(org.ultimo_gmv) : "—"}
         </TableCell>
