@@ -161,6 +161,13 @@ function WaterfallTooltip({ active, payload }: any) {
   return null;
 }
 
+// Helper: format number with comma as decimal separator for export
+function formatNumberForExport(value: number | string): string {
+  const num = typeof value === 'string' ? parseFloat(value) : value;
+  if (isNaN(num)) return String(value);
+  return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 // Helper: copy table data to clipboard as tab-separated values (Google Sheets compatible)
 function copyTableToClipboard(headers: string[], rows: string[][]) {
   const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
@@ -1082,9 +1089,9 @@ export default function Analytics() {
                       item.organizacaoNome || item.nome || item.codigoT,
                       (item.tiposContrato || []).join(', ') || item.tipoContrato || '',
                       String(item.clientesCount ?? 1),
-                      String(item.valorInicial),
-                      String(item.valorFinal),
-                      String(item.diferenca),
+                      formatNumberForExport(item.valorInicial),
+                      formatNumberForExport(item.valorFinal),
+                      formatNumberForExport(item.diferenca),
                     ]);
                     copyTableToClipboard(headers, rows);
                   } else {
@@ -1092,9 +1099,9 @@ export default function Analytics() {
                     const rows = wfDrillDownData.map(item => [
                       item.nome || item.codigoT,
                       item.tipoContrato || '',
-                      String(item.valorInicial),
-                      String(item.valorFinal),
-                      String(item.diferenca),
+                      formatNumberForExport(item.valorInicial),
+                      formatNumberForExport(item.valorFinal),
+                      formatNumberForExport(item.diferenca),
                       item.componente || '',
                     ]);
                     copyTableToClipboard(headers, rows);
@@ -1293,7 +1300,7 @@ export default function Analytics() {
                   const rows = detailData.map(item => [
                     item.nome || item.codigoT,
                     item.plano || '',
-                    String(item.mrrTotal),
+                    formatNumberForExport(item.mrrTotal),
                     item.dataAssinatura ? new Date(item.dataAssinatura + 'T00:00:00').toLocaleDateString('pt-BR') : '',
                     item.dataSituacao ? new Date(item.dataSituacao + 'T00:00:00').toLocaleDateString('pt-BR') : '',
                     item.statusContrato || '',
