@@ -608,7 +608,7 @@ export async function getClientesList(params: ClienteListParams) {
     SELECT DISTINCT (${competEfetivaList}) as compet_efetiva FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetivaList}) IS NOT NULL AND (${competEfetivaList}) != ''
-    ORDER BY SUBSTRING((${competEfetivaList}), 4, 4) DESC, SUBSTRING((${competEfetivaList}), 1, 2) DESC
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
   `));
   const availableFatMonths: string[] = ((availableMonthsClientResult as any)[0] || []).map((r: any) => r.compet_efetiva).filter(Boolean);
   const latestCompet = params.fatCompet || availableFatMonths[0] || null;
@@ -3465,7 +3465,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     SELECT DISTINCT (${competEfetivaOrg}) as compet_efetiva FROM totvs_faturamento tf
     JOIN planos p ON p.codigo_produto = tf.produto
     WHERE (${competEfetivaOrg}) IS NOT NULL AND (${competEfetivaOrg}) != ''
-    ORDER BY SUBSTRING((${competEfetivaOrg}), 4, 4) DESC, SUBSTRING((${competEfetivaOrg}), 1, 2) DESC
+    ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
   `));
   const availableFatMonths: string[] = ((availableMonthsResult as any)[0] || []).map((r: any) => r.compet_efetiva).filter(Boolean);
   
