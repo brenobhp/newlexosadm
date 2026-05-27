@@ -43,6 +43,9 @@ import {
   Line,
   ReferenceLine,
 } from "recharts";
+import { toast } from "sonner";
+import { ClipboardCopy } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 const COLORS = [
   "#0066CC", "#00994D", "#CC6600", "#9933CC", "#CC3333",
@@ -156,6 +159,16 @@ function WaterfallTooltip({ active, payload }: any) {
     );
   }
   return null;
+}
+
+// Helper: copy table data to clipboard as tab-separated values (Google Sheets compatible)
+function copyTableToClipboard(headers: string[], rows: string[][]) {
+  const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
+  navigator.clipboard.writeText(tsv).then(() => {
+    toast.success('Dados copiados para a área de transferência');
+  }).catch(() => {
+    toast.error('Erro ao copiar dados');
+  });
 }
 
 export default function Analytics() {
@@ -1055,7 +1068,45 @@ export default function Analytics() {
               )}
             </DialogTitle>
           </DialogHeader>
-          <div className="flex-1 min-h-0 overflow-hidden">
+          {wfDrillDownData && wfDrillDownData.length > 0 && (
+            <div className="flex justify-end px-4 pb-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  const isOrgView = wfDrillDown?.componente === 'churn' || wfDrillDown?.componente === 'novasVendas';
+                  if (isOrgView) {
+                    const headers = ['Organização / Cliente', 'Tipos de Contrato', 'Clientes', 'Valor Inicial', 'Valor Final', 'Diferença'];
+                    const rows = wfDrillDownData.map(item => [
+                      item.organizacaoNome || item.nome || item.codigoT,
+                      (item.tiposContrato || []).join(', ') || item.tipoContrato || '',
+                      String(item.clientesCount ?? 1),
+                      String(item.valorInicial),
+                      String(item.valorFinal),
+                      String(item.diferenca),
+                    ]);
+                    copyTableToClipboard(headers, rows);
+                  } else {
+                    const headers = ['Cliente', 'Tipo Contrato', 'Valor Inicial', 'Valor Final', 'Diferença', 'Componente'];
+                    const rows = wfDrillDownData.map(item => [
+                      item.nome || item.codigoT,
+                      item.tipoContrato || '',
+                      String(item.valorInicial),
+                      String(item.valorFinal),
+                      String(item.diferenca),
+                      item.componente || '',
+                    ]);
+                    copyTableToClipboard(headers, rows);
+                  }
+                }}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Copiar para área de transferência
+              </Button>
+            </div>
+          )}
+          <div className="flex-1 min-h-0 overflow-y-auto drill-down-scroll">
             {loadingWfDrillDown ? (
               <div className="space-y-2 p-4">
                 <Skeleton className="h-8 w-full" />
@@ -1231,7 +1282,31 @@ export default function Analytics() {
               {drillDown ? `${TIPO_LABELS[drillDown.tipo]} — ${formatMonthLabel(drillDown.mes)}` : ''}
             </DialogTitle>
           </DialogHeader>
-          <div className="flex-1 min-h-0 overflow-hidden">
+          {detailData && detailData.length > 0 && (
+            <div className="flex justify-end px-4 pb-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  const headers = ['Cliente', 'Plano', 'Contrato Lexos', 'Data Assinatura', 'Data Situação', 'Status'];
+                  const rows = detailData.map(item => [
+                    item.nome || item.codigoT,
+                    item.plano || '',
+                    String(item.mrrTotal),
+                    item.dataAssinatura ? new Date(item.dataAssinatura + 'T00:00:00').toLocaleDateString('pt-BR') : '',
+                    item.dataSituacao ? new Date(item.dataSituacao + 'T00:00:00').toLocaleDateString('pt-BR') : '',
+                    item.statusContrato || '',
+                  ]);
+                  copyTableToClipboard(headers, rows);
+                }}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Copiar para área de transferência
+              </Button>
+            </div>
+          )}
+          <div className="flex-1 min-h-0 overflow-y-auto drill-down-scroll">
             {loadingDetail ? (
               <div className="space-y-2 p-4">
                 <Skeleton className="h-8 w-full" />

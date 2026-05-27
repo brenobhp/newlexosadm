@@ -631,3 +631,7 @@
 
 ## Bug: Tela de clientes não retorna registros
 - [x] Investigar e corrigir: tela de clientes vazia após mudanças de competência efetiva (whereClause sendo interpolado em sql.raw como [object Object])
+
+## Drill-down Waterfall: rolagem e exportação
+- [x] Adicionar barra de rolagem vertical no modal de drill-down do Waterfall (Churn, Novas Vendas, Retração, Expansão, MRR Inicial, MRR Final)
+- [x] Adicionar botão de exportar para área de transferência (tab-separated, compatível Google Sheets) em todos os modais de drill-down
