@@ -658,3 +658,7 @@
 - [x] Backend Organizações: nova opção de inconsistência que filtra organizações com diferença entre faturamento e receita contábil no mês selecionado
 - [x] Frontend Clientes: adicionar opção no seletor de inconsistências
 - [x] Frontend Organizações: adicionar opção no seletor de inconsistências
+
+## Header de Colunas com Mês Selecionado
+- [x] Frontend Clientes: exibir o mês selecionado no header da coluna Faturamento e Receita Contábil
+- [x] Frontend Organizações: exibir o mês selecionado no header da coluna Faturamento e Receita Contábil

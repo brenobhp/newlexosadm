@@ -546,11 +546,11 @@ export default function Home() {
                     className="cursor-pointer hover:text-foreground transition-colors text-xs font-medium text-right hidden lg:table-cell"
                     onClick={() => handleSort("faturamento")}
                   >
-                    Faturamento <SortIndicator col="faturamento" />
+                    Faturamento {data?.receitaMes ? <span className="text-muted-foreground font-normal">({data.receitaMes})</span> : null} <SortIndicator col="faturamento" />
                   </TableHead>
                   {showReceitaCol && (
                     <TableHead className="text-xs font-medium text-right hidden lg:table-cell">
-                      Receita Contábil
+                      Receita Contábil {data?.receitaMes ? <span className="text-muted-foreground font-normal">({data.receitaMes})</span> : null}
                     </TableHead>
                   )}
                   <TableHead

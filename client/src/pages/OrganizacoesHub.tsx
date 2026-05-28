@@ -440,7 +440,7 @@ export default function OrganizacoesHub() {
               </TableHead>
               {showReceitaCol && (
                 <TableHead className="font-medium text-xs text-right">
-                  <span className="flex items-center justify-end">Receita Contábil</span>
+                  <span className="flex items-center justify-end">Receita Contábil {latestFatLabel && <span className="text-muted-foreground font-normal ml-1">({latestFatLabel})</span>}</span>
                 </TableHead>
               )}
               <TableHead className="font-medium text-xs text-right cursor-pointer select-none" onClick={() => toggleSort('ultimo_gmv')}>
