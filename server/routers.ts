@@ -70,6 +70,7 @@ import {
   getTestTenants,
   addTestTenant,
   removeTestTenant,
+  registerFaturamentoFromReceita,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -589,6 +590,20 @@ export const appRouter = router({
     .input(z.object({ filter: z.string().optional(), mesComparacao: z.string().optional(), inconsistencia: z.enum(['receitaSemFaturamento', 'divergencia']).optional() }).optional())
     .query(async ({ input }) => {
       return getReceitaContabilList({ filter: input?.filter, mesComparacao: input?.mesComparacao, inconsistencia: input?.inconsistencia });
+    }),
+
+  // ========== REGISTRAR FATURAMENTO A PARTIR DA RECEITA CONTÁBIL ==========
+  registerFatFromReceita: adminProcedure
+    .input(z.object({
+      codigoT: z.string().min(1),
+      mesComparacao: z.string().min(1), // formato "MES/ANO" ex: "JAN/2026"
+    }))
+    .mutation(async ({ input, ctx }) => {
+      return registerFaturamentoFromReceita({
+        codigoT: input.codigoT,
+        mesComparacao: input.mesComparacao,
+        userId: ctx.user.id,
+      });
     }),
 
   // ========== TENANTS DE TESTE/HOMOLOGAÇÃO ==========

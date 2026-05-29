@@ -5051,7 +5051,7 @@ export async function getReceitaContabilList(params: {
   inconsistencia?: 'receitaSemFaturamento' | 'divergencia';
 }): Promise<{
   meses: { mes: string; ano: number; label: string }[];
-  clientes: { codigoT: string; nome: string | null; organizacao: string | null; valores: Record<string, number | null>; faturamento?: number | null }[];
+  clientes: { codigoT: string; nome: string | null; organizacao: string | null; valores: Record<string, number | null>; semAcessoFaturamento: boolean; faturamento?: number | null }[];
 }> {
   const db = await getDb();
   if (!db) return { meses: [], clientes: [] };
@@ -5082,7 +5082,10 @@ export async function getReceitaContabilList(params: {
   // Get all receita data with organization (optionally filtered)
   const dataResult = await db.execute(sql`
     SELECT rc.codigo_t, rc.cliente_nome, rc.mes, rc.ano, rc.valor,
-           org.organizacao AS org_nome
+           org.organizacao AS org_nome,
+           (SELECT COUNT(*) > 0 FROM client_inconsistencies ci 
+            WHERE ci.codigo_t = rc.codigo_t AND ci.type = 'client_not_found' AND ci.resolved_at IS NULL
+           ) as sem_acesso_faturamento
     FROM receita_contabil rc
     LEFT JOIN clientes c ON c.codigo_t = rc.codigo_t
     LEFT JOIN organizacoes org ON org.codigo_t = c.codigo_t
@@ -5092,11 +5095,11 @@ export async function getReceitaContabilList(params: {
   const rows = (dataResult as any)[0] || [];
 
   // Pivot: group by codigoT
-  const clienteMap = new Map<string, { nome: string | null; organizacao: string | null; valores: Record<string, number | null> }>();
+  const clienteMap = new Map<string, { nome: string | null; organizacao: string | null; valores: Record<string, number | null>; semAcessoFaturamento: boolean }>();
   for (const row of rows) {
     const key = row.codigo_t;
     if (!clienteMap.has(key)) {
-      clienteMap.set(key, { nome: row.cliente_nome, organizacao: row.org_nome || null, valores: {} });
+      clienteMap.set(key, { nome: row.cliente_nome, organizacao: row.org_nome || null, valores: {}, semAcessoFaturamento: !!row.sem_acesso_faturamento });
     }
     const mesKey = `${row.mes}/${row.ano}`;
     clienteMap.get(key)!.valores[mesKey] = row.valor ? Number(row.valor) : null;
@@ -5144,6 +5147,7 @@ export async function getReceitaContabilList(params: {
     nome: data.nome,
     organizacao: data.organizacao,
     valores: data.valores,
+    semAcessoFaturamento: data.semAcessoFaturamento,
     ...(params.mesComparacao ? { faturamento: fatMap.get(codigoT) || null } : {}),
   }));
 
@@ -5377,4 +5381,106 @@ export async function getTestTenantIds(): Promise<string[]> {
   if (!db) return [];
   const result = await db.execute(sql`SELECT tenant_id FROM test_tenants`);
   return ((result as any)[0] as any[]).map((r: any) => r.tenant_id);
+}
+
+// ─── Registrar Faturamento a partir da Receita Contábil ───
+
+export async function registerFaturamentoFromReceita(params: {
+  codigoT: string;
+  mesComparacao: string; // formato "MES/ANO" ex: "JAN/2026"
+  userId: number;
+}): Promise<{ success: boolean; message: string }> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  // Parse mesComparacao (ex: "JAN/2026") to get the month number and year
+  const parts = params.mesComparacao.split('/');
+  const mesAbrev = parts[0]; // e.g. "JAN"
+  const ano = parts[1]; // e.g. "2026"
+  const mesMap: Record<string, string> = {
+    'JAN': '01', 'FEV': '02', 'MAR': '03', 'ABR': '04',
+    'MAI': '05', 'JUN': '06', 'JUL': '07', 'AGO': '08',
+    'SET': '09', 'OUT': '10', 'NOV': '11', 'DEZ': '12'
+  };
+  const mesNum = mesMap[mesAbrev];
+  if (!mesNum) throw new Error(`Mês inválido: ${mesAbrev}`);
+
+  // 1. Get the receita contábil value for this client and month
+  const receitaResult = await db.execute(sql`
+    SELECT valor FROM receita_contabil 
+    WHERE codigo_t = ${params.codigoT} AND mes = ${mesAbrev} AND ano = ${Number(ano)}
+  `);
+  const receitaRow = (receitaResult as any)[0]?.[0];
+  if (!receitaRow || !receitaRow.valor) {
+    throw new Error("Receita contábil não encontrada para este cliente e mês");
+  }
+  const valorLiquido = Number(receitaRow.valor);
+
+  // 2. Calculate valor bruto using fator líquido (receita contábil is líquido)
+  const fatorLiquido = await getFatorLiquido();
+  const valorBruto = valorLiquido / fatorLiquido;
+
+  // 3. Find the active "contrato pai" for this client
+  const contratoPaiResult = await db.execute(sql`
+    SELECT ct.numero_contrato, ct.codigo_produto, p.descricao_produto
+    FROM contratos ct
+    JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    WHERE ct.codigo_t = ${params.codigoT}
+    AND ct.status_contrato = 'ATIVO'
+    AND p.contrato_pai = 1
+    ORDER BY ct.data_assinatura_item DESC
+    LIMIT 1
+  `);
+  const contratoPai = (contratoPaiResult as any)[0]?.[0];
+  
+  const contrato = contratoPai?.numero_contrato || '';
+  const produto = contratoPai?.codigo_produto || '';
+
+  // 4. Build the competência in format "MM/YYYY"
+  const compet = `${mesNum}/${ano}`;
+  
+  // 5. Build the emissão date (last day of the competência month)
+  const emissaoDate = `${ano}-${mesNum}-01`;
+
+  // 6. Check if a record already exists for this client/compet/contrato/produto with source 'rec_contabil'
+  const existsResult = await db.execute(sql`
+    SELECT id FROM totvs_faturamento 
+    WHERE cliente_fatu = ${params.codigoT}
+    AND compet = ${compet}
+    AND contrato = ${contrato}
+    AND produto = ${produto}
+    AND source = 'rec_contabil'
+    LIMIT 1
+  `);
+  const exists = (existsResult as any)[0]?.[0];
+  if (exists) {
+    throw new Error("Já existe um registro de faturamento (Receita Contábil) para este cliente e mês");
+  }
+
+  // 7. Insert the faturamento record
+  await db.execute(sql`
+    INSERT INTO totvs_faturamento (
+      user_id, job_id, cliente_fatu, nome_clien, contrato, produto, descpro,
+      quant, val_total, compet, nf_eletr, emissao, vencto, parcela, val_liqd, source
+    ) VALUES (
+      ${params.userId},
+      'manual_receita',
+      ${params.codigoT},
+      ${null},
+      ${contrato},
+      ${produto},
+      ${contratoPai?.descricao_produto || ''},
+      '1',
+      ${valorBruto.toFixed(2)},
+      ${compet},
+      '',
+      ${emissaoDate},
+      ${emissaoDate},
+      '',
+      ${valorLiquido.toFixed(2)},
+      'rec_contabil'
+    )
+  `);
+
+  return { success: true, message: `Faturamento registrado: R$ ${valorLiquido.toFixed(2)} (líquido) / R$ ${valorBruto.toFixed(2)} (bruto)` };
 }

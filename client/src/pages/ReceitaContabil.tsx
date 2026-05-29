@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Search, Receipt, Copy, X } from "lucide-react";
+import { Search, Receipt, Copy, X, PlusCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ReceitaContabil() {
@@ -15,6 +15,7 @@ export default function ReceitaContabil() {
   const [debouncedFilter, setDebouncedFilter] = useState("");
   const [mesComparacao, setMesComparacao] = useState<string | undefined>(undefined);
   const [inconsistencia, setInconsistencia] = useState<'receitaSemFaturamento' | 'divergencia' | undefined>(undefined);
+  const [registeringClients, setRegisteringClients] = useState<Set<string>>(new Set());
 
   // Debounce the filter
   const debounceRef = useMemo(() => ({ timer: null as any }), []);
@@ -26,10 +27,37 @@ export default function ReceitaContabil() {
     }, 400);
   };
 
+  const utils = trpc.useUtils();
   const { data, isLoading } = trpc.receitaContabil.useQuery(
     { filter: debouncedFilter || undefined, mesComparacao, inconsistencia: mesComparacao ? inconsistencia : undefined },
     { placeholderData: (prev) => prev }
   );
+
+  const registerMut = trpc.registerFatFromReceita.useMutation({
+    onSuccess: (result, variables) => {
+      toast.success(result.message);
+      setRegisteringClients(prev => {
+        const next = new Set(prev);
+        next.delete(variables.codigoT);
+        return next;
+      });
+      utils.receitaContabil.invalidate();
+    },
+    onError: (error, variables) => {
+      toast.error(error.message);
+      setRegisteringClients(prev => {
+        const next = new Set(prev);
+        next.delete(variables.codigoT);
+        return next;
+      });
+    },
+  });
+
+  const handleRegisterFaturamento = (codigoT: string) => {
+    if (!mesComparacao) return;
+    setRegisteringClients(prev => new Set(prev).add(codigoT));
+    registerMut.mutate({ codigoT, mesComparacao });
+  };
 
   const formatCurrency = (value: number | null | undefined) => {
     if (value === null || value === undefined) return "—";
@@ -263,12 +291,17 @@ export default function ReceitaContabil() {
                     <TableHead className="text-xs font-semibold text-right min-w-[120px]">
                       Faturamento Líquido
                     </TableHead>
+                    <TableHead className="text-xs font-semibold text-center min-w-[140px]">
+                      Ações
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.clientes.map((cliente) => {
                     const receita = cliente.valores[mesComparacao];
                     const fat = cliente.faturamento;
+                    const isRegistering = registeringClients.has(cliente.codigoT);
+                    const canRegister = receita && receita > 0 && (!fat || fat === 0);
                     return (
                       <TableRow key={cliente.codigoT} className="hover:bg-muted/50">
                         <TableCell className="text-xs truncate max-w-[200px]" title={cliente.organizacao || ""}>
@@ -277,14 +310,42 @@ export default function ReceitaContabil() {
                         <TableCell className="text-xs font-mono">
                           {cliente.codigoT}
                         </TableCell>
-                        <TableCell className="text-xs truncate max-w-[250px]" title={cliente.nome || ""}>
-                          {cliente.nome || "—"}
+                        <TableCell className="text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate max-w-[200px]" title={cliente.nome || ""}>
+                              {cliente.nome || "—"}
+                            </span>
+                            {cliente.semAcessoFaturamento && (
+                              <Badge variant="outline" className="text-[9px] px-1 py-0 border-orange-400 text-orange-600 bg-orange-50 whitespace-nowrap shrink-0">
+                                Sem acesso ao faturamento
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className={`text-xs text-right tabular-nums ${receita ? 'text-foreground' : 'text-muted-foreground'}`}>
                           {formatCurrency(receita)}
                         </TableCell>
                         <TableCell className={`text-xs text-right tabular-nums ${fat ? 'text-foreground' : 'text-muted-foreground'}`}>
                           {formatCurrency(fat)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {canRegister && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-6 text-[10px] px-2 gap-1"
+                              onClick={() => handleRegisterFaturamento(cliente.codigoT)}
+                              disabled={isRegistering}
+                              title="Registrar faturamento usando valor da receita contábil"
+                            >
+                              {isRegistering ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <PlusCircle className="h-3 w-3" />
+                              )}
+                              Registrar Fat.
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -301,6 +362,7 @@ export default function ReceitaContabil() {
                     <TableCell className="text-xs text-right tabular-nums">
                       {formatCurrency(totals.faturamento)}
                     </TableCell>
+                    <TableCell />
                   </TableRow>
                 </TableFooter>
               </Table>
@@ -339,8 +401,17 @@ export default function ReceitaContabil() {
                       <TableCell className="text-xs font-mono sticky left-[150px] bg-background z-10">
                         {cliente.codigoT}
                       </TableCell>
-                      <TableCell className="text-xs sticky left-[230px] bg-background z-10 truncate max-w-[250px]" title={cliente.nome || ""}>
-                        {cliente.nome || "—"}
+                      <TableCell className="text-xs sticky left-[230px] bg-background z-10">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate max-w-[200px]" title={cliente.nome || ""}>
+                            {cliente.nome || "—"}
+                          </span>
+                          {cliente.semAcessoFaturamento && (
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-orange-400 text-orange-600 bg-orange-50 whitespace-nowrap shrink-0">
+                              Sem acesso
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       {data.meses.map((m) => {
                         const mesKey = `${m.mes}/${m.ano}`;

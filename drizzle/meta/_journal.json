@@ -141,6 +141,13 @@
       "when": 1780059191854,
       "tag": "0019_first_invaders",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1780062857690,
+      "tag": "0020_first_nomad",
+      "breakpoints": true
     }
   ]
 }

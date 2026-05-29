@@ -1,0 +1,1 @@
+ALTER TABLE `planos` ADD `contrato_pai` boolean DEFAULT false NOT NULL;

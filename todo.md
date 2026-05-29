@@ -668,3 +668,10 @@
 - [x] Backend: criar procedures CRUD para adicionar/remover tenants de teste
 - [x] Backend: excluir tenants de teste da listagem de organizações
 - [x] Frontend: criar aba "Teste/Homologação" em Configurações com formulário de adição e lista de tenants
+
+## Registrar Faturamento a partir da Receita Contábil
+- [x] Schema: adicionar coluna `contrato_pai` (boolean) na tabela planos
+- [x] Backend: marcar como contrato_pai os planos com tipo_contrato "Lexos HUB Principal" ou "Lexos ERP"
+- [x] Backend: criar procedure para registrar faturamento a partir da receita contábil (fonte "rec_contabil", calcula bruto via impostos, usa contrato pai ativo)
+- [x] Frontend Receita Contábil: exibir tag "Sem acesso ao faturamento" nos clientes com essa inconsistência
+- [x] Frontend Receita Contábil: botão "Registrar Faturamento" que chama a procedure

@@ -62,6 +62,7 @@ export const planos = mysqlTable("planos", {
   produto: text("produto"),
   plano: text("plano"),
   tipoReceita: varchar("tipo_receita", { length: 50 }),
+  contratoPai: boolean("contrato_pai").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
 });
@@ -311,7 +312,7 @@ export const totvsFaturamento = mysqlTable(
     mennota: text("mennota"),
     dateFrom: varchar("date_from", { length: 10 }),
     dateTo: varchar("date_to", { length: 10 }),
-    source: varchar("source", { length: 10 }).notNull().default('ficha'),
+    source: varchar("source", { length: 20 }).notNull().default('ficha'),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
