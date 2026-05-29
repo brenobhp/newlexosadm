@@ -227,7 +227,7 @@ export const totvsRouter = router({
       tipoContratoFilter: z.string().optional(), // tipo_contrato from planos
       descricaoFilter: z.string().optional(), // descricao_produto from planos
       lexosFilter: z.enum(["lexos", "todos"]).default("todos"), // lexos = only records with matching planos entry
-      sourceFilter: z.string().optional(), // 'ficha' or 'rps'
+      sourceFilter: z.string().optional(), // 'ficha', 'rps', or 'rec_contabil'
       emissaoFrom: z.string().optional(),
       emissaoTo: z.string().optional(),
       vencimentoFrom: z.string().optional(),

@@ -213,7 +213,7 @@ function FaturamentoTab() {
   const [tipoContratoFilter, setTipoContratoFilter] = useState("");
   const [descricaoFilter, setDescricaoFilter] = useState("");
   const [lexosFilter, setLexosFilter] = useState<"lexos" | "todos">("todos");
-  const [sourceFilter, setSourceFilter] = useState<"all" | "ficha" | "rps">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "ficha" | "rps" | "rec_contabil">("all");
   const [emissaoFrom, setEmissaoFrom] = useState("");
   const [emissaoTo, setEmissaoTo] = useState("");
   const [vencimentoFrom, setVencimentoFrom] = useState("");
@@ -423,7 +423,7 @@ function FaturamentoTab() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={sourceFilter} onValueChange={(v) => setSourceFilter(v as "all" | "ficha" | "rps")}>
+          <Select value={sourceFilter} onValueChange={(v) => setSourceFilter(v as "all" | "ficha" | "rps" | "rec_contabil")}>
             <SelectTrigger className="w-[160px] text-sm">
               <SelectValue />
             </SelectTrigger>
@@ -431,6 +431,7 @@ function FaturamentoTab() {
               <SelectItem value="all">Todas as fontes</SelectItem>
               <SelectItem value="ficha">Ficha Faturamento</SelectItem>
               <SelectItem value="rps">Importado RPS</SelectItem>
+              <SelectItem value="rec_contabil">Receita Contábil</SelectItem>
             </SelectContent>
           </Select>
 
@@ -564,6 +565,9 @@ function FaturamentoTab() {
                       {r.nf_eletr}
                       {r.source === 'rps' && (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">RPS</span>
+                      )}
+                      {r.source === 'rec_contabil' && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400">Receita Contábil</span>
                       )}
                     </span>
                   </TableCell>

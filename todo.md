@@ -675,3 +675,7 @@
 - [x] Backend: criar procedure para registrar faturamento a partir da receita contábil (fonte "rec_contabil", calcula bruto via impostos, usa contrato pai ativo)
 - [x] Frontend Receita Contábil: exibir tag "Sem acesso ao faturamento" nos clientes com essa inconsistência
 - [x] Frontend Receita Contábil: botão "Registrar Faturamento" que chama a procedure
+
+## Tag e Filtro de Origem Receita Contábil na Tela de Faturamento
+- [x] Frontend Faturamento: exibir tag "Receita Contábil" nos registros com source = 'rec_contabil'
+- [x] Frontend/Backend Faturamento: adicionar opção "Receita Contábil" no filtro de origem
