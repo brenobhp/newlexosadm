@@ -236,7 +236,7 @@ export default function OrganizacoesHub() {
         if (Number(org.tem_contrato_principal) === 1 && scenario !== null && !isContratoNovo(org, latestFatLabel)) tags.push(`Contrato s/ Fat ${scenarioLabel}`);
         if (isSemFatUltimoMes(org)) tags.push('Sem fat último mês');
         if (Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0) tags.push('Pedidos s/ Cliente');
-        if (Number(org.cliente_nao_localizado) > 0) tags.push('Cliente não localizado TOTVS');
+        if (Number(org.cliente_nao_localizado) > 0) tags.push('Sem acesso ao faturamento');
         if (Number(org.tem_fat_sem_contrato) === 1) tags.push('Fat s/ Contrato');
         const cells = [
           org.organizacao_id || '',
@@ -402,7 +402,7 @@ export default function OrganizacoesHub() {
               Pedidos s/ Cliente ({inconsistencyCounts.pedidosSemCliente})
             </SelectItem>
             <SelectItem value="clienteNaoLocalizado">
-              Cliente não localizado TOTVS ({inconsistencyCounts.clienteNaoLocalizado})
+              Sem acesso ao faturamento ({inconsistencyCounts.clienteNaoLocalizado})
             </SelectItem>
             <SelectItem value="fatSemContrato">
               Fat s/ Contrato ({inconsistencyCounts.fatSemContrato})
@@ -579,7 +579,7 @@ function OrgRow({
             )}
             {Number(org.cliente_nao_localizado) > 0 && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-orange-400 text-orange-600 bg-orange-50">
-                Cliente não localizado TOTVS
+                Sem acesso ao faturamento
               </Badge>
             )}
             {Number(org.tem_fat_sem_contrato) === 1 && (
@@ -892,7 +892,7 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                 )}
                 {c.inconsistency_type === 'client_not_found' && (
                   <span className="ml-1.5 text-[10px] text-orange-600 font-medium">
-                    (não localizado TOTVS)
+                    (sem acesso ao faturamento)
                   </span>
                 )}
               </Badge>

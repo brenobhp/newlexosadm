@@ -493,7 +493,7 @@ export default function Home() {
               Contrato s/ Organização ({inconsistencyCounts?.contratoSemOrg ?? "..."})
             </SelectItem>
             <SelectItem value="naoEncontradoTotvs">
-              Não encontrado TOTVS ({inconsistencyCounts?.naoEncontradoTotvs ?? "..."})
+              Sem acesso ao faturamento ({inconsistencyCounts?.naoEncontradoTotvs ?? "..."})
             </SelectItem>
             <SelectItem value="receitaSemFaturamento">
               Receita s/ Faturamento ({inconsistencyCounts?.receitaSemFaturamento ?? "..."})
@@ -731,7 +731,7 @@ function ClienteRow({
             </Badge>
             {Number(cliente.nao_encontrado_totvs) === 1 && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-orange-400 text-orange-600 bg-orange-50">
-                Não encontrado TOTVS
+                Sem acesso ao faturamento
               </Badge>
             )}
           </div>
