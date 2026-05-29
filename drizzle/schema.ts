@@ -418,3 +418,16 @@ export const excecoesCompetencia = mysqlTable(
 
 export type ExcecaoCompetencia = typeof excecoesCompetencia.$inferSelect;
 export type InsertExcecaoCompetencia = typeof excecoesCompetencia.$inferInsert;
+
+/**
+ * Tenants de Teste/Homologação - excluídos da listagem de organizações
+ */
+export const testTenants = mysqlTable("test_tenants", {
+  id: serial("id").primaryKey(),
+  tenantId: varchar("tenant_id", { length: 100 }).notNull().unique(),
+  nota: text("nota"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type TestTenant = typeof testTenants.$inferSelect;
+export type InsertTestTenant = typeof testTenants.$inferInsert;

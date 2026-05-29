@@ -3651,6 +3651,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
         GROUP_CONCAT(DISTINCT o.codigo_t ORDER BY o.codigo_t SEPARATOR ',') as codigos_clientes
       FROM organizacoes o
       WHERE o.tenant_id IS NOT NULL
+      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       ${search ? (() => {
         const searchPattern = `%${search}%`;
         const normalizedSearch = search.replace(/[.\-\/]/g, '');
@@ -3683,6 +3684,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       FROM pedidos_hub ph2
       WHERE ph2.quantidade > 0
       AND ph2.tenant_id NOT IN (SELECT DISTINCT tenant_id FROM organizacoes WHERE tenant_id IS NOT NULL)
+      AND CAST(ph2.tenant_id AS CHAR) NOT IN (SELECT tenant_id FROM test_tenants)
       ${search ? (() => {
         const searchPattern = `%${search}%`;
         return sql`AND CAST(ph2.tenant_id AS CHAR) LIKE ${searchPattern}`;
@@ -4209,6 +4211,7 @@ export async function getOrganizacoesHubInconsistencies() {
     SELECT o.organizacao_id
     FROM organizacoes o
     WHERE o.tenant_id IS NOT NULL
+    AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
     AND NOT EXISTS (
       SELECT 1 FROM organizacoes o2
       JOIN contratos ct ON ct.codigo_t = o2.codigo_t AND ct.status_contrato = 'ATIVO'
@@ -4260,6 +4263,7 @@ export async function getOrganizacoesHubInconsistencies() {
       FROM organizacoes o
       JOIN pedidos_hub ph ON ph.tenant_id = o.tenant_id
       WHERE o.tenant_id IS NOT NULL
+      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       AND ph.mes = '${latestPedidoMes}'
       AND ph.ano = ${latestPedidoAno}
       AND ph.quantidade > 0
@@ -4281,6 +4285,7 @@ export async function getOrganizacoesHubInconsistencies() {
     FROM organizacoes o
     JOIN client_inconsistencies ci ON ci.codigo_t = o.codigo_t
     WHERE o.tenant_id IS NOT NULL
+    AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
     AND ci.type = 'client_not_found'
     AND ci.resolved_at IS NULL
   `);
@@ -5335,4 +5340,41 @@ export function buildIsDuplicateSQL(prefix = 'tf'): string {
       AND dup.id != ${prefix}.id
     )
   ) THEN 1 ELSE 0 END`;
+}
+
+// ─── Test Tenants (Teste/Homologação) ───
+
+export async function getTestTenants() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT tt.id, tt.tenant_id, tt.nota, tt.created_at,
+      (SELECT o.organizacao FROM organizacoes o WHERE o.tenant_id = tt.tenant_id LIMIT 1) as org_nome
+    FROM test_tenants tt
+    ORDER BY tt.created_at DESC
+  `);
+  return (result as any)[0] as any[];
+}
+
+export async function addTestTenant(tenantId: string, nota?: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.execute(sql`
+    INSERT INTO test_tenants (tenant_id, nota) VALUES (${tenantId}, ${nota || null})
+  `);
+  return { success: true };
+}
+
+export async function removeTestTenant(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.execute(sql`DELETE FROM test_tenants WHERE id = ${id}`);
+  return { success: true };
+}
+
+export async function getTestTenantIds(): Promise<string[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`SELECT tenant_id FROM test_tenants`);
+  return ((result as any)[0] as any[]).map((r: any) => r.tenant_id);
 }

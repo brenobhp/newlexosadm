@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Trash2, Plus, Settings, CalendarOff, Percent } from "lucide-react";
+import { Trash2, Plus, Settings, CalendarOff, Percent, FlaskConical } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 
@@ -34,6 +34,10 @@ export default function AdminConfiguracoes() {
             <CalendarOff className="h-4 w-4" />
             Exceções de Competência
           </TabsTrigger>
+          <TabsTrigger value="test-tenants" className="gap-2">
+            <FlaskConical className="h-4 w-4" />
+            Teste/Homologação
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="impostos" className="mt-4">
@@ -42,6 +46,10 @@ export default function AdminConfiguracoes() {
 
         <TabsContent value="excecoes" className="mt-4">
           <ExcecoesCompetenciaTab />
+        </TabsContent>
+
+        <TabsContent value="test-tenants" className="mt-4">
+          <TestTenantsTab />
         </TabsContent>
       </Tabs>
     </div>
@@ -158,6 +166,108 @@ function ImpostosTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+// ===== TENANTS DE TESTE/HOMOLOGAÇÃO TAB =====
+function TestTenantsTab() {
+  const utils = trpc.useUtils();
+  const { data: tenants, isLoading } = trpc.testTenants.list.useQuery();
+  const addMut = trpc.testTenants.add.useMutation({
+    onSuccess: () => { utils.testTenants.list.invalidate(); toast.success("Tenant adicionado"); setNewTenantId(""); setNewNota(""); },
+    onError: (e) => toast.error(e.message),
+  });
+  const removeMut = trpc.testTenants.remove.useMutation({
+    onSuccess: () => { utils.testTenants.list.invalidate(); toast.success("Tenant removido"); },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const [newTenantId, setNewTenantId] = useState("");
+  const [newNota, setNewNota] = useState("");
+
+  const handleAdd = () => {
+    if (!newTenantId.trim()) return;
+    addMut.mutate({ tenantId: newTenantId.trim(), nota: newNota.trim() || undefined });
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Tenants de Teste/Homologação</CardTitle>
+          <CardDescription>
+            Tenants cadastrados aqui são excluídos da listagem de Organizações e não são considerados nos cálculos.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Add form */}
+          <div className="flex items-end gap-3">
+            <div className="flex-1">
+              <Label>Tenant ID</Label>
+              <Input
+                value={newTenantId}
+                onChange={e => setNewTenantId(e.target.value)}
+                placeholder="Ex: 12345"
+                onKeyDown={e => e.key === 'Enter' && handleAdd()}
+              />
+            </div>
+            <div className="flex-1">
+              <Label>Nota (opcional)</Label>
+              <Input
+                value={newNota}
+                onChange={e => setNewNota(e.target.value)}
+                placeholder="Ex: Ambiente de testes"
+                onKeyDown={e => e.key === 'Enter' && handleAdd()}
+              />
+            </div>
+            <Button onClick={handleAdd} disabled={!newTenantId.trim() || addMut.isPending}>
+              <Plus className="h-4 w-4 mr-1" /> Adicionar
+            </Button>
+          </div>
+
+          {/* List */}
+          {isLoading ? (
+            <p className="text-muted-foreground text-sm">Carregando...</p>
+          ) : !tenants || tenants.length === 0 ? (
+            <p className="text-muted-foreground text-sm">Nenhum tenant de teste cadastrado.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tenant ID</TableHead>
+                  <TableHead>Organização</TableHead>
+                  <TableHead>Nota</TableHead>
+                  <TableHead>Adicionado em</TableHead>
+                  <TableHead className="w-[80px]">Ações</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tenants.map((t: any) => (
+                  <TableRow key={t.id}>
+                    <TableCell className="font-mono text-sm">{t.tenant_id}</TableCell>
+                    <TableCell>{t.org_nome || <span className="text-muted-foreground">—</span>}</TableCell>
+                    <TableCell className="text-muted-foreground text-sm">{t.nota || '—'}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {t.created_at ? new Date(t.created_at).toLocaleDateString('pt-BR') : '—'}
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => { if (confirm(`Remover tenant ${t.tenant_id}?`)) removeMut.mutate({ id: t.id }); }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

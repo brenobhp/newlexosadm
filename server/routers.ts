@@ -67,6 +67,9 @@ import {
   getExcecoesCompetencia,
   createExcecaoCompetencia,
   deleteExcecaoCompetencia,
+  getTestTenants,
+  addTestTenant,
+  removeTestTenant,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -587,6 +590,27 @@ export const appRouter = router({
     .query(async ({ input }) => {
       return getReceitaContabilList({ filter: input?.filter, mesComparacao: input?.mesComparacao, inconsistencia: input?.inconsistencia });
     }),
+
+  // ========== TENANTS DE TESTE/HOMOLOGAÇÃO ==========
+  testTenants: router({
+    list: adminProcedure.query(async () => {
+      return getTestTenants();
+    }),
+
+    add: adminProcedure
+      .input(z.object({ tenantId: z.string().min(1), nota: z.string().optional() }))
+      .mutation(async ({ input }) => {
+        await addTestTenant(input.tenantId, input.nota);
+        return { success: true };
+      }),
+
+    remove: adminProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ input }) => {
+        await removeTestTenant(input.id);
+        return { success: true };
+      }),
+  }),
 
   // ========== TOTVS FICHA DE FATURAMENTO ==========
   totvs: totvsRouter,

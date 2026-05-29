@@ -662,3 +662,9 @@
 ## Header de Colunas com Mês Selecionado
 - [x] Frontend Clientes: exibir o mês selecionado no header da coluna Faturamento e Receita Contábil
 - [x] Frontend Organizações: exibir o mês selecionado no header da coluna Faturamento e Receita Contábil
+
+## Tenants de Teste/Homologação
+- [x] Backend: criar tabela test_tenants para armazenar tenant_ids de teste/homologação
+- [x] Backend: criar procedures CRUD para adicionar/remover tenants de teste
+- [x] Backend: excluir tenants de teste da listagem de organizações
+- [x] Frontend: criar aba "Teste/Homologação" em Configurações com formulário de adição e lista de tenants
