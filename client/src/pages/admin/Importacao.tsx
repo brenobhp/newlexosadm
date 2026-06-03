@@ -27,7 +27,15 @@ import {
   Loader2,
   Check,
   X,
+  HelpCircle,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 
 type ImportResult = {
@@ -818,13 +826,14 @@ export default function AdminImportacao() {
       </div>
 
       <Tabs defaultValue="clientes" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-6">
+        <TabsList className="grid w-full grid-cols-7">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
           <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
           <TabsTrigger value="receitaContabil" className="text-xs">Receita Contábil</TabsTrigger>
           <TabsTrigger value="organizacoes" className="text-xs">Organizações</TabsTrigger>
           <TabsTrigger value="erpIntegracoes" className="text-xs">ERPs</TabsTrigger>
+          <TabsTrigger value="tenantUsage" className="text-xs">Prod/Anúncios</TabsTrigger>
         </TabsList>
 
         <TabsContent value="clientes">
@@ -876,7 +885,308 @@ export default function AdminImportacao() {
             description="Importe ERPs integrados por tenant. Colunas esperadas: TenantId, Nome. Um tenant pode ter múltiplos ERPs. Cole direto do Management Studio com header."
           />
         </TabsContent>
+
+        <TabsContent value="tenantUsage">
+          <TenantUsageTab />
+        </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+const TENANT_USAGE_SQL = `DECLARE @DataCorte DATETIME = DATEADD(month, -6, GETDATE());
+
+WITH Atividade AS (
+    SELECT TenantId, Data AS EventDate
+    FROM Pedido WITH (NOLOCK)
+    WHERE Data >= @DataCorte
+
+    UNION ALL
+
+    SELECT TenantId, CreatedOn
+    FROM Produto WITH (NOLOCK)
+    WHERE CreatedOn >= @DataCorte
+
+    UNION ALL
+
+    SELECT pr.TenantId, a.CreatedOn
+    FROM Produto pr WITH (NOLOCK)
+    INNER JOIN Anuncio a WITH (NOLOCK) ON a.ProdutoId = pr.ProdutoId
+    WHERE a.CreatedOn >= @DataCorte
+),
+TenantsAtivos AS (
+    SELECT TenantId, MAX(EventDate) AS UltimaAtividade
+    FROM Atividade
+    GROUP BY TenantId
+)
+SELECT 
+    pr.TenantId,
+    ta.UltimaAtividade,
+    COUNT(a.AnuncioId)           AS Anuncios,
+    COUNT(DISTINCT pr.ProdutoId) AS Produtos
+FROM Produto pr WITH (NOLOCK)
+INNER JOIN Anuncio a WITH (NOLOCK) ON a.ProdutoId = pr.ProdutoId
+INNER JOIN TenantsAtivos ta ON ta.TenantId = pr.TenantId
+WHERE 
+    a.Deleted          = 'false'
+    AND a.Pausado      = 'false'
+    AND a.PausadoPlataforma = 'false'
+    AND a.Situacao IN (1, 2, 3, 7, 8)
+GROUP BY pr.TenantId, ta.UltimaAtividade;`;
+
+function TenantUsageTab() {
+  const [rawText, setRawText] = useState("");
+  const [preview, setPreview] = useState<{ headers: string[]; rows: string[][] } | null>(null);
+  const [parsedRows, setParsedRows] = useState<any[]>([]);
+  const [result, setResult] = useState<{ inserted: number; updated: number; skipped: number; errors: { line: number; error: string }[] } | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+
+  const importUsage = trpc.importacao.tenantUsage.useMutation();
+
+  const handlePreview = () => {
+    const lines = rawText.trim().split("\n").filter(l => l.trim());
+    if (lines.length < 2) {
+      toast.error("Nenhum dado encontrado. Cole os dados com cabeçalhos do Management Studio.");
+      return;
+    }
+
+    const headers = lines[0].split("\t").map(h => h.trim());
+    const rows = lines.slice(1).map(l => l.split("\t").map(c => c.trim()));
+
+    // Find column indices
+    const tenantIdx = headers.findIndex(h => /tenantid/i.test(h));
+    const atividadeIdx = headers.findIndex(h => /ultimaatividade/i.test(h));
+    const anunciosIdx = headers.findIndex(h => /anuncios/i.test(h));
+    const produtosIdx = headers.findIndex(h => /produtos/i.test(h));
+
+    if (tenantIdx === -1) {
+      toast.error("Coluna 'TenantId' não encontrada nos cabeçalhos.");
+      return;
+    }
+    if (anunciosIdx === -1 && produtosIdx === -1) {
+      toast.error("Colunas 'Anuncios' e/ou 'Produtos' não encontradas nos cabeçalhos.");
+      return;
+    }
+
+    setPreview({ headers, rows });
+
+    const parsed = rows
+      .filter(r => r[tenantIdx] && !isNaN(parseInt(r[tenantIdx])))
+      .map(r => ({
+        tenantId: parseInt(r[tenantIdx]),
+        ultimaAtividade: atividadeIdx >= 0 ? r[atividadeIdx] || "" : "",
+        anuncios: anunciosIdx >= 0 ? parseInt(r[anunciosIdx]) || 0 : 0,
+        produtos: produtosIdx >= 0 ? parseInt(r[produtosIdx]) || 0 : 0,
+      }));
+
+    setParsedRows(parsed);
+    setResult(null);
+  };
+
+  const handleImport = async () => {
+    if (parsedRows.length === 0) return;
+    setIsImporting(true);
+    try {
+      const BATCH_SIZE = 200;
+      const totalResult = { inserted: 0, updated: 0, skipped: 0, errors: [] as { line: number; error: string }[] };
+
+      for (let i = 0; i < parsedRows.length; i += BATCH_SIZE) {
+        const batch = parsedRows.slice(i, i + BATCH_SIZE);
+        const res = await importUsage.mutateAsync({ rows: batch });
+        totalResult.inserted += res.inserted;
+        totalResult.updated += res.updated;
+        totalResult.skipped += res.skipped;
+        if (res.errors) {
+          res.errors.forEach((err: any) => {
+            totalResult.errors.push({ line: err.line + i, error: err.error });
+          });
+        }
+      }
+
+      setResult(totalResult);
+      if (totalResult.errors.length === 0) {
+        toast.success(`Importação concluída: ${totalResult.inserted} inseridos, ${totalResult.updated} atualizados, ${totalResult.skipped} ignorados`);
+      } else {
+        toast.warning(`Importação com ${totalResult.errors.length} erros`);
+      }
+    } catch (e: any) {
+      toast.error(e.message || "Erro ao importar");
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleReset = () => {
+    setRawText("");
+    setPreview(null);
+    setParsedRows([]);
+    setResult(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-sm font-medium">Produtos & Anúncios por Tenant</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Cole dados do Management Studio com cabeçalhos. Colunas: TenantId, UltimaAtividade, Anuncios, Produtos.
+            Mantém histórico mensal. Reimportação no mesmo mês substitui. Clientes inativos são ignorados.
+          </p>
+        </div>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <HelpCircle className="h-3.5 w-3.5" />
+              Consulta SQL
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Consulta SQL - Produtos & Anúncios</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Execute esta consulta no Management Studio e copie o resultado com cabeçalhos (Ctrl+Shift+C ou botão direito → "Copy with Headers"):
+              </p>
+              <pre className="bg-muted p-4 rounded-md text-xs overflow-x-auto whitespace-pre font-mono">
+                {TENANT_USAGE_SQL}
+              </pre>
+              <div className="text-xs text-muted-foreground space-y-1">
+                <p><strong>Regras de importação:</strong></p>
+                <p>• Mantém histórico mensal por tenant (um registro por mês)</p>
+                <p>• Reimportação no mesmo mês substitui os dados anteriores</p>
+                <p>• Se a última atividade for anterior à última importação e o tenant já foi importado antes, o registro é ignorado (cliente inativo)</p>
+                <p>• Primeira importação de um tenant sempre é aceita</p>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {!preview && !result && (
+        <div className="space-y-3">
+          <Textarea
+            placeholder="Cole aqui os dados copiados do Management Studio (com cabeçalhos)..."
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            className="min-h-[200px] font-mono text-xs"
+          />
+          <Button onClick={handlePreview} disabled={!rawText.trim()}>
+            <Eye className="h-4 w-4 mr-2" />
+            Visualizar
+          </Button>
+        </div>
+      )}
+
+      {preview && !result && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3">
+            <Badge variant="secondary">{parsedRows.length} registros válidos</Badge>
+            <Badge variant="outline">{preview.rows.length} linhas totais</Badge>
+          </div>
+
+          <div className="border rounded-md overflow-hidden max-h-[300px] overflow-y-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="text-[10px]">TenantId</TableHead>
+                  <TableHead className="text-[10px]">Última Atividade</TableHead>
+                  <TableHead className="text-[10px] text-right">Anúncios</TableHead>
+                  <TableHead className="text-[10px] text-right">Produtos</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {parsedRows.slice(0, 15).map((row, i) => (
+                  <TableRow key={i} className="hover:bg-transparent">
+                    <TableCell className="text-xs font-mono">{row.tenantId}</TableCell>
+                    <TableCell className="text-xs">{row.ultimaAtividade || "—"}</TableCell>
+                    <TableCell className="text-xs text-right tabular-nums">{row.anuncios.toLocaleString("pt-BR")}</TableCell>
+                    <TableCell className="text-xs text-right tabular-nums">{row.produtos.toLocaleString("pt-BR")}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {parsedRows.length > 15 && (
+            <p className="text-xs text-muted-foreground">
+              Exibindo 15 de {parsedRows.length} registros
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            <Button onClick={handleImport} disabled={isImporting || parsedRows.length === 0}>
+              {isImporting ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Upload className="h-4 w-4 mr-2" />
+              )}
+              Importar {parsedRows.length} registros
+            </Button>
+            <Button variant="outline" onClick={handleReset}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {result && (
+        <div className="space-y-4">
+          <div className="border rounded-lg p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              {result.errors.length === 0 ? (
+                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+              ) : (
+                <AlertCircle className="h-5 w-5 text-amber-500" />
+              )}
+              <span className="font-medium text-sm">Resultado da Importação</span>
+            </div>
+            <div className="grid grid-cols-4 gap-4">
+              <div className="text-center p-3 bg-emerald-50 rounded-md">
+                <p className="text-2xl font-semibold text-emerald-700">{result.inserted}</p>
+                <p className="text-[10px] text-emerald-600 uppercase tracking-wider">Inseridos</p>
+              </div>
+              <div className="text-center p-3 bg-blue-50 rounded-md">
+                <p className="text-2xl font-semibold text-blue-700">{result.updated}</p>
+                <p className="text-[10px] text-blue-600 uppercase tracking-wider">Atualizados</p>
+              </div>
+              <div className="text-center p-3 bg-amber-50 rounded-md">
+                <p className="text-2xl font-semibold text-amber-700">{result.skipped}</p>
+                <p className="text-[10px] text-amber-600 uppercase tracking-wider">Ignorados</p>
+              </div>
+              <div className="text-center p-3 bg-red-50 rounded-md">
+                <p className="text-2xl font-semibold text-red-700">{result.errors.length}</p>
+                <p className="text-[10px] text-red-600 uppercase tracking-wider">Erros</p>
+              </div>
+            </div>
+
+            {result.errors.length > 0 && (
+              <div className="border rounded-md overflow-hidden mt-3">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-[10px]">Linha</TableHead>
+                      <TableHead className="text-[10px]">Erro</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {result.errors.map((err, i) => (
+                      <TableRow key={i} className="hover:bg-transparent">
+                        <TableCell className="text-xs font-mono">{err.line}</TableCell>
+                        <TableCell className="text-xs text-destructive">{err.error}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+
+          <Button variant="outline" onClick={handleReset}>
+            Nova Importação
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

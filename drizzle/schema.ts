@@ -432,3 +432,30 @@ export const testTenants = mysqlTable("test_tenants", {
 
 export type TestTenant = typeof testTenants.$inferSelect;
 export type InsertTestTenant = typeof testTenants.$inferInsert;
+
+/**
+ * Histórico mensal de uso por tenant (produtos e anúncios ativos).
+ * Upsert por (tenant_id + mes + ano). Mantém histórico mensal.
+ * Controle de reimportação: substitui apenas se mesmo mês, e respeita última atividade.
+ */
+export const tenantUsageHistory = mysqlTable(
+  "tenant_usage_history",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: int("tenant_id").notNull(),
+    mes: int("mes").notNull(), // 1-12
+    ano: int("ano").notNull(),
+    anuncios: int("anuncios").default(0),
+    produtos: int("produtos").default(0),
+    ultimaAtividade: timestamp("ultima_atividade"),
+    importedAt: timestamp("imported_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_usage_tenant_mes").on(table.tenantId, table.mes, table.ano),
+    index("idx_usage_tenant").on(table.tenantId),
+  ]
+);
+
+export type TenantUsageHistory = typeof tenantUsageHistory.$inferSelect;
+export type InsertTenantUsageHistory = typeof tenantUsageHistory.$inferInsert;

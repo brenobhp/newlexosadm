@@ -71,6 +71,8 @@ import {
   addTestTenant,
   removeTestTenant,
   registerFaturamentoFromReceita,
+  upsertTenantUsage,
+  getTenantUsageHistory,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -265,6 +267,24 @@ export const appRouter = router({
       }))
       .mutation(async ({ input }) => {
         return upsertErpIntegracoes(input.rows);
+      }),
+
+    tenantUsage: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          ultimaAtividade: z.string(),
+          anuncios: z.number(),
+          produtos: z.number(),
+        })),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertTenantUsage(input.rows);
+      }),
+
+    tenantUsageHistory: adminProcedure
+      .query(async () => {
+        return getTenantUsageHistory();
       }),
   }),
 

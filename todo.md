@@ -679,3 +679,10 @@
 ## Tag e Filtro de Origem Receita Contábil na Tela de Faturamento
 - [x] Frontend Faturamento: exibir tag "Receita Contábil" nos registros com source = 'rec_contabil'
 - [x] Frontend/Backend Faturamento: adicionar opção "Receita Contábil" no filtro de origem
+
+## Importação de Produtos/Anúncios por Tenant
+- [x] Schema: criar tabela tenant_usage_history para histórico mensal de produtos e anúncios por tenant
+- [x] Backend: procedure de importação com lógica de histórico mensal (substitui no mesmo mês, mantém histórico de meses anteriores)
+- [x] Backend: controle de atividade (não reimportar se última atividade < última importação e já importado antes)
+- [x] Frontend: aba de importação dentro da tela de importações com paste de dados tabulados
+- [x] Frontend: janela de help com a consulta SQL para copiar do Management Studio

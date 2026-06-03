@@ -5484,3 +5484,129 @@ export async function registerFaturamentoFromReceita(params: {
 
   return { success: true, message: `Faturamento registrado: R$ ${valorLiquido.toFixed(2)} (líquido) / R$ ${valorBruto.toFixed(2)} (bruto)` };
 }
+
+// ===== Tenant Usage History (Produtos/Anúncios) =====
+
+export interface TenantUsageRow {
+  tenantId: number;
+  ultimaAtividade: string; // ISO datetime string from Management Studio
+  anuncios: number;
+  produtos: number;
+}
+
+export async function upsertTenantUsage(rows: TenantUsageRow[]): Promise<{
+  inserted: number;
+  updated: number;
+  skipped: number;
+  errors: { line: number; error: string }[];
+}> {
+  const db = await getDb();
+  if (!db) return { inserted: 0, updated: 0, skipped: 0, errors: [] };
+
+  let inserted = 0;
+  let updated = 0;
+  let skipped = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1; // 1-12
+  const currentYear = now.getFullYear();
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      if (!row.tenantId || isNaN(row.tenantId)) {
+        errors.push({ line: i + 2, error: `TenantId inválido: ${row.tenantId}` });
+        continue;
+      }
+
+      // Parse ultimaAtividade
+      const ultimaAtividade = row.ultimaAtividade ? new Date(row.ultimaAtividade) : null;
+
+      // Check if this tenant already has a record for the current month
+      const existingResult = await db.execute(sql`
+        SELECT id, imported_at, ultima_atividade
+        FROM tenant_usage_history
+        WHERE tenant_id = ${row.tenantId} AND mes = ${currentMonth} AND ano = ${currentYear}
+        LIMIT 1
+      `);
+      const existing = ((existingResult as any)[0] || [])[0];
+
+      if (existing) {
+        // Record exists for this month - always overwrite (same month reimport)
+        await db.execute(sql`
+          UPDATE tenant_usage_history
+          SET anuncios = ${row.anuncios}, produtos = ${row.produtos},
+              ultima_atividade = ${ultimaAtividade}, updated_at = NOW()
+          WHERE id = ${existing.id}
+        `);
+        updated++;
+      } else {
+        // No record for current month - check if tenant was imported before
+        const lastImportResult = await db.execute(sql`
+          SELECT id, imported_at, ultima_atividade
+          FROM tenant_usage_history
+          WHERE tenant_id = ${row.tenantId}
+          ORDER BY ano DESC, mes DESC
+          LIMIT 1
+        `);
+        const lastImport = ((lastImportResult as any)[0] || [])[0];
+
+        if (lastImport) {
+          // Tenant was imported before - check if still active
+          const lastImportedAt = new Date(lastImport.imported_at);
+          
+          // If última atividade is before the last import date, skip (client inactive)
+          if (ultimaAtividade && ultimaAtividade < lastImportedAt) {
+            skipped++;
+            continue;
+          }
+        }
+
+        // Insert new record for current month
+        await db.execute(sql`
+          INSERT INTO tenant_usage_history (tenant_id, mes, ano, anuncios, produtos, ultima_atividade)
+          VALUES (${row.tenantId}, ${currentMonth}, ${currentYear}, ${row.anuncios}, ${row.produtos}, ${ultimaAtividade})
+        `);
+        inserted++;
+      }
+    } catch (err: any) {
+      errors.push({ line: i + 2, error: err.message || String(err) });
+    }
+  }
+
+  return { inserted, updated, skipped, errors };
+}
+
+export async function getTenantUsageHistory(): Promise<{
+  rows: { tenantId: number; mes: number; ano: number; anuncios: number; produtos: number; ultimaAtividade: string | null; importedAt: string }[];
+  lastImport: string | null;
+}> {
+  const db = await getDb();
+  if (!db) return { rows: [], lastImport: null };
+
+  const result = await db.execute(sql`
+    SELECT tenant_id, mes, ano, anuncios, produtos, ultima_atividade, imported_at
+    FROM tenant_usage_history
+    ORDER BY ano DESC, mes DESC, tenant_id ASC
+    LIMIT 500
+  `);
+  const rows = ((result as any)[0] || []).map((r: any) => ({
+    tenantId: r.tenant_id,
+    mes: r.mes,
+    ano: r.ano,
+    anuncios: r.anuncios || 0,
+    produtos: r.produtos || 0,
+    ultimaAtividade: r.ultima_atividade ? new Date(r.ultima_atividade).toISOString() : null,
+    importedAt: new Date(r.imported_at).toISOString(),
+  }));
+
+  const lastImportResult = await db.execute(sql`
+    SELECT MAX(imported_at) as last_import FROM tenant_usage_history
+  `);
+  const lastImport = ((lastImportResult as any)[0] || [])[0]?.last_import
+    ? new Date(((lastImportResult as any)[0])[0].last_import).toISOString()
+    : null;
+
+  return { rows, lastImport };
+}
