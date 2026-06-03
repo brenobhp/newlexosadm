@@ -724,3 +724,7 @@
 ## Mapeamento de Colunas na Importação Pedidos/GMV
 - [x] Frontend: adicionar etapa de mapeamento de colunas na importação de Pedidos Hub (preview + correção)
 - [x] Frontend: adicionar etapa de mapeamento de colunas na importação de GMV Hub (preview + correção)
+
+## Drill-down GMV por Canal
+- [x] Backend: endpoint para retornar GMV por plataforma de um tenant em um mês específico
+- [x] Frontend: modal drill-down ao clicar no valor de GMV na tabela expandida da organização

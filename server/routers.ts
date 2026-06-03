@@ -76,6 +76,7 @@ import {
   getTenantUsageHistoryByTenant,
   getHubDecilAnalytics,
   getPedidosByPlataforma,
+  getGmvByPlataforma,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -635,6 +636,11 @@ export const appRouter = router({
       .input(z.object({ tenantId: z.number(), mes: z.string(), ano: z.number() }))
       .query(async ({ input }) => {
         return getPedidosByPlataforma(input.tenantId, input.mes, input.ano);
+      }),
+    gmvBreakdown: protectedProcedure
+      .input(z.object({ tenantId: z.number(), mes: z.string(), ano: z.number() }))
+      .query(async ({ input }) => {
+        return getGmvByPlataforma(input.tenantId, input.mes, input.ano);
       }),
   }),
 

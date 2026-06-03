@@ -5970,3 +5970,20 @@ export async function getPedidosByPlataforma(tenantId: number, mes: string, ano:
     quantidade: Number(r.quantidade || 0),
   }));
 }
+
+export async function getGmvByPlataforma(tenantId: number, mes: string, ano: number) {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT plataforma, is_fulfillment, plataforma_label, valor
+    FROM gmv_hub
+    WHERE tenant_id = ${tenantId} AND mes = ${mes} AND ano = ${ano} AND valor > 0
+    ORDER BY valor DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    plataforma: r.plataforma || '',
+    isFulfillment: Boolean(r.is_fulfillment),
+    plataformaLabel: r.plataforma_label || r.plataforma || '',
+    valor: Number(r.valor || 0),
+  }));
+}
