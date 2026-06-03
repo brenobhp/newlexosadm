@@ -142,16 +142,27 @@ export default function OrganizacoesHub() {
   const inconsistencyCounts = useMemo(() => {
     let pedidosSemFat = 0;
     let contratoSemFat = 0;
-    let pedidosSemCliente = 0;
+    let ativoSemCliente = 0;
     let clienteNaoLocalizado = 0;
     let semFatUltimoMes = 0;
     let fatSemContrato = 0;
     let divergenciaFatReceita = 0;
     let ativoSemFaturamento = 0;
+    // Compute start of latest fat month for activity comparison
+    const fatStartDate = (() => {
+      if (!latestFatLabel) return null;
+      const parts = latestFatLabel.split('/');
+      if (parts.length !== 2) return null;
+      return new Date(`${parts[1]}-${parts[0]}-01T00:00:00`);
+    })();
     for (const o of orgs as any[]) {
       if (Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null) pedidosSemFat++;
       if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel)) contratoSemFat++;
-      if (Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0) pedidosSemCliente++;
+      // Ativo sem cliente vinculado: tenant com atividade recente (ultima_atividade >= início do último mês fat) E sem cliente
+      if (Number(o.total_clientes) === 0 && o.ultima_atividade && fatStartDate) {
+        const ua = new Date(o.ultima_atividade);
+        if (ua >= fatStartDate) ativoSemCliente++;
+      }
       if (Number(o.cliente_nao_localizado) > 0) clienteNaoLocalizado++;
       if (isSemFatUltimoMes(o)) semFatUltimoMes++;
       if (Number(o.tem_fat_sem_contrato) === 1) fatSemContrato++;
@@ -162,7 +173,7 @@ export default function OrganizacoesHub() {
       // Ativo sem faturamento: tem atividade recente OU contrato ativo, mas sem faturamento no último mês
       if (Number(o.ativo_sem_faturamento) === 1) ativoSemFaturamento++;
     }
-    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato, divergenciaFatReceita, ativoSemFaturamento };
+    return { pedidosSemFat, contratoSemFat, ativoSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato, divergenciaFatReceita, ativoSemFaturamento };
   }, [orgs, latestFatLabel]);
 
   const filtered = useMemo(() => {
@@ -174,8 +185,15 @@ export default function OrganizacoesHub() {
       data = data.filter((o: any) => Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel));
     } else if (inconsistencia === 'semFatUltimoMes') {
       data = data.filter((o: any) => isSemFatUltimoMes(o));
-    } else if (inconsistencia === 'pedidosSemCliente') {
-      data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && Number(o.total_clientes) === 0);
+    } else if (inconsistencia === 'ativoSemCliente') {
+      data = data.filter((o: any) => {
+        if (Number(o.total_clientes) !== 0 || !o.ultima_atividade) return false;
+        const fatParts = latestFatLabel.split('/');
+        if (fatParts.length !== 2) return false;
+        const fatStart = new Date(`${fatParts[1]}-${fatParts[0]}-01T00:00:00`);
+        const ua = new Date(o.ultima_atividade);
+        return ua >= fatStart;
+      });
     } else if (inconsistencia === 'clienteNaoLocalizado') {
       data = data.filter((o: any) => Number(o.cliente_nao_localizado) > 0);
     } else if (inconsistencia === 'fatSemContrato') {
@@ -237,7 +255,7 @@ export default function OrganizacoesHub() {
   const handleCopyToClipboard = async () => {
     setIsCopying(true);
     try {
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes', 'Códigos Clientes', 'Inconsistências'];
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes', 'Códigos Clientes', 'Última Atividade', 'Inconsistências'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const tags: string[] = [];
@@ -246,7 +264,15 @@ export default function OrganizacoesHub() {
         if (Number(org.tem_pedidos) === 1 && scenario !== null) tags.push(`Pedidos s/ Fat ${scenarioLabel}`);
         if (Number(org.tem_contrato_principal) === 1 && scenario !== null && !isContratoNovo(org, latestFatLabel)) tags.push(`Contrato s/ Fat ${scenarioLabel}`);
         if (isSemFatUltimoMes(org)) tags.push('Sem fat último mês');
-        if (Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0) tags.push('Pedidos s/ Cliente');
+        // Ativo sem cliente vinculado: atividade recente + sem clientes
+        if (Number(org.total_clientes) === 0 && org.ultima_atividade) {
+          const fatParts2 = latestFatLabel.split('/');
+          if (fatParts2.length === 2) {
+            const fatStart2 = new Date(`${fatParts2[1]}-${fatParts2[0]}-01T00:00:00`);
+            const ua2 = new Date(org.ultima_atividade);
+            if (ua2 >= fatStart2) tags.push('Ativo sem cliente vinculado');
+          }
+        }
         if (Number(org.cliente_nao_localizado) > 0) tags.push('Sem acesso ao faturamento');
         if (Number(org.tem_fat_sem_contrato) === 1) tags.push('Fat s/ Contrato');
         const cells = [
@@ -259,6 +285,7 @@ export default function OrganizacoesHub() {
           org.faturamento ? String(Number(org.faturamento).toFixed(2)).replace('.', ',') : '0',
           String(org.total_clientes || 0),
           org.codigos_clientes || '',
+          org.ultima_atividade ? new Date(org.ultima_atividade).toLocaleDateString('pt-BR') : '',
           tags.join(', '),
         ];
         lines.push(cells.join('\t'));
@@ -409,8 +436,8 @@ export default function OrganizacoesHub() {
             <SelectItem value="contratoSemFat">
               Contrato s/ Fat ({inconsistencyCounts.contratoSemFat})
             </SelectItem>
-            <SelectItem value="pedidosSemCliente">
-              Pedidos s/ Cliente ({inconsistencyCounts.pedidosSemCliente})
+            <SelectItem value="ativoSemCliente">
+              Ativo sem cliente vinculado ({inconsistencyCounts.ativoSemCliente})
             </SelectItem>
             <SelectItem value="clienteNaoLocalizado">
               Sem acesso ao faturamento ({inconsistencyCounts.clienteNaoLocalizado})
@@ -586,11 +613,7 @@ function OrgRow({
                 Sem fat último mês
               </Badge>
             )}
-            {Number(org.tem_pedidos) === 1 && Number(org.total_clientes) === 0 && (
-              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-purple-400 text-purple-600 bg-purple-50">
-                Pedidos s/ Cliente
-              </Badge>
-            )}
+
             {Number(org.cliente_nao_localizado) > 0 && (
               <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-orange-400 text-orange-600 bg-orange-50">
                 Sem acesso ao faturamento

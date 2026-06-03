@@ -3642,6 +3642,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       COALESCE(fat_sem_contrato_agg.tem_fat_sem_contrato, 0) as tem_fat_sem_contrato,
       COALESCE(receita_contabil_agg.receita_contabil, 0) as receita_contabil,
       COALESCE(ativo_sem_fat_agg.ativo_sem_faturamento, 0) as ativo_sem_faturamento,
+      usage_agg.ultima_atividade as ultima_atividade,
       base.codigos_clientes
     FROM (
       SELECT 
@@ -3890,6 +3891,13 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
         )
       )
     ) ativo_sem_fat_agg ON ativo_sem_fat_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT o.organizacao_id, MAX(tuh.ultima_atividade) as ultima_atividade
+      FROM organizacoes o
+      JOIN tenant_usage_history tuh ON tuh.tenant_id = o.tenant_id
+      WHERE o.tenant_id IS NOT NULL
+      GROUP BY o.organizacao_id
+    ) usage_agg ON usage_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 
@@ -5783,4 +5791,135 @@ export async function getTenantUsageHistoryByTenant(tenantId: number) {
     ultimaAtividade: r.ultima_atividade ? new Date(r.ultima_atividade).toISOString() : null,
     importedAt: new Date(r.imported_at).toISOString(),
   }));
+}
+
+
+// ============ HUB Analytics - Decil de Produtos e Anúncios ============
+
+export interface HubDecilParams {
+  dataContratoInicio?: string; // YYYY-MM-DD
+  dataContratoFim?: string; // YYYY-MM-DD
+}
+
+export async function getHubDecilAnalytics(params: HubDecilParams) {
+  const db = await getDb();
+  if (!db) return { produtos: [], anuncios: [] };
+
+  // Build the date filter for contrato pai
+  let dateFilter = '';
+  if (params.dataContratoInicio && params.dataContratoFim) {
+    dateFilter = `
+      AND EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
+        JOIN organizacoes o2 ON o2.codigo_t = ct.codigo_t AND o2.tenant_id = tuh.tenant_id
+        WHERE ct.data_assinatura_item >= '${params.dataContratoInicio}'
+        AND ct.data_assinatura_item <= '${params.dataContratoFim}'
+      )
+    `;
+  } else if (params.dataContratoInicio) {
+    dateFilter = `
+      AND EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
+        JOIN organizacoes o2 ON o2.codigo_t = ct.codigo_t AND o2.tenant_id = tuh.tenant_id
+        WHERE ct.data_assinatura_item >= '${params.dataContratoInicio}'
+      )
+    `;
+  } else if (params.dataContratoFim) {
+    dateFilter = `
+      AND EXISTS (
+        SELECT 1 FROM contratos ct
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
+        JOIN organizacoes o2 ON o2.codigo_t = ct.codigo_t AND o2.tenant_id = tuh.tenant_id
+        WHERE ct.data_assinatura_item <= '${params.dataContratoFim}'
+      )
+    `;
+  }
+
+  // Get latest usage per tenant (most recent month/year)
+  const baseQuery = `
+    SELECT tuh.tenant_id, tuh.produtos, tuh.anuncios
+    FROM tenant_usage_history tuh
+    INNER JOIN (
+      SELECT tenant_id, MAX(CONCAT(LPAD(ano, 4, '0'), LPAD(mes, 2, '0'))) as max_period
+      FROM tenant_usage_history
+      GROUP BY tenant_id
+    ) latest ON latest.tenant_id = tuh.tenant_id
+      AND CONCAT(LPAD(tuh.ano, 4, '0'), LPAD(tuh.mes, 2, '0')) = latest.max_period
+    WHERE tuh.tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+    ${dateFilter}
+  `;
+
+  const [rows] = await db.execute(sql.raw(baseQuery)) as any;
+
+  // Calculate deciles for produtos
+  const produtosValues = rows.map((r: any) => Number(r.produtos || 0)).sort((a: number, b: number) => a - b);
+  const anunciosValues = rows.map((r: any) => Number(r.anuncios || 0)).sort((a: number, b: number) => a - b);
+
+  const totalClientes = rows.length;
+
+  // Create decil ranges for produtos
+  const produtosDecil = buildDecilTable(produtosValues, totalClientes);
+  const anunciosDecil = buildDecilTable(anunciosValues, totalClientes);
+
+  return { produtos: produtosDecil, anuncios: anunciosDecil, totalClientes };
+}
+
+function buildDecilTable(values: number[], total: number) {
+  if (total === 0) return [];
+
+  // Define ranges based on data distribution
+  const max = values[values.length - 1] || 0;
+  const min = values[0] || 0;
+
+  // Create 10 faixas (decis)
+  let ranges: { min: number; max: number; label: string }[] = [];
+
+  if (max <= 10) {
+    // Small numbers: use individual ranges
+    for (let i = 0; i <= Math.min(max, 9); i++) {
+      ranges.push({ min: i, max: i, label: String(i) });
+    }
+    if (max > 9) {
+      ranges.push({ min: 10, max: max, label: `10+` });
+    }
+  } else {
+    // Use percentile-based ranges (deciles)
+    const percentiles: number[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const idx = Math.min(Math.floor((i / 10) * total), total - 1);
+      percentiles.push(values[idx]);
+    }
+
+    // Deduplicate and create ranges
+    const uniqueBreaks: number[] = [...new Set(percentiles)].sort((a, b) => a - b);
+    
+    if (uniqueBreaks.length <= 2) {
+      // All same value basically
+      ranges.push({ min: min, max: max, label: `${min} - ${max}` });
+    } else {
+      for (let i = 0; i < uniqueBreaks.length - 1; i++) {
+        const rMin = uniqueBreaks[i];
+        const rMax = i === uniqueBreaks.length - 2 ? uniqueBreaks[i + 1] : uniqueBreaks[i + 1] - 1;
+        if (rMin === rMax) {
+          ranges.push({ min: rMin, max: rMax, label: String(rMin) });
+        } else {
+          ranges.push({ min: rMin, max: rMax, label: `${rMin} - ${rMax}` });
+        }
+      }
+    }
+  }
+
+  // Count clients in each range
+  const result = ranges.map(range => {
+    const count = values.filter(v => v >= range.min && v <= range.max).length;
+    return {
+      faixa: range.label,
+      clientes: count,
+      percentual: total > 0 ? ((count / total) * 100).toFixed(1) : '0.0',
+    };
+  }).filter(r => r.clientes > 0);
+
+  return result;
 }

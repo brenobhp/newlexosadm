@@ -694,3 +694,12 @@
 - [x] Frontend: exibir última atividade, anúncios e produtos na expansão da organização
 - [x] Frontend: modal/dialog com histórico mensal ao clicar nos números de anúncios/produtos
 - [x] Frontend: adicionar opção "Ativo sem faturamento" no filtro de inconsistências
+
+## Aba HUB no Analytics + Melhorias Organizações
+- [x] Backend: query de decil de produtos por faixa com contagem de clientes e percentual do total
+- [x] Backend: query de decil de anúncios por faixa com contagem de clientes e percentual do total
+- [x] Backend: filtro por período de contratação do contrato pai nas queries de decil
+- [x] Frontend: criar aba "HUB" no Analytics com tabelas de decil e filtro de período
+- [x] Frontend: exibir coluna "Contrato Pai" na tela de Tipo Contrato
+- [x] Backend/Frontend: alterar inconsistência "Pedidos s/ cliente" para "Ativo sem cliente vinculado" (tenants com atividade recente mas sem cliente associado)
+- [x] Frontend: adicionar coluna de última atividade no "Copiar tudo" de Organizações Hub

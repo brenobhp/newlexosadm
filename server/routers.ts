@@ -74,6 +74,7 @@ import {
   upsertTenantUsage,
   getTenantUsageHistory,
   getTenantUsageHistoryByTenant,
+  getHubDecilAnalytics,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -492,6 +493,14 @@ export const appRouter = router({
       }))
       .query(async ({ input }) => {
         return getMrrWaterfallDrillDown(input.mesInicial, input.mesFinal, input.componente, input.tipoFaturamento);
+      }),
+    hubDecil: protectedProcedure
+      .input(z.object({
+        dataContratoInicio: z.string().optional(),
+        dataContratoFim: z.string().optional(),
+      }).optional())
+      .query(async ({ input }) => {
+        return getHubDecilAnalytics(input || {});
       }),
   }),
 

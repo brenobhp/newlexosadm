@@ -177,13 +177,14 @@ export default function AdminPlanos() {
                   <TableHead className="text-xs font-medium">Produto</TableHead>
                   <TableHead className="text-xs font-medium">Plano</TableHead>
                   <TableHead className="text-xs font-medium">Tipo Receita</TableHead>
+                  <TableHead className="text-xs font-medium text-center">Contrato Pai</TableHead>
                   <TableHead className="text-xs font-medium text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredPlanos?.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
                       <Package className="h-8 w-8 mx-auto mb-2 opacity-40" />
                       Nenhum tipo contrato encontrado
                     </TableCell>
@@ -236,6 +237,15 @@ export default function AdminPlanos() {
                         </Badge>
                       ) : (
                         "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {plano.contratoPai ? (
+                        <Badge variant="secondary" className="text-[10px] font-normal bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800">
+                          Pai
+                        </Badge>
+                      ) : (
+                        "\u2014"
                       )}
                     </TableCell>
                     <TableCell className="text-right">

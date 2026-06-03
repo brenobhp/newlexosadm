@@ -187,6 +187,10 @@ export default function Analytics() {
   const [wfMesFinal, setWfMesFinal] = useState<string>('');
   const [wfDrillDown, setWfDrillDown] = useState<{ componente: string; mesInicial: string; mesFinal: string } | null>(null);
 
+  // HUB tab state
+  const [hubDataInicio, setHubDataInicio] = useState<string>('');
+  const [hubDataFim, setHubDataFim] = useState<string>('');
+
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
   const { data: mrrByAgrupador, isLoading: loadingAgrupador, error: errorAgrupador, refetch: refetchAgrupador } =
@@ -237,6 +241,14 @@ export default function Analytics() {
       },
       { enabled: !!wfDrillDown }
     );
+
+  // HUB Decil query
+  const hubDecilInput = useMemo(() => ({
+    dataContratoInicio: hubDataInicio || undefined,
+    dataContratoFim: hubDataFim || undefined,
+  }), [hubDataInicio, hubDataFim]);
+  const { data: hubDecilData, isLoading: loadingHubDecil } =
+    trpc.analytics.hubDecil.useQuery(hubDecilInput);
 
   const totalMRR = mrrByProduto?.reduce((sum, item) => sum + item.mrr, 0) || 0;
   const receitaChartData = receitaMensal?.map((item) => ({
@@ -317,6 +329,7 @@ export default function Analytics() {
         <TabsList>
           <TabsTrigger value="faturamento">Faturamento</TabsTrigger>
           <TabsTrigger value="contratos">Contratos</TabsTrigger>
+          <TabsTrigger value="hub">HUB</TabsTrigger>
         </TabsList>
 
         {/* ==================== ABA FATURAMENTO ==================== */}
@@ -1052,6 +1065,137 @@ export default function Analytics() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        {/* ==================== ABA HUB ==================== */}
+        <TabsContent value="hub" className="space-y-6 mt-4">
+          {/* Filtro por período de contratação */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Filtro por Período de Contratação (Contrato Pai)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center gap-4 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <label className="text-sm text-muted-foreground">De:</label>
+                  <input
+                    type="date"
+                    value={hubDataInicio}
+                    onChange={(e) => setHubDataInicio(e.target.value)}
+                    className="border rounded px-2 py-1 text-sm bg-background"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-sm text-muted-foreground">Até:</label>
+                  <input
+                    type="date"
+                    value={hubDataFim}
+                    onChange={(e) => setHubDataFim(e.target.value)}
+                    className="border rounded px-2 py-1 text-sm bg-background"
+                  />
+                </div>
+                {(hubDataInicio || hubDataFim) && (
+                  <Button variant="ghost" size="sm" onClick={() => { setHubDataInicio(''); setHubDataFim(''); }}>
+                    Limpar filtro
+                  </Button>
+                )}
+                {hubDecilData && (
+                  <span className="text-sm text-muted-foreground ml-auto">
+                    {hubDecilData.totalClientes} clientes
+                  </span>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {loadingHubDecil ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Skeleton className="h-[300px]" />
+              <Skeleton className="h-[300px]" />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Decil de Produtos */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Distribuição por Produtos</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {hubDecilData?.produtos && hubDecilData.produtos.length > 0 ? (
+                    <div className="overflow-auto max-h-[400px]">
+                      <table className="w-full text-sm">
+                        <thead className="sticky top-0 bg-background">
+                          <tr className="border-b">
+                            <th className="text-left py-2 px-2 font-medium">Faixa (Produtos)</th>
+                            <th className="text-right py-2 px-2 font-medium">Clientes</th>
+                            <th className="text-right py-2 px-2 font-medium">% do Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {hubDecilData.produtos.map((row: any, i: number) => (
+                            <tr key={i} className="border-b border-border/50 hover:bg-accent/30">
+                              <td className="py-2 px-2">{row.faixa}</td>
+                              <td className="text-right py-2 px-2 font-mono">{row.clientes}</td>
+                              <td className="text-right py-2 px-2 font-mono">{row.percentual}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="border-t-2">
+                          <tr className="font-medium">
+                            <td className="py-2 px-2">Total</td>
+                            <td className="text-right py-2 px-2">{hubDecilData.produtos.reduce((s: number, r: any) => s + r.clientes, 0)}</td>
+                            <td className="text-right py-2 px-2">100%</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Decil de Anúncios */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Distribuição por Anúncios</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {hubDecilData?.anuncios && hubDecilData.anuncios.length > 0 ? (
+                    <div className="overflow-auto max-h-[400px]">
+                      <table className="w-full text-sm">
+                        <thead className="sticky top-0 bg-background">
+                          <tr className="border-b">
+                            <th className="text-left py-2 px-2 font-medium">Faixa (Anúncios)</th>
+                            <th className="text-right py-2 px-2 font-medium">Clientes</th>
+                            <th className="text-right py-2 px-2 font-medium">% do Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {hubDecilData.anuncios.map((row: any, i: number) => (
+                            <tr key={i} className="border-b border-border/50 hover:bg-accent/30">
+                              <td className="py-2 px-2">{row.faixa}</td>
+                              <td className="text-right py-2 px-2 font-mono">{row.clientes}</td>
+                              <td className="text-right py-2 px-2 font-mono">{row.percentual}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="border-t-2">
+                          <tr className="font-medium">
+                            <td className="py-2 px-2">Total</td>
+                            <td className="text-right py-2 px-2">{hubDecilData.anuncios.reduce((s: number, r: any) => s + r.clientes, 0)}</td>
+                            <td className="text-right py-2 px-2">100%</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </TabsContent>
       </Tabs>
 
