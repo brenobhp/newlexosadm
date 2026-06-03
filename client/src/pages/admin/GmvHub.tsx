@@ -214,11 +214,27 @@ export default function AdminGmvHub() {
     if (!parsedData) return;
     setImporting(true);
     try {
-      const result = await importMutation.mutateAsync({ rows: parsedData, mode });
+      const BATCH_SIZE = 2000;
+      const totalBatches = Math.ceil(parsedData.length / BATCH_SIZE);
+      let totalInserted = 0;
+      let totalSkipped = 0;
+      let totalUpdated = 0;
+
+      for (let i = 0; i < totalBatches; i++) {
+        const batch = parsedData.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
+        if (totalBatches > 1) {
+          toast.info(`Processando lote ${i + 1} de ${totalBatches}...`);
+        }
+        const result = await importMutation.mutateAsync({ rows: batch, mode });
+        totalInserted += result.inserted || 0;
+        totalSkipped += result.skipped || 0;
+        totalUpdated += result.updated || 0;
+      }
+
       if (mode === "overwrite") {
-        toast.success(`Importação concluída: ${result.inserted} registros importados`);
+        toast.success(`Importação concluída: ${totalInserted + totalUpdated} registros importados`);
       } else {
-        toast.success(`Importação concluída: ${result.inserted} inseridos, ${result.skipped} já existentes`);
+        toast.success(`Importação concluída: ${totalInserted} inseridos, ${totalSkipped} já existentes`);
       }
       setParsedData(null);
       setPreview(null);
