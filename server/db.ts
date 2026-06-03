@@ -5929,3 +5929,24 @@ function buildDecilTable(values: number[], total: number) {
 
   return result;
 }
+
+// ===== Pedidos por Plataforma (drill-down) =====
+
+export async function getPedidosByPlataforma(tenantId: number, mes: string, ano: number) {
+  const db = await getDb();
+  if (!db) return [];
+
+  const result = await db.execute(sql`
+    SELECT plataforma, is_fulfillment, plataforma_label, quantidade
+    FROM pedidos_hub
+    WHERE tenant_id = ${tenantId} AND mes = ${mes} AND ano = ${ano} AND quantidade > 0
+    ORDER BY quantidade DESC
+  `);
+
+  return ((result as any)[0] || []).map((r: any) => ({
+    plataforma: r.plataforma || '',
+    isFulfillment: Boolean(r.is_fulfillment),
+    plataformaLabel: r.plataforma_label || r.plataforma || '',
+    quantidade: Number(r.quantidade || 0),
+  }));
+}

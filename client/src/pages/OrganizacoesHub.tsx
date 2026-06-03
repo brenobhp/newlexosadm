@@ -682,10 +682,16 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showContratos, setShowContratos] = useState(false);
   const [showUsageHistory, setShowUsageHistory] = useState<'anuncios' | 'produtos' | null>(null);
+  const [pedidosBreakdownMonth, setPedidosBreakdownMonth] = useState<{ mes: string; ano: number } | null>(null);
   
   const { data: usageHistory } = trpc.organizacoesHub.usageHistory.useQuery(
     { tenantId: data?.tenantId ? Number(data.tenantId) : 0 },
     { enabled: !!showUsageHistory && !!data?.tenantId }
+  );
+
+  const { data: pedidosBreakdown, isLoading: isLoadingBreakdown } = trpc.organizacoesHub.pedidosBreakdown.useQuery(
+    { tenantId: data?.tenantId ? Number(data.tenantId) : 0, mes: pedidosBreakdownMonth?.mes || '', ano: pedidosBreakdownMonth?.ano || 0 },
+    { enabled: !!pedidosBreakdownMonth && !!data?.tenantId }
   );
 
   // Scroll to the right on mount (show recent months)
@@ -829,9 +835,9 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                       Pedidos
                     </td>
                     {(() => {
-                      const pedMap = new Map<string, number>();
+                      const pedMap = new Map<string, { quantidade: number; mes: string; ano: number }>();
                       data.pedidos.forEach((p: any) =>
-                        pedMap.set(normalizeKey(p.mes, p.ano), Number(p.quantidade))
+                        pedMap.set(normalizeKey(p.mes, p.ano), { quantidade: Number(p.quantidade), mes: p.mes, ano: p.ano })
                       );
                       return allColumns.map((key) => (
                         <td
@@ -839,7 +845,15 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                           className="text-center py-1.5 px-1.5 tabular-nums whitespace-nowrap"
                         >
                           {pedMap.has(key) ? (
-                            pedMap.get(key)!.toLocaleString("pt-BR")
+                            <button
+                              className="text-primary hover:underline font-medium cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPedidosBreakdownMonth({ mes: pedMap.get(key)!.mes, ano: pedMap.get(key)!.ano });
+                              }}
+                            >
+                              {pedMap.get(key)!.quantidade.toLocaleString("pt-BR")}
+                            </button>
                           ) : (
                             <span className="text-muted-foreground/40">—</span>
                           )}
@@ -1014,6 +1028,68 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
               </Table>
             ) : (
               <p className="text-sm text-muted-foreground text-center py-4">Nenhum histórico disponível.</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog de Pedidos por Plataforma (drill-down) */}
+      <Dialog open={!!pedidosBreakdownMonth} onOpenChange={(open) => !open && setPedidosBreakdownMonth(null)}>
+        <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>
+              Pedidos por Canal — {pedidosBreakdownMonth?.mes}/{pedidosBreakdownMonth?.ano}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[400px] overflow-y-auto">
+            {isLoadingBreakdown ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : pedidosBreakdown && pedidosBreakdown.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-xs">Canal</TableHead>
+                    <TableHead className="text-xs text-center">Tipo</TableHead>
+                    <TableHead className="text-xs text-right">Pedidos</TableHead>
+                    <TableHead className="text-xs text-right">%</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(() => {
+                    const totalPedidos = pedidosBreakdown.reduce((sum: number, r: any) => sum + r.quantidade, 0);
+                    return pedidosBreakdown.map((row: any, idx: number) => (
+                      <TableRow key={idx}>
+                        <TableCell className="text-xs font-medium">
+                          {row.plataformaLabel || row.plataforma || '—'}
+                        </TableCell>
+                        <TableCell className="text-xs text-center">
+                          <Badge variant={row.isFulfillment ? 'default' : 'outline'} className="text-[10px] px-1.5 py-0">
+                            {row.isFulfillment ? 'Full' : 'Coleta'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-right tabular-nums font-medium">
+                          {row.quantidade.toLocaleString('pt-BR')}
+                        </TableCell>
+                        <TableCell className="text-xs text-right tabular-nums text-muted-foreground">
+                          {totalPedidos > 0 ? ((row.quantidade / totalPedidos) * 100).toFixed(1) : '0.0'}%
+                        </TableCell>
+                      </TableRow>
+                    ));
+                  })()}
+                  {/* Total row */}
+                  <TableRow className="border-t-2">
+                    <TableCell className="text-xs font-bold" colSpan={2}>Total</TableCell>
+                    <TableCell className="text-xs text-right tabular-nums font-bold">
+                      {pedidosBreakdown.reduce((sum: number, r: any) => sum + r.quantidade, 0).toLocaleString('pt-BR')}
+                    </TableCell>
+                    <TableCell className="text-xs text-right tabular-nums font-bold">100%</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-4">Nenhum detalhe por plataforma disponível para este mês.</p>
             )}
           </div>
         </DialogContent>

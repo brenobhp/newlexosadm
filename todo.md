@@ -716,3 +716,7 @@
 - [x] Frontend: adicionar SQL help na importação de Pedidos
 - [x] Frontend: adicionar SQL help na importação de GMV
 - [x] Testes: garantir que testes existentes continuam passando
+
+## Drill-down Pedidos por Plataforma (Organizações Hub)
+- [x] Backend: endpoint para retornar pedidos por plataforma de um tenant em um mês específico
+- [x] Frontend: modal drill-down ao clicar no número de pedidos na tabela expandida da organização
