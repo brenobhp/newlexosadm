@@ -1108,7 +1108,7 @@ export default function Analytics() {
                 )}
                 {hubDecilData && (
                   <span className="text-sm text-muted-foreground ml-auto">
-                    {hubDecilData.totalClientes} clientes
+                    {hubDecilData.totalClientes} organizações
                   </span>
                 )}
               </div>
@@ -1134,7 +1134,7 @@ export default function Analytics() {
                         <thead className="sticky top-0 bg-background">
                           <tr className="border-b">
                             <th className="text-left py-2 px-2 font-medium">Faixa (Produtos)</th>
-                            <th className="text-right py-2 px-2 font-medium">Clientes</th>
+                            <th className="text-right py-2 px-2 font-medium">Organizações</th>
                             <th className="text-right py-2 px-2 font-medium">% do Total</th>
                           </tr>
                         </thead>
@@ -1174,7 +1174,7 @@ export default function Analytics() {
                         <thead className="sticky top-0 bg-background">
                           <tr className="border-b">
                             <th className="text-left py-2 px-2 font-medium">Faixa (Anúncios)</th>
-                            <th className="text-right py-2 px-2 font-medium">Clientes</th>
+                            <th className="text-right py-2 px-2 font-medium">Organizações</th>
                             <th className="text-right py-2 px-2 font-medium">% do Total</th>
                           </tr>
                         </thead>
@@ -1207,8 +1207,8 @@ export default function Analytics() {
           {/* ===== CLIENTES ATIVOS HUB POR MÊS ===== */}
           <Card className="mt-8">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Clientes Ativos Hub por Mês</CardTitle>
-              <p className="text-xs text-muted-foreground">Clientes com pedidos, faturamento ou contrato pai ativo no mês (a partir de Jan/2026)</p>
+              <CardTitle className="text-base">Organizações Hub Ativas por Mês</CardTitle>
+              <p className="text-xs text-muted-foreground">Organizações com pedidos, faturamento ou contrato pai ativo no mês (a partir de Jan/2026)</p>
             </CardHeader>
             <CardContent>
               {loadingAtivosHubMes ? (
@@ -1232,7 +1232,7 @@ export default function Analytics() {
                           return (
                             <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
                               <p className="font-medium text-sm">{label}</p>
-                              <p className="text-sm mt-1">Clientes Ativos: <span className="font-mono font-semibold">{payload[0].value}</span></p>
+                              <p className="text-sm mt-1">Organizações Ativas: <span className="font-mono font-semibold">{payload[0].value}</span></p>
                             </div>
                           );
                         }}
@@ -1315,7 +1315,7 @@ export default function Analytics() {
               {/* % Clientes Ativos por Canal */}
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Clientes Ativos por Canal {clientesByCanal && 'periodo' in clientesByCanal ? <span className="text-muted-foreground text-sm font-normal">({(clientesByCanal as any).periodo})</span> : ''}</CardTitle>
+                  <CardTitle className="text-base">Organizações Ativas por Canal {clientesByCanal && 'periodo' in clientesByCanal ? <span className="text-muted-foreground text-sm font-normal">({(clientesByCanal as any).periodo})</span> : ''}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {loadingClientesCanal ? (
@@ -1332,7 +1332,7 @@ export default function Analytics() {
                           <thead className="sticky top-0 bg-background">
                             <tr className="border-b">
                               <th className="text-left py-2 px-2 font-medium">Canal</th>
-                              <th className="text-right py-2 px-2 font-medium">Clientes</th>
+                              <th className="text-right py-2 px-2 font-medium">Organizações</th>
                               <th className="text-right py-2 px-2 font-medium">%</th>
                               <th className="text-left py-2 px-2 font-medium w-[140px]"></th>
                             </tr>
@@ -1357,7 +1357,7 @@ export default function Analytics() {
                           {filtered.length > 0 && (
                             <tfoot className="border-t-2">
                               <tr className="font-medium">
-                                <td className="py-2 px-2">Total Ativos</td>
+                                <td className="py-2 px-2">Total Ativas</td>
                                 <td className="text-right py-2 px-2">{cliTotalAtivos}</td>
                                 <td className="text-right py-2 px-2" colSpan={2}></td>
                               </tr>

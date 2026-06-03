@@ -754,3 +754,10 @@
 ## Gráfico Clientes Ativos Hub por Mês
 - [x] Backend: query de clientes ativos Hub por mês (Jan/2026+), usando definição padronizada (pedidos no mês OU faturamento no mês/subsequentes OU contrato pai ativo no mês)
 - [x] Frontend: gráfico de linha/barras na aba HUB do Analytics mostrando evolução de clientes ativos por mês
+
+## Correção: Contar Organizações Hub (tenants) em vez de Clientes
+- [x] Backend: corrigir getClientesAtivosHubPorMes para contar tenants diretamente (não via codigo_t)
+- [x] Backend: corrigir getClientesAtivosByCanal para contar tenants em vez de clientes
+- [x] Backend: verificar se Distribuição por Anúncios (decil) conta tenants ou clientes e corrigir se necessário (já contava tenants)
+- [x] Frontend: renomear "Clientes Ativos Hub por Mês" → "Organizações Hub Ativas por Mês"
+- [x] Frontend: renomear "Clientes Ativos por Canal" → "Organizações Ativas por Canal"
