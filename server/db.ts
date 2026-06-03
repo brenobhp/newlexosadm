@@ -3427,15 +3427,25 @@ export async function upsertGmvHub(params: UpsertGmvParams) {
     const batch = tuples.slice(i, i + BATCH_SIZE);
 
     if (params.mode === 'overwrite') {
+      // Delete existing records for each tenant/mes/ano combination before inserting
+      const deleteKeys = new Set<string>();
+      for (const t of batch) {
+        deleteKeys.add(`${t.tenantId}|${t.mes}|${t.ano}`);
+      }
+      for (const key of deleteKeys) {
+        const [tid, mes, ano] = key.split('|');
+        await db.execute(sql`
+          DELETE FROM gmv_hub WHERE tenant_id = ${Number(tid)} AND mes = ${mes} AND ano = ${Number(ano)}
+        `);
+      }
       const valuesSql = batch.map(t =>
         sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.valor})`
       );
       await db.execute(sql`
         INSERT INTO gmv_hub (tenant_id, mes, ano, plataforma, is_fulfillment, plataforma_label, valor)
         VALUES ${sql.join(valuesSql, sql`, `)}
-        ON DUPLICATE KEY UPDATE valor = VALUES(valor), plataforma_label = VALUES(plataforma_label), updated_at = NOW()
       `);
-      updated += batch.length;
+      inserted += batch.length;
     } else {
       const valuesSql = batch.map(t =>
         sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.valor})`
@@ -3515,15 +3525,25 @@ export async function upsertPedidosHub(params: UpsertPedidosParams) {
     const batch = tuples.slice(i, i + BATCH_SIZE);
 
     if (params.mode === 'overwrite') {
+      // Delete existing records for each tenant/mes/ano combination before inserting
+      const deleteKeys = new Set<string>();
+      for (const t of batch) {
+        deleteKeys.add(`${t.tenantId}|${t.mes}|${t.ano}`);
+      }
+      for (const key of deleteKeys) {
+        const [tid, mes, ano] = key.split('|');
+        await db.execute(sql`
+          DELETE FROM pedidos_hub WHERE tenant_id = ${Number(tid)} AND mes = ${mes} AND ano = ${Number(ano)}
+        `);
+      }
       const valuesSql = batch.map(t =>
         sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.quantidade})`
       );
       await db.execute(sql`
         INSERT INTO pedidos_hub (tenant_id, mes, ano, plataforma, is_fulfillment, plataforma_label, quantidade)
         VALUES ${sql.join(valuesSql, sql`, `)}
-        ON DUPLICATE KEY UPDATE quantidade = VALUES(quantidade), plataforma_label = VALUES(plataforma_label), updated_at = NOW()
       `);
-      updated += batch.length;
+      inserted += batch.length;
     } else {
       const valuesSql = batch.map(t =>
         sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.quantidade})`
