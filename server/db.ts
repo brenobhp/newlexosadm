@@ -5997,17 +5997,32 @@ export async function getGmvByPlataforma(tenantId: number, mes: string, ano: num
 export async function getGmvTotalByCanal() {
   const db = await getDb();
   if (!db) return [];
+  // Encontrar o último mês disponível no gmv_hub
+  const latestResult = await db.execute(sql`
+    SELECT mes, ano FROM gmv_hub
+    WHERE plataforma != '' AND CAST(valor AS DECIMAL(14,2)) > 0
+    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
+    LIMIT 1
+  `);
+  const latest = (latestResult as any)[0]?.[0];
+  if (!latest) return [];
+  const latestMes = latest.mes;
+  const latestAno = latest.ano;
+
   const result = await db.execute(sql`
-    SELECT plataforma AS canal, SUM(valor) AS gmv_total
+    SELECT plataforma AS canal, SUM(CAST(valor AS DECIMAL(14,2))) AS gmv_total
     FROM gmv_hub
-    WHERE ano >= 2025 AND plataforma != ''
+    WHERE mes = ${latestMes} AND ano = ${latestAno} AND plataforma != ''
     GROUP BY plataforma
     ORDER BY gmv_total DESC
   `);
-  return ((result as any)[0] || []).map((r: any) => ({
-    canal: r.canal || '',
-    gmvTotal: Number(r.gmv_total || 0),
-  }));
+  return {
+    periodo: `${latestMes}/${latestAno}`,
+    data: ((result as any)[0] || []).map((r: any) => ({
+      canal: r.canal || '',
+      gmvTotal: Number(r.gmv_total || 0),
+    })),
+  };
 }
 
 /**
@@ -6034,33 +6049,82 @@ export async function getGmvByCanalTimeline() {
 
 /**
  * % de clientes ativos que vendem em cada canal
- * "Ativo" = tenant que tem pedidos em algum mês de 2025+
- * Retorna: [{ canal: string, clientes: number, percentual: number }]
+ * Definição padronizada de "ativo HOJE":
+ * - Última atividade nos últimos 30 dias (relativo à data mais recente de atividade global)
+ * - OU faturamento na competência mais recente
+ * - OU contrato pai ativo
+ * Retorna: { periodo: string, totalAtivos: number, data: [{ canal, clientes, percentual }] }
  */
 export async function getClientesAtivosByCanal() {
   const db = await getDb();
-  if (!db) return [];
-  // Total de tenants ativos (que têm pedidos desde 2025)
-  const totalResult = await db.execute(sql`
-    SELECT COUNT(DISTINCT tenant_id) AS total
-    FROM pedidos_hub
-    WHERE ano >= 2025 AND quantidade > 0
-  `);
-  const totalAtivos = Number((totalResult as any)[0]?.[0]?.total || 0);
-  if (totalAtivos === 0) return [];
+  if (!db) return { periodo: '', totalAtivos: 0, data: [] };
 
-  // Clientes por canal
+  // Encontrar o último mês de pedidos disponível (para saber quais canais mostrar)
+  const latestPedResult = await db.execute(sql`
+    SELECT mes, ano FROM pedidos_hub
+    WHERE quantidade > 0 AND plataforma != ''
+    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
+    LIMIT 1
+  `);
+  const latestPed = (latestPedResult as any)[0]?.[0];
+  if (!latestPed) return { periodo: '', totalAtivos: 0, data: [] };
+  const pedMes = latestPed.mes;
+  const pedAno = latestPed.ano;
+
+  // Clientes ativos HOJE (definição padronizada):
+  // 1. Última atividade >= (max_ultima_atividade - 30 dias)
+  // 2. OU faturamento na competência mais recente
+  // 3. OU contrato pai ativo
+  // Usamos tenant_id como proxy de "cliente" pois estamos no contexto HUB
+  const totalAtivosResult = await db.execute(sql.raw(`
+    SELECT COUNT(DISTINCT active_tenants.tenant_id) AS total FROM (
+      -- Critério 1: Última atividade nos últimos 30 dias
+      SELECT DISTINCT tuh.tenant_id
+      FROM tenant_usage_history tuh
+      WHERE tuh.ultima_atividade >= (
+        SELECT DATE_SUB(MAX(tuh2.ultima_atividade), INTERVAL 30 DAY)
+        FROM tenant_usage_history tuh2
+      )
+      AND tuh.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      UNION
+      -- Critério 2: Faturamento na competência mais recente
+      SELECT DISTINCT o.tenant_id
+      FROM organizacoes o
+      JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE o.tenant_id IS NOT NULL
+      AND tf.compet = (SELECT MAX(tf2.compet) FROM totvs_faturamento tf2 WHERE tf2.compet != '')
+      AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      UNION
+      -- Critério 3: Contrato pai ativo
+      SELECT DISTINCT o.tenant_id
+      FROM organizacoes o
+      JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
+      WHERE o.tenant_id IS NOT NULL
+      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+    ) active_tenants
+  `));
+  const totalAtivos = Number((totalAtivosResult as any)[0]?.[0]?.total || 0);
+  if (totalAtivos === 0) return { periodo: `${pedMes}/${pedAno}`, totalAtivos: 0, data: [] };
+
+  // Clientes ativos por canal no último mês de pedidos
   const result = await db.execute(sql`
     SELECT plataforma AS canal, COUNT(DISTINCT tenant_id) AS clientes
     FROM pedidos_hub
-    WHERE ano >= 2025 AND quantidade > 0 AND plataforma != ''
+    WHERE mes = ${pedMes} AND ano = ${pedAno} AND quantidade > 0 AND plataforma != ''
+    AND tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
     GROUP BY plataforma
     ORDER BY clientes DESC
   `);
-  return ((result as any)[0] || []).map((r: any) => ({
-    canal: r.canal || '',
-    clientes: Number(r.clientes || 0),
-    percentual: totalAtivos > 0 ? Number(((Number(r.clientes || 0) / totalAtivos) * 100).toFixed(1)) : 0,
+  return {
+    periodo: `${pedMes}/${pedAno}`,
     totalAtivos,
-  }));
+    data: ((result as any)[0] || []).map((r: any) => ({
+      canal: r.canal || '',
+      clientes: Number(r.clientes || 0),
+      percentual: totalAtivos > 0 ? Number(((Number(r.clientes || 0) / totalAtivos) * 100).toFixed(1)) : 0,
+    })),
+  };
 }

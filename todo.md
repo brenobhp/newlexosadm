@@ -743,3 +743,10 @@
 - [x] Gráfico evolução GMV: tornar empilhado (stacked area) mostrando total por mês
 - [x] Gráfico evolução GMV: MultiSelect para escolher quais canais visualizar
 - [x] Tooltip do gráfico evolução: mostrar % de representatividade de cada canal além do valor
+
+## Correções Gráficos HUB + Definição Cliente Ativo
+- [x] Mover MultiSelect para junto do gráfico "Evolução do GMV por Canal (Empilhado)" e filtrar apenas ele
+- [x] Tabela "GMV por Canal": considerar apenas o último mês disponível
+- [x] Tabela "Clientes Ativos por Canal": usar definição padronizada de cliente ativo
+- [x] Padronizar definição de cliente ativo em toda a aplicação
+- [x] Atualizar skill com regras de cliente ativo (hoje e por mês)

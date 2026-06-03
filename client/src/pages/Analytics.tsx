@@ -1207,30 +1207,21 @@ export default function Analytics() {
           <div className="mt-8">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold">Análise por Canal</h3>
-              {gmvByCanal && gmvByCanal.length > 0 && (
-                <MultiSelect
-                  options={gmvByCanal.map((c: any) => c.canal)}
-                  selected={selectedCanais}
-                  onChange={setSelectedCanais}
-                  placeholder="Filtrar canais"
-                  searchPlaceholder="Buscar canal..."
-                />
-              )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* GMV por Canal - Barras Horizontais */}
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base">GMV por Canal</CardTitle>
+                  <CardTitle className="text-base">GMV por Canal {gmvByCanal && 'periodo' in gmvByCanal ? <span className="text-muted-foreground text-sm font-normal">({(gmvByCanal as any).periodo})</span> : ''}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {loadingGmvCanal ? (
                     <Skeleton className="h-[350px] w-full" />
                   ) : (() => {
-                    const filtered = (gmvByCanal || []).filter((c: any) =>
-                      selectedCanais.length === 0 || selectedCanais.includes(c.canal)
-                    );
+                    const gmvData = gmvByCanal && 'data' in gmvByCanal ? (gmvByCanal as any).data : (gmvByCanal || []);
+                    const gmvPeriodo = gmvByCanal && 'periodo' in gmvByCanal ? (gmvByCanal as any).periodo : '';
+                    const filtered = gmvData;
                     const total = filtered.reduce((s: number, c: any) => s + c.gmvTotal, 0);
                     if (filtered.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
                     return (
@@ -1282,15 +1273,16 @@ export default function Analytics() {
               {/* % Clientes Ativos por Canal */}
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Clientes Ativos por Canal</CardTitle>
+                  <CardTitle className="text-base">Clientes Ativos por Canal {clientesByCanal && 'periodo' in clientesByCanal ? <span className="text-muted-foreground text-sm font-normal">({(clientesByCanal as any).periodo})</span> : ''}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {loadingClientesCanal ? (
                     <Skeleton className="h-[350px] w-full" />
                   ) : (() => {
-                    const filtered = (clientesByCanal || []).filter((c: any) =>
-                      selectedCanais.length === 0 || selectedCanais.includes(c.canal)
-                    );
+                    const cliData = clientesByCanal && 'data' in clientesByCanal ? (clientesByCanal as any).data : (clientesByCanal || []);
+                    const cliPeriodo = clientesByCanal && 'periodo' in clientesByCanal ? (clientesByCanal as any).periodo : '';
+                    const cliTotalAtivos = clientesByCanal && 'totalAtivos' in clientesByCanal ? (clientesByCanal as any).totalAtivos : 0;
+                    const filtered = cliData;
                     if (filtered.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
                     return (
                       <div className="overflow-auto max-h-[400px]">
@@ -1324,7 +1316,7 @@ export default function Analytics() {
                             <tfoot className="border-t-2">
                               <tr className="font-medium">
                                 <td className="py-2 px-2">Total Ativos</td>
-                                <td className="text-right py-2 px-2">{filtered[0]?.totalAtivos || 0}</td>
+                                <td className="text-right py-2 px-2">{cliTotalAtivos}</td>
                                 <td className="text-right py-2 px-2" colSpan={2}></td>
                               </tr>
                             </tfoot>
@@ -1339,8 +1331,17 @@ export default function Analytics() {
 
             {/* Evolução GMV por Canal - Stacked Area Chart */}
             <Card className="mt-6">
-              <CardHeader className="pb-3">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between">
                 <CardTitle className="text-base">Evolução do GMV por Canal (Empilhado)</CardTitle>
+                {gmvByCanalTimeline && (gmvByCanalTimeline as any[]).length > 0 && (
+                  <MultiSelect
+                    options={[...new Set((gmvByCanalTimeline as any[]).map((r: any) => r.canal))]}
+                    selected={selectedCanais}
+                    onChange={setSelectedCanais}
+                    placeholder="Filtrar canais"
+                    searchPlaceholder="Buscar canal..."
+                  />
+                )}
               </CardHeader>
               <CardContent>
                 {loadingGmvTimeline ? (
