@@ -5987,3 +5987,80 @@ export async function getGmvByPlataforma(tenantId: number, mes: string, ano: num
     valor: Number(r.valor || 0),
   }));
 }
+
+// ========== ANALYTICS HUB - GRÁFICOS POR CANAL ==========
+
+/**
+ * GMV total por canal (agregado sem separação fulfillment/coleta)
+ * Retorna: [{ canal: string, gmvTotal: number }]
+ */
+export async function getGmvTotalByCanal() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT plataforma AS canal, SUM(valor) AS gmv_total
+    FROM gmv_hub
+    WHERE ano >= 2025 AND plataforma != ''
+    GROUP BY plataforma
+    ORDER BY gmv_total DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    canal: r.canal || '',
+    gmvTotal: Number(r.gmv_total || 0),
+  }));
+}
+
+/**
+ * GMV por canal ao longo do tempo (mensal, desde 2025)
+ * Retorna: [{ canal: string, mes: string, ano: number, gmv: number }]
+ */
+export async function getGmvByCanalTimeline() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT plataforma AS canal, mes, ano, SUM(valor) AS gmv
+    FROM gmv_hub
+    WHERE ano >= 2025 AND plataforma != ''
+    GROUP BY plataforma, mes, ano
+    ORDER BY ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), plataforma
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    canal: r.canal || '',
+    mes: r.mes || '',
+    ano: Number(r.ano || 0),
+    gmv: Number(r.gmv || 0),
+  }));
+}
+
+/**
+ * % de clientes ativos que vendem em cada canal
+ * "Ativo" = tenant que tem pedidos em algum mês de 2025+
+ * Retorna: [{ canal: string, clientes: number, percentual: number }]
+ */
+export async function getClientesAtivosByCanal() {
+  const db = await getDb();
+  if (!db) return [];
+  // Total de tenants ativos (que têm pedidos desde 2025)
+  const totalResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT tenant_id) AS total
+    FROM pedidos_hub
+    WHERE ano >= 2025 AND quantidade > 0
+  `);
+  const totalAtivos = Number((totalResult as any)[0]?.[0]?.total || 0);
+  if (totalAtivos === 0) return [];
+
+  // Clientes por canal
+  const result = await db.execute(sql`
+    SELECT plataforma AS canal, COUNT(DISTINCT tenant_id) AS clientes
+    FROM pedidos_hub
+    WHERE ano >= 2025 AND quantidade > 0 AND plataforma != ''
+    GROUP BY plataforma
+    ORDER BY clientes DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    canal: r.canal || '',
+    clientes: Number(r.clientes || 0),
+    percentual: totalAtivos > 0 ? Number(((Number(r.clientes || 0) / totalAtivos) * 100).toFixed(1)) : 0,
+    totalAtivos,
+  }));
+}

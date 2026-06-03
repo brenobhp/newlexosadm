@@ -77,6 +77,9 @@ import {
   getHubDecilAnalytics,
   getPedidosByPlataforma,
   getGmvByPlataforma,
+  getGmvTotalByCanal,
+  getGmvByCanalTimeline,
+  getClientesAtivosByCanal,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -513,6 +516,18 @@ export const appRouter = router({
       }).optional())
       .query(async ({ input }) => {
         return getHubDecilAnalytics(input || {});
+      }),
+    hubGmvByCanal: protectedProcedure
+      .query(async () => {
+        return getGmvTotalByCanal();
+      }),
+    hubGmvByCanalTimeline: protectedProcedure
+      .query(async () => {
+        return getGmvByCanalTimeline();
+      }),
+    hubClientesByCanal: protectedProcedure
+      .query(async () => {
+        return getClientesAtivosByCanal();
       }),
   }),
 

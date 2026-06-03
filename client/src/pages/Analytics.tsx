@@ -190,6 +190,12 @@ export default function Analytics() {
   // HUB tab state
   const [hubDataInicio, setHubDataInicio] = useState<string>('');
   const [hubDataFim, setHubDataFim] = useState<string>('');
+  const [selectedCanais, setSelectedCanais] = useState<string[]>([]);
+
+  // HUB Canal queries
+  const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
+  const { data: gmvByCanalTimeline, isLoading: loadingGmvTimeline } = trpc.analytics.hubGmvByCanalTimeline.useQuery();
+  const { data: clientesByCanal, isLoading: loadingClientesCanal } = trpc.analytics.hubClientesByCanal.useQuery();
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -1196,6 +1202,182 @@ export default function Analytics() {
               </Card>
             </div>
           )}
+
+          {/* ===== GRÁFICOS POR CANAL ===== */}
+          <div className="mt-8">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold">Análise por Canal</h3>
+              {gmvByCanal && gmvByCanal.length > 0 && (
+                <MultiSelect
+                  options={gmvByCanal.map((c: any) => c.canal)}
+                  selected={selectedCanais}
+                  onChange={setSelectedCanais}
+                  placeholder="Filtrar canais"
+                  searchPlaceholder="Buscar canal..."
+                />
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Pizza GMV por Canal */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">GMV por Canal</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {loadingGmvCanal ? (
+                    <Skeleton className="h-[300px] w-full" />
+                  ) : (() => {
+                    const filtered = (gmvByCanal || []).filter((c: any) =>
+                      selectedCanais.length === 0 || selectedCanais.includes(c.canal)
+                    );
+                    const total = filtered.reduce((s: number, c: any) => s + c.gmvTotal, 0);
+                    if (filtered.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+                    return (
+                      <ResponsiveContainer width="100%" height={300}>
+                        <PieChart>
+                          <Pie
+                            data={filtered.map((c: any) => ({ name: c.canal, value: c.gmvTotal }))}
+                            cx="50%"
+                            cy="50%"
+                            outerRadius={100}
+                            dataKey="value"
+                            label={({ name, percent }) => `${name} (${(percent * 100).toFixed(1)}%)`}
+                            labelLine={true}
+                          >
+                            {filtered.map((_: any, idx: number) => (
+                              <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                          <Legend />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    );
+                  })()}
+                </CardContent>
+              </Card>
+
+              {/* % Clientes Ativos por Canal */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Clientes Ativos por Canal</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {loadingClientesCanal ? (
+                    <Skeleton className="h-[300px] w-full" />
+                  ) : (() => {
+                    const filtered = (clientesByCanal || []).filter((c: any) =>
+                      selectedCanais.length === 0 || selectedCanais.includes(c.canal)
+                    );
+                    if (filtered.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+                    return (
+                      <div className="overflow-auto max-h-[350px]">
+                        <table className="w-full text-sm">
+                          <thead className="sticky top-0 bg-background">
+                            <tr className="border-b">
+                              <th className="text-left py-2 px-2 font-medium">Canal</th>
+                              <th className="text-right py-2 px-2 font-medium">Clientes</th>
+                              <th className="text-right py-2 px-2 font-medium">%</th>
+                              <th className="text-left py-2 px-2 font-medium w-[120px]"></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filtered.map((row: any, i: number) => (
+                              <tr key={i} className="border-b border-border/50 hover:bg-accent/30">
+                                <td className="py-2 px-2 font-medium">{row.canal}</td>
+                                <td className="text-right py-2 px-2 font-mono">{row.clientes}</td>
+                                <td className="text-right py-2 px-2 font-mono">{row.percentual}%</td>
+                                <td className="py-2 px-2">
+                                  <div className="w-full bg-muted rounded-full h-2">
+                                    <div
+                                      className="h-2 rounded-full"
+                                      style={{ width: `${Math.min(row.percentual, 100)}%`, backgroundColor: COLORS[i % COLORS.length] }}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          {filtered.length > 0 && (
+                            <tfoot className="border-t-2">
+                              <tr className="font-medium">
+                                <td className="py-2 px-2">Total Ativos</td>
+                                <td className="text-right py-2 px-2">{filtered[0]?.totalAtivos || 0}</td>
+                                <td className="text-right py-2 px-2" colSpan={2}></td>
+                              </tr>
+                            </tfoot>
+                          )}
+                        </table>
+                      </div>
+                    );
+                  })()}
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Evolução GMV por Canal ao longo do tempo - full width */}
+            <Card className="mt-6">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Evolução do GMV por Canal</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingGmvTimeline ? (
+                  <Skeleton className="h-[350px] w-full" />
+                ) : (() => {
+                  const raw = gmvByCanalTimeline || [];
+                  const canais = [...new Set(raw.map((r: any) => r.canal))] as string[];
+                  const filteredCanais = canais.filter((c: string) =>
+                    selectedCanais.length === 0 || selectedCanais.includes(c)
+                  );
+                  if (filteredCanais.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+
+                  // Build timeline data: each point = { label: 'Jan/25', canal1: gmv, canal2: gmv, ... }
+                  const MES_ORDER = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+                  const timeKeys = [...new Set(raw.map((r: any) => `${r.mes}/${r.ano}`))] as string[];
+                  timeKeys.sort((a: string, b: string) => {
+                    const [mA, yA] = a.split('/');
+                    const [mB, yB] = b.split('/');
+                    if (Number(yA) !== Number(yB)) return Number(yA) - Number(yB);
+                    return MES_ORDER.indexOf(mA) - MES_ORDER.indexOf(mB);
+                  });
+
+                  const chartData = timeKeys.map((key: string) => {
+                    const [mes, ano] = key.split('/');
+                    const point: any = { label: `${mes}/${String(ano).slice(2)}` };
+                    filteredCanais.forEach((canal: string) => {
+                      const match = raw.find((r: any) => r.canal === canal && r.mes === mes && r.ano === Number(ano));
+                      point[canal] = match ? match.gmv : 0;
+                    });
+                    return point;
+                  });
+
+                  return (
+                    <ResponsiveContainer width="100%" height={350}>
+                      <LineChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis tickFormatter={(v) => `R$ ${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} />
+                        <Tooltip content={<MultiLineTooltip />} />
+                        <Legend />
+                        {filteredCanais.map((canal: string, idx: number) => (
+                          <Line
+                            key={canal}
+                            type="monotone"
+                            dataKey={canal}
+                            stroke={COLORS[idx % COLORS.length]}
+                            strokeWidth={2}
+                            dot={{ r: 3 }}
+                            activeDot={{ r: 5 }}
+                          />
+                        ))}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          </div>
         </TabsContent>
       </Tabs>
 

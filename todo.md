@@ -728,3 +728,12 @@
 ## Drill-down GMV por Canal
 - [x] Backend: endpoint para retornar GMV por plataforma de um tenant em um mês específico
 - [x] Frontend: modal drill-down ao clicar no valor de GMV na tabela expandida da organização
+
+## Gráficos por Canal na Aba HUB (Analytics)
+- [x] Backend: query GMV total por canal (agregado, sem separação fulfillment)
+- [x] Backend: query GMV por canal ao longo do tempo (mensal, desde 2025)
+- [x] Backend: query % de clientes ativos que vendem em cada canal
+- [x] Frontend: gráfico pizza GMV por canal
+- [x] Frontend: gráfico evolução GMV por canal ao longo do tempo
+- [x] Frontend: gráfico % clientes ativos por canal (% + número)
+- [x] Frontend: filtro para selecionar quais canais exibir nas visualizações
