@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.6.2_0e0806f1.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.6.3_00fda497.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
