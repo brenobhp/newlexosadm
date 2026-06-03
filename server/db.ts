@@ -3641,6 +3641,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       COALESCE(incon_agg.cliente_nao_localizado, 0) as cliente_nao_localizado,
       COALESCE(fat_sem_contrato_agg.tem_fat_sem_contrato, 0) as tem_fat_sem_contrato,
       COALESCE(receita_contabil_agg.receita_contabil, 0) as receita_contabil,
+      COALESCE(ativo_sem_fat_agg.ativo_sem_faturamento, 0) as ativo_sem_faturamento,
       base.codigos_clientes
     FROM (
       SELECT 
@@ -3845,6 +3846,50 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       ) = ${latestFatCompet}
       GROUP BY o.organizacao_id
     ) receita_contabil_agg ON receita_contabil_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT DISTINCT o.organizacao_id, 1 as ativo_sem_faturamento
+      FROM organizacoes o
+      WHERE o.tenant_id IS NOT NULL
+      AND (
+        EXISTS (
+          SELECT 1 FROM tenant_usage_history tuh
+          WHERE tuh.tenant_id = o.tenant_id
+          AND tuh.ultima_atividade >= ${latestFatCompet ? `${latestFatCompet.split('/')[1]}-${latestFatCompet.split('/')[0]}-01` : '2000-01-01'}
+        )
+        OR EXISTS (
+          SELECT 1 FROM organizacoes o2
+          JOIN contratos ct ON ct.codigo_t = o2.codigo_t AND ct.status_contrato = 'ATIVO'
+          JOIN planos p ON p.codigo_produto = ct.codigo_produto
+          WHERE o2.organizacao_id = o.organizacao_id
+        )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM organizacoes o3
+        JOIN totvs_faturamento tf ON tf.cliente_fatu = o3.codigo_t
+        JOIN planos p ON p.codigo_produto = tf.produto
+        WHERE o3.organizacao_id = o.organizacao_id
+        AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+      )
+      AND NOT (
+        NOT EXISTS (
+          SELECT 1 FROM organizacoes o4
+          JOIN contratos ct2 ON ct2.codigo_t = o4.codigo_t
+          JOIN planos p2 ON p2.codigo_produto = ct2.codigo_produto
+          WHERE o4.organizacao_id = o.organizacao_id
+          AND ct2.status_contrato = 'ATIVO'
+          AND DATE_FORMAT(ct2.data_assinatura_item, '%m/%Y') != ${latestFatCompet}
+        )
+        AND EXISTS (
+          SELECT 1 FROM organizacoes o5
+          JOIN contratos ct3 ON ct3.codigo_t = o5.codigo_t
+          JOIN planos p3 ON p3.codigo_produto = ct3.codigo_produto
+          WHERE o5.organizacao_id = o.organizacao_id
+          AND ct3.status_contrato = 'ATIVO'
+          AND DATE_FORMAT(ct3.data_assinatura_item, '%m/%Y') = ${latestFatCompet}
+        )
+      )
+    ) ativo_sem_fat_agg ON ativo_sem_fat_agg.organizacao_id = base.organizacao_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 
@@ -4009,6 +4054,26 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     }));
   }
 
+  // Get latest tenant usage data (anúncios, produtos, última atividade)
+  let usageData: { anuncios: number; produtos: number; ultimaAtividade: string | null } | null = null;
+  if (org.tenant_id) {
+    const usageResult = await db.execute(sql`
+      SELECT anuncios, produtos, ultima_atividade
+      FROM tenant_usage_history
+      WHERE tenant_id = ${org.tenant_id}
+      ORDER BY ano DESC, mes DESC
+      LIMIT 1
+    `);
+    const usageRow = (usageResult as any)[0]?.[0];
+    if (usageRow) {
+      usageData = {
+        anuncios: Number(usageRow.anuncios || 0),
+        produtos: Number(usageRow.produtos || 0),
+        ultimaAtividade: usageRow.ultima_atividade ? new Date(usageRow.ultima_atividade).toISOString() : null,
+      };
+    }
+  }
+
   return {
     organizacaoId: org.organizacao_id,
     nome: org.organizacao,
@@ -4022,6 +4087,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     gmv,
     faturamento,
     faturamentoByAgrupador,
+    usageData,
   };
 }
 
@@ -4291,13 +4357,99 @@ export async function getOrganizacoesHubInconsistencies() {
   `);
   const clienteNaoLocalizadoIds = ((clienteNaoLocalizadoResult as any)[0] || []).map((r: any) => r.organizacao_id);
 
+  // 4. Ativo sem faturamento: orgs where tenant has recent activity (ultima_atividade >= início do último mês de faturamento)
+  //    OR has an active contract, but has no faturamento in the latest faturamento month.
+  //    Exclude orgs where the oldest contract linked to planos started in the same month as the latest faturamento (just contracted).
+  let ativoSemFaturamentoIds: string[] = [];
+  
+  if (latestPedido) {
+    // Use the latest faturamento month already computed (competStr = "MM/YYYY")
+    const mesMap2: Record<string, string> = {
+      'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
+      'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12'
+    };
+    // Get the latest faturamento compet from the available months
+    const excecoesSetAtivo = await getExcecoesCompetenciaSet();
+    const competEfetivaAtivo = buildCompetenciaEfetivaSQL(excecoesSetAtivo);
+    const latestFatResult = await db.execute(sql.raw(`
+      SELECT DISTINCT (${competEfetivaAtivo}) as compet_efetiva FROM totvs_faturamento tf
+      JOIN planos p ON p.codigo_produto = tf.produto
+      WHERE (${competEfetivaAtivo}) IS NOT NULL AND (${competEfetivaAtivo}) != ''
+      ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
+      LIMIT 1
+    `));
+    const latestFatCompetAtivo = ((latestFatResult as any)[0] || [])[0]?.compet_efetiva;
+    
+    if (latestFatCompetAtivo) {
+      // Parse the latest fat month to get the start date (first day of that month)
+      const [fatMM, fatYYYY] = latestFatCompetAtivo.split('/');
+      const fatStartDate = `${fatYYYY}-${fatMM}-01`;
+      
+      const ativoSemFatResult = await db.execute(sql.raw(`
+        SELECT DISTINCT o.organizacao_id
+        FROM organizacoes o
+        WHERE o.tenant_id IS NOT NULL
+        AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        AND (
+          -- Condition 1: tenant has recent activity (ultima_atividade >= start of latest fat month)
+          EXISTS (
+            SELECT 1 FROM tenant_usage_history tuh
+            WHERE tuh.tenant_id = o.tenant_id
+            AND tuh.ultima_atividade >= '${fatStartDate}'
+          )
+          OR
+          -- Condition 2: has an active contract
+          EXISTS (
+            SELECT 1 FROM organizacoes o2
+            JOIN contratos ct ON ct.codigo_t = o2.codigo_t AND ct.status_contrato = 'ATIVO'
+            JOIN planos p ON p.codigo_produto = ct.codigo_produto
+            WHERE o2.organizacao_id = o.organizacao_id
+          )
+        )
+        -- Must NOT have faturamento in the latest month
+        AND NOT EXISTS (
+          SELECT 1 FROM organizacoes o3
+          JOIN totvs_faturamento tf ON tf.cliente_fatu = o3.codigo_t
+          JOIN planos p ON p.codigo_produto = tf.produto
+          WHERE o3.organizacao_id = o.organizacao_id
+          AND (${competEfetivaAtivo}) = '${latestFatCompetAtivo}'
+          AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+        )
+        -- Exclude orgs where the oldest contract (linked to planos) started in the same month as latest fat
+        -- (just contracted, hasn't billed yet)
+        AND NOT (
+          NOT EXISTS (
+            SELECT 1 FROM organizacoes o4
+            JOIN contratos ct2 ON ct2.codigo_t = o4.codigo_t
+            JOIN planos p2 ON p2.codigo_produto = ct2.codigo_produto
+            WHERE o4.organizacao_id = o.organizacao_id
+            AND ct2.status_contrato = 'ATIVO'
+            AND DATE_FORMAT(ct2.data_assinatura_item, '%m/%Y') != '${latestFatCompetAtivo}'
+          )
+          AND EXISTS (
+            SELECT 1 FROM organizacoes o5
+            JOIN contratos ct3 ON ct3.codigo_t = o5.codigo_t
+            JOIN planos p3 ON p3.codigo_produto = ct3.codigo_produto
+            WHERE o5.organizacao_id = o.organizacao_id
+            AND ct3.status_contrato = 'ATIVO'
+            AND DATE_FORMAT(ct3.data_assinatura_item, '%m/%Y') = '${latestFatCompetAtivo}'
+          )
+        )
+        GROUP BY o.organizacao_id
+      `));
+      ativoSemFaturamentoIds = ((ativoSemFatResult as any)[0] || []).map((r: any) => r.organizacao_id);
+    }
+  }
+
   return {
     semPlanoPrincipal: semPlanoPrincipalIds.length,
     pedidosSemFaturamento: pedidosSemFaturamentoIds.length,
     clienteNaoLocalizado: clienteNaoLocalizadoIds.length,
+    ativoSemFaturamento: ativoSemFaturamentoIds.length,
     semPlanoPrincipalIds,
     pedidosSemFaturamentoIds,
     clienteNaoLocalizadoIds,
+    ativoSemFaturamentoIds,
     latestPedidoMes,
     latestPedidoAno,
   };
@@ -5609,4 +5761,26 @@ export async function getTenantUsageHistory(): Promise<{
     : null;
 
   return { rows, lastImport };
+}
+
+
+// ========== TENANT USAGE HISTORY BY TENANT ==========
+export async function getTenantUsageHistoryByTenant(tenantId: number) {
+  const db = await getDb();
+  if (!db) return [];
+
+  const result = await db.execute(sql`
+    SELECT mes, ano, anuncios, produtos, ultima_atividade, imported_at
+    FROM tenant_usage_history
+    WHERE tenant_id = ${tenantId}
+    ORDER BY ano ASC, mes ASC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    mes: r.mes,
+    ano: r.ano,
+    anuncios: Number(r.anuncios || 0),
+    produtos: Number(r.produtos || 0),
+    ultimaAtividade: r.ultima_atividade ? new Date(r.ultima_atividade).toISOString() : null,
+    importedAt: new Date(r.imported_at).toISOString(),
+  }));
 }

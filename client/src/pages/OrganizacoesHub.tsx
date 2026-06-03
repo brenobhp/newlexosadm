@@ -39,6 +39,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 type SortKey = 'nome' | 'mrr' | 'ultimo_gmv' | 'faturamento' | 'total_clientes';
 type SortDir = 'asc' | 'desc';
@@ -141,6 +147,7 @@ export default function OrganizacoesHub() {
     let semFatUltimoMes = 0;
     let fatSemContrato = 0;
     let divergenciaFatReceita = 0;
+    let ativoSemFaturamento = 0;
     for (const o of orgs as any[]) {
       if (Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null) pedidosSemFat++;
       if (Number(o.tem_contrato_principal) === 1 && getFatScenario(o) !== null && !isContratoNovo(o, latestFatLabel)) contratoSemFat++;
@@ -152,8 +159,10 @@ export default function OrganizacoesHub() {
       const fat = Number(o.faturamento || 0);
       const rec = Number(o.receita_contabil || 0);
       if (fat > 0 && rec > 0 && Math.abs(fat - rec) > 0.10 * Math.max(fat, rec, 0.01)) divergenciaFatReceita++;
+      // Ativo sem faturamento: tem atividade recente OU contrato ativo, mas sem faturamento no último mês
+      if (Number(o.ativo_sem_faturamento) === 1) ativoSemFaturamento++;
     }
-    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato, divergenciaFatReceita };
+    return { pedidosSemFat, contratoSemFat, pedidosSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato, divergenciaFatReceita, ativoSemFaturamento };
   }, [orgs, latestFatLabel]);
 
   const filtered = useMemo(() => {
@@ -177,6 +186,8 @@ export default function OrganizacoesHub() {
         const rec = Number(o.receita_contabil || 0);
         return fat > 0 && rec > 0 && Math.abs(fat - rec) > 0.10 * Math.max(fat, rec, 0.01);
       });
+    } else if (inconsistencia === 'ativoSemFaturamento') {
+      data = data.filter((o: any) => Number(o.ativo_sem_faturamento) === 1);
     }
     // Sort
     data.sort((a: any, b: any) => {
@@ -409,6 +420,9 @@ export default function OrganizacoesHub() {
             </SelectItem>
             <SelectItem value="divergenciaFatReceita">
               Divergência Fat x Receita ({inconsistencyCounts.divergenciaFatReceita})
+            </SelectItem>
+            <SelectItem value="ativoSemFaturamento">
+              Ativo sem faturamento ({inconsistencyCounts.ativoSemFaturamento})
             </SelectItem>
           </SelectContent>
         </Select>
@@ -644,6 +658,12 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showContratos, setShowContratos] = useState(false);
+  const [showUsageHistory, setShowUsageHistory] = useState<'anuncios' | 'produtos' | null>(null);
+  
+  const { data: usageHistory } = trpc.organizacoesHub.usageHistory.useQuery(
+    { tenantId: data?.tenantId ? Number(data.tenantId) : 0 },
+    { enabled: !!showUsageHistory && !!data?.tenantId }
+  );
 
   // Scroll to the right on mount (show recent months)
   useEffect(() => {
@@ -709,6 +729,40 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
               <p className="text-xs font-medium tabular-nums">{data.pedidoColeta > 0 ? formatCurrency(data.pedidoColeta) : '—'}</p>
             </div>
           </div>
+          {/* Dados de Usage (Anúncios/Produtos/Última Atividade) */}
+          {data.usageData && (
+            <div className="pt-1">
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Uso da Plataforma</p>
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="text-muted-foreground">Anúncios</span>
+                  <button
+                    onClick={() => setShowUsageHistory('anuncios')}
+                    className="font-medium tabular-nums text-primary hover:underline cursor-pointer"
+                  >
+                    {data.usageData.anuncios.toLocaleString('pt-BR')}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="text-muted-foreground">Produtos</span>
+                  <button
+                    onClick={() => setShowUsageHistory('produtos')}
+                    className="font-medium tabular-nums text-primary hover:underline cursor-pointer"
+                  >
+                    {data.usageData.produtos.toLocaleString('pt-BR')}
+                  </button>
+                </div>
+                {data.usageData.ultimaAtividade && (
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-muted-foreground">Últ. Atividade</span>
+                    <span className="font-medium tabular-nums">
+                      {new Date(data.usageData.ultimaAtividade).toLocaleDateString('pt-BR')}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {/* Composição Contrato Lexos por agrupador */}
           {data.agrupadorTotals && data.agrupadorTotals.length > 0 && (
             <div className="pt-1">
@@ -900,6 +954,47 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
           </div>
         </div>
       )}
+
+      {/* Dialog de Histórico de Usage */}
+      <Dialog open={!!showUsageHistory} onOpenChange={(open) => !open && setShowUsageHistory(null)}>
+        <DialogContent className="max-w-lg" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>
+              Histórico de {showUsageHistory === 'anuncios' ? 'Anúncios' : 'Produtos'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[400px] overflow-y-auto">
+            {usageHistory && usageHistory.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-xs">Mês/Ano</TableHead>
+                    <TableHead className="text-xs text-right">{showUsageHistory === 'anuncios' ? 'Anúncios' : 'Produtos'}</TableHead>
+                    <TableHead className="text-xs text-right">Últ. Atividade</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {usageHistory.map((row: any, idx: number) => (
+                    <TableRow key={idx}>
+                      <TableCell className="text-xs tabular-nums">
+                        {String(row.mes).padStart(2, '0')}/{row.ano}
+                      </TableCell>
+                      <TableCell className="text-xs text-right tabular-nums font-medium">
+                        {(showUsageHistory === 'anuncios' ? row.anuncios : row.produtos).toLocaleString('pt-BR')}
+                      </TableCell>
+                      <TableCell className="text-xs text-right tabular-nums text-muted-foreground">
+                        {row.ultimaAtividade ? new Date(row.ultimaAtividade).toLocaleDateString('pt-BR') : '—'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-4">Nenhum histórico disponível.</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Contratos Ativos - Collapsible */}
       {data.contratos && data.contratos.length > 0 && (

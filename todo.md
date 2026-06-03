@@ -686,3 +686,11 @@
 - [x] Backend: controle de atividade (não reimportar se última atividade < última importação e já importado antes)
 - [x] Frontend: aba de importação dentro da tela de importações com paste de dados tabulados
 - [x] Frontend: janela de help com a consulta SQL para copiar do Management Studio
+
+## Dados de Usage e Inconsistência "Ativo sem Faturamento" em Organizações Hub
+- [x] Backend: query para buscar dados mais recentes de tenant_usage_history (última atividade, anúncios, produtos) por tenant_id
+- [x] Backend: query para buscar histórico mensal de anúncios/produtos por tenant_id
+- [x] Backend: nova inconsistência "Ativo sem faturamento" (tenant com última atividade posterior ao início do último mês de faturamento disponível OU contrato ativo, mas sem faturamento nesse mês; excluir contratos novos do mesmo mês)
+- [x] Frontend: exibir última atividade, anúncios e produtos na expansão da organização
+- [x] Frontend: modal/dialog com histórico mensal ao clicar nos números de anúncios/produtos
+- [x] Frontend: adicionar opção "Ativo sem faturamento" no filtro de inconsistências

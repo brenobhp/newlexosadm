@@ -73,6 +73,7 @@ import {
   registerFaturamentoFromReceita,
   upsertTenantUsage,
   getTenantUsageHistory,
+  getTenantUsageHistoryByTenant,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -602,6 +603,12 @@ export const appRouter = router({
       .input(z.object({ organizacaoId: z.string(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto') }))
       .query(async ({ input }) => {
         return getOrganizacaoHubDetail(input.organizacaoId, input.tipoFaturamento);
+      }),
+
+    usageHistory: protectedProcedure
+      .input(z.object({ tenantId: z.number() }))
+      .query(async ({ input }) => {
+        return getTenantUsageHistoryByTenant(input.tenantId);
       }),
   }),
 
