@@ -4,25 +4,59 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
-import { Copy, Upload, Trash2 } from "lucide-react";
+import { Copy, Upload, HelpCircle } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
-function parseMonthHeader(header: string): { mes: string; ano: number } | null {
-  const match = header.trim().match(/^([A-Za-z]{3})\/?(\d{4})$/);
-  if (!match) return null;
-  const mesMap: Record<string, string> = {
-    jan: "Jan", fev: "Fev", mar: "Mar", abr: "Abr", mai: "Mai", jun: "Jun",
-    jul: "Jul", ago: "Ago", set: "Set", out: "Out", nov: "Nov", dez: "Dez",
-  };
-  const mes = mesMap[match[1].toLowerCase()];
-  if (!mes) return null;
-  return { mes, ano: parseInt(match[2], 10) };
+interface ParsedRow {
+  tenantId: number;
+  ano: number;
+  mes: number;
+  plataforma: string;
+  isFulfillment: boolean;
+  plataformaLabel: string;
+  valor: number;
 }
+
+const SQL_HELP = `SELECT
+    p.TenantId,
+    YEAR(p.DataAprovacao)                                              AS Ano,
+    MONTH(p.DataAprovacao)                                             AS Mes,
+    pl.Nome                                                            AS Plataforma,
+    i.IsFulfillment,
+    pl.Nome + CASE WHEN i.IsFulfillment = 1 THEN ' Full' ELSE '' END  AS PlataformaLabel,
+    SUM(p.Total)                                                       AS GMV
+FROM Pedido p WITH (NOLOCK)
+INNER JOIN Integracao i  WITH (NOLOCK) ON p.IntegracaoId = i.IntegracaoId
+INNER JOIN Plataforma pl WITH (NOLOCK) ON i.PlataformaId = pl.PlataformaId
+WHERE p.DataAprovacao >= '20250101 00:00:00'
+  AND p.DataAprovacao <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()), 0)
+  AND EXISTS (
+      SELECT 1
+      FROM Entrega e WITH (NOLOCK)
+      WHERE e.PedidoId = p.PedidoId
+  )
+GROUP BY
+    p.TenantId,
+    YEAR(p.DataAprovacao),
+    MONTH(p.DataAprovacao),
+    pl.Nome,
+    i.IsFulfillment
+ORDER BY
+    p.TenantId,
+    Ano,
+    Mes,
+    PlataformaLabel`;
 
 export default function AdminGmvHub() {
   const [pastedText, setPastedText] = useState("");
-  const [parsedData, setParsedData] = useState<{ tenantId: number; values: Record<string, number> }[] | null>(null);
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [mode, setMode] = useState<"overwrite" | "addNew">("addNew");
+  const [parsedData, setParsedData] = useState<ParsedRow[] | null>(null);
+  const [mode, setMode] = useState<"overwrite" | "addNew">("overwrite");
   const [importing, setImporting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -41,28 +75,41 @@ export default function AdminGmvHub() {
       return;
     }
 
-    const headerLine = lines[0].split("\t");
-    // First column is TenantId, rest are month columns
-    const monthHeaders = headerLine.slice(1).filter((h) => parseMonthHeader(h) !== null);
-    setHeaders(monthHeaders);
+    const headerLine = lines[0].split("\t").map(h => h.trim().toLowerCase());
+    const colMap: Record<string, number> = {};
+    headerLine.forEach((h, i) => { colMap[h] = i; });
 
-    const rows: { tenantId: number; values: Record<string, number> }[] = [];
+    // Expected: TenantId, Ano, Mes, Plataforma, IsFulfillment, PlataformaLabel, GMV
+    const tenantIdx = colMap['tenantid'] ?? colMap['tenant_id'] ?? -1;
+    const anoIdx = colMap['ano'] ?? -1;
+    const mesIdx = colMap['mes'] ?? -1;
+    const platIdx = colMap['plataforma'] ?? -1;
+    const fulIdx = colMap['isfulfillment'] ?? colMap['is_fulfillment'] ?? -1;
+    const labelIdx = colMap['plataformalabel'] ?? colMap['plataforma_label'] ?? -1;
+    const gmvIdx = colMap['gmv'] ?? colMap['valor'] ?? -1;
+
+    if (tenantIdx === -1 || anoIdx === -1 || mesIdx === -1 || gmvIdx === -1) {
+      toast.error("Colunas obrigatórias não encontradas: TenantId, Ano, Mes, GMV");
+      return;
+    }
+
+    const rows: ParsedRow[] = [];
     for (let i = 1; i < lines.length; i++) {
       const cols = lines[i].split("\t");
-      const tenantId = parseInt(cols[0], 10);
-      if (isNaN(tenantId)) continue;
+      const tenantId = parseInt(cols[tenantIdx], 10);
+      const ano = parseInt(cols[anoIdx], 10);
+      const mes = parseInt(cols[mesIdx], 10);
+      if (isNaN(tenantId) || isNaN(ano) || isNaN(mes)) continue;
 
-      const values: Record<string, number> = {};
-      for (let j = 1; j < headerLine.length; j++) {
-        const header = headerLine[j];
-        if (!parseMonthHeader(header)) continue;
-        const rawVal = (cols[j] || "0").replace(",", ".");
-        const val = parseFloat(rawVal);
-        if (!isNaN(val)) {
-          values[header.trim()] = val;
-        }
-      }
-      rows.push({ tenantId, values });
+      const plataforma = platIdx >= 0 ? (cols[platIdx] || "").trim() : "";
+      const isFulfillment = fulIdx >= 0 ? (cols[fulIdx]?.trim() === "1" || cols[fulIdx]?.trim().toLowerCase() === "true") : false;
+      const plataformaLabel = labelIdx >= 0 ? (cols[labelIdx] || "").trim() : (plataforma + (isFulfillment ? " Full" : ""));
+      const rawVal = (cols[gmvIdx] || "0").replace(",", ".").replace(/\s/g, "");
+      const valor = parseFloat(rawVal);
+
+      if (isNaN(valor)) continue;
+
+      rows.push({ tenantId, ano, mes, plataforma, isFulfillment, plataformaLabel, valor });
     }
 
     if (rows.length === 0) {
@@ -71,7 +118,8 @@ export default function AdminGmvHub() {
     }
 
     setParsedData(rows);
-    toast.success(`${rows.length} tenants e ${monthHeaders.length} meses identificados`);
+    const uniqueTenants = new Set(rows.map(r => r.tenantId)).size;
+    toast.success(`${rows.length} registros de ${uniqueTenants} tenants identificados`);
   }
 
   async function handleImport() {
@@ -98,16 +146,47 @@ export default function AdminGmvHub() {
     <div className="container py-6 space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">GMV Hub</h1>
-        {existingData && existingData.rows.length > 0 && (
-          <Badge variant="secondary">{existingData.rows.length} tenants • {existingData.months.length} meses</Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {existingData && existingData.rows.length > 0 && (
+            <Badge variant="secondary">{existingData.rows.length} tenants • {existingData.months.length} meses</Badge>
+          )}
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button variant="outline" size="sm">
+                <HelpCircle className="w-4 h-4 mr-1" /> SQL
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-3xl max-h-[80vh] overflow-auto">
+              <DialogHeader>
+                <DialogTitle>Consulta SQL — GMV Hub</DialogTitle>
+              </DialogHeader>
+              <div className="relative">
+                <pre className="bg-muted p-4 rounded-md text-xs font-mono whitespace-pre-wrap overflow-auto max-h-[60vh]">{SQL_HELP}</pre>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="absolute top-2 right-2"
+                  onClick={() => {
+                    navigator.clipboard.writeText(SQL_HELP);
+                    toast.success("SQL copiado!");
+                  }}
+                >
+                  <Copy className="w-3 h-3 mr-1" /> Copiar
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                Execute esta consulta no Management Studio e copie o resultado com header (Ctrl+Shift+C).
+              </p>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Importar GMV</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Cole os dados do Management Studio (Copiar com Header). Primeira coluna: TenantId, demais: meses (ex: Jan/2025, Fev/2025).
+            Cole os dados do Management Studio (Copiar com Header). Colunas: TenantId, Ano, Mes, Plataforma, IsFulfillment, PlataformaLabel, GMV.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -131,8 +210,8 @@ export default function AdminGmvHub() {
                 value={mode}
                 onChange={(e) => setMode(e.target.value as "overwrite" | "addNew")}
               >
+                <option value="overwrite">Sobrescrever existentes</option>
                 <option value="addNew">Apenas adicionar novos</option>
-                <option value="overwrite">Sobrescrever tudo</option>
               </select>
             </div>
           </div>
@@ -140,11 +219,9 @@ export default function AdminGmvHub() {
           {parsedData && (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <Badge variant="default">{parsedData.length} tenants</Badge>
-                <Badge variant="secondary">{headers.length} meses</Badge>
-                <span className="text-xs text-muted-foreground">
-                  Meses: {headers.slice(0, 5).join(", ")}{headers.length > 5 ? `, ... +${headers.length - 5}` : ""}
-                </span>
+                <Badge variant="default">{parsedData.length} registros</Badge>
+                <Badge variant="secondary">{new Set(parsedData.map(r => r.tenantId)).size} tenants</Badge>
+                <Badge variant="secondary">{new Set(parsedData.map(r => r.plataformaLabel)).size} plataformas</Badge>
               </div>
 
               <div className="max-h-60 overflow-auto border rounded">
@@ -152,28 +229,28 @@ export default function AdminGmvHub() {
                   <thead className="bg-muted sticky top-0">
                     <tr>
                       <th className="px-2 py-1 text-left">TenantId</th>
-                      {headers.slice(0, 6).map((h) => (
-                        <th key={h} className="px-2 py-1 text-right">{h}</th>
-                      ))}
-                      {headers.length > 6 && <th className="px-2 py-1 text-right">...</th>}
+                      <th className="px-2 py-1 text-left">Ano</th>
+                      <th className="px-2 py-1 text-left">Mes</th>
+                      <th className="px-2 py-1 text-left">Plataforma</th>
+                      <th className="px-2 py-1 text-center">Full?</th>
+                      <th className="px-2 py-1 text-right">GMV</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {parsedData.slice(0, 10).map((row) => (
-                      <tr key={row.tenantId} className="border-t">
+                    {parsedData.slice(0, 15).map((row, idx) => (
+                      <tr key={idx} className="border-t">
                         <td className="px-2 py-1 font-mono">{row.tenantId}</td>
-                        {headers.slice(0, 6).map((h) => (
-                          <td key={h} className="px-2 py-1 text-right">
-                            {(row.values[h] || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                          </td>
-                        ))}
-                        {headers.length > 6 && <td className="px-2 py-1 text-right text-muted-foreground">...</td>}
+                        <td className="px-2 py-1">{row.ano}</td>
+                        <td className="px-2 py-1">{row.mes}</td>
+                        <td className="px-2 py-1">{row.plataformaLabel}</td>
+                        <td className="px-2 py-1 text-center">{row.isFulfillment ? "Sim" : "Não"}</td>
+                        <td className="px-2 py-1 text-right">{row.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
                       </tr>
                     ))}
-                    {parsedData.length > 10 && (
+                    {parsedData.length > 15 && (
                       <tr className="border-t">
-                        <td colSpan={Math.min(headers.length, 6) + 2} className="px-2 py-1 text-center text-muted-foreground">
-                          ... +{parsedData.length - 10} tenants
+                        <td colSpan={6} className="px-2 py-1 text-center text-muted-foreground">
+                          ... +{parsedData.length - 15} registros
                         </td>
                       </tr>
                     )}
@@ -183,7 +260,7 @@ export default function AdminGmvHub() {
 
               <Button onClick={handleImport} disabled={importing}>
                 <Upload className="w-4 h-4 mr-2" />
-                {importing ? "Importando..." : `Importar ${parsedData.length} tenants`}
+                {importing ? "Importando..." : `Importar ${parsedData.length} registros`}
               </Button>
             </div>
           )}
@@ -193,7 +270,7 @@ export default function AdminGmvHub() {
       {existingData && existingData.rows.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Dados Atuais</CardTitle>
+            <CardTitle className="text-lg">Dados Atuais (Agregado por Tenant/Mês)</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="max-h-80 overflow-auto border rounded">

@@ -180,12 +180,15 @@ export const gmvHub = mysqlTable(
     tenantId: int("tenant_id").notNull(),
     mes: varchar("mes", { length: 3 }).notNull(),
     ano: int("ano").notNull(),
+    plataforma: varchar("plataforma", { length: 100 }).notNull().default(""),
+    isFulfillment: boolean("is_fulfillment").notNull().default(false),
+    plataformaLabel: varchar("plataforma_label", { length: 150 }).notNull().default(""),
     valor: decimal("valor", { precision: 14, scale: 2 }).default("0"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
-    uniqueIndex("uq_gmv_tenant_mes").on(table.tenantId, table.mes, table.ano),
+    uniqueIndex("uq_gmv_tenant_mes_plat").on(table.tenantId, table.mes, table.ano, table.plataforma, table.isFulfillment),
     index("idx_gmv_tenant").on(table.tenantId),
   ]
 );
@@ -203,12 +206,15 @@ export const pedidosHub = mysqlTable(
     tenantId: int("tenant_id").notNull(),
     mes: varchar("mes", { length: 3 }).notNull(),
     ano: int("ano").notNull(),
+    plataforma: varchar("plataforma", { length: 100 }).notNull().default(""),
+    isFulfillment: boolean("is_fulfillment").notNull().default(false),
+    plataformaLabel: varchar("plataforma_label", { length: 150 }).notNull().default(""),
     quantidade: int("quantidade").default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
-    uniqueIndex("uq_pedidos_tenant_mes").on(table.tenantId, table.mes, table.ano),
+    uniqueIndex("uq_pedidos_tenant_mes_plat").on(table.tenantId, table.mes, table.ano, table.plataforma, table.isFulfillment),
     index("idx_pedidos_tenant").on(table.tenantId),
   ]
 );

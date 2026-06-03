@@ -703,3 +703,16 @@
 - [x] Frontend: exibir coluna "Contrato Pai" na tela de Tipo Contrato
 - [x] Backend/Frontend: alterar inconsistência "Pedidos s/ cliente" para "Ativo sem cliente vinculado" (tenants com atividade recente mas sem cliente associado)
 - [x] Frontend: adicionar coluna de última atividade no "Copiar tudo" de Organizações Hub
+
+## Reestruturação Importação Pedidos e GMV (formato com Plataforma)
+- [x] Schema: adicionar colunas plataforma, is_fulfillment, plataforma_label nas tabelas pedidos_hub e gmv_hub
+- [x] Schema: alterar unique constraint para incluir plataforma+fulfillment
+- [x] Backend: atualizar upsertPedidosHub para novo formato (TenantId, Ano, Mes, Plataforma, IsFulfillment, PlataformaLabel, Pedidos)
+- [x] Backend: atualizar upsertGmvHub para novo formato (TenantId, Ano, Mes, Plataforma, IsFulfillment, PlataformaLabel, GMV)
+- [x] Backend: manter retrocompatibilidade — getPedidosHubData e getGmvHubData devem agregar por tenant/mes/ano
+- [x] Backend: manter retrocompatibilidade — getOrganizacoesHub e getOrganizacaoHubDetail devem continuar funcionando
+- [x] Frontend: atualizar tela de importação de Pedidos para novo formato de colunas
+- [x] Frontend: atualizar tela de importação de GMV para novo formato de colunas
+- [x] Frontend: adicionar SQL help na importação de Pedidos
+- [x] Frontend: adicionar SQL help na importação de GMV
+- [x] Testes: garantir que testes existentes continuam passando

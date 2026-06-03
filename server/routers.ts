@@ -240,7 +240,12 @@ export const appRouter = router({
       .input(z.object({
         rows: z.array(z.object({
           tenantId: z.number(),
-          values: z.record(z.string(), z.number()),
+          ano: z.number(),
+          mes: z.number(),
+          plataforma: z.string(),
+          isFulfillment: z.boolean(),
+          plataformaLabel: z.string(),
+          valor: z.number(),
         })),
         mode: z.enum(['overwrite', 'addNew']),
       }))
@@ -252,7 +257,12 @@ export const appRouter = router({
       .input(z.object({
         rows: z.array(z.object({
           tenantId: z.number(),
-          values: z.record(z.string(), z.number()),
+          ano: z.number(),
+          mes: z.number(),
+          plataforma: z.string(),
+          isFulfillment: z.boolean(),
+          plataformaLabel: z.string(),
+          quantidade: z.number(),
         })),
         mode: z.enum(['overwrite', 'addNew']),
       }))

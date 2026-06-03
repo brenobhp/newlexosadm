@@ -907,8 +907,9 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
   const orgData = org[0] || null;
   if (orgData && orgData.tenantId) {
     const pedidosResult = await db.execute(sql`
-      SELECT mes, ano, quantidade FROM pedidos_hub
+      SELECT mes, ano, SUM(quantidade) as quantidade FROM pedidos_hub
       WHERE tenant_id = ${orgData.tenantId}
+      GROUP BY mes, ano
       ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
     `);
     pedidosHub = ((pedidosResult as any)[0] || []).map((r: any) => ({
@@ -916,8 +917,9 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
     }));
 
     const gmvResult = await db.execute(sql`
-      SELECT mes, ano, valor FROM gmv_hub
+      SELECT mes, ano, SUM(CAST(valor AS DECIMAL(14,2))) as valor FROM gmv_hub
       WHERE tenant_id = ${orgData.tenantId}
+      GROUP BY mes, ano
       ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
     `);
     gmvHub = ((gmvResult as any)[0] || []).map((r: any) => ({
@@ -3391,9 +3393,14 @@ function parseMonthHeader(header: string): { mes: string; ano: number } | null {
 }
 
 export interface UpsertGmvParams {
-  rows: { tenantId: number; values: Record<string, number> }[]; // key = "Jan/2025", value = decimal
-  mode: 'overwrite' | 'addNew'; // overwrite = replace all; addNew = only insert new month/tenant combos
+  rows: { tenantId: number; ano: number; mes: number; plataforma: string; isFulfillment: boolean; plataformaLabel: string; valor: number }[];
+  mode: 'overwrite' | 'addNew';
 }
+
+const MES_NUM_TO_ABBR: Record<number, string> = {
+  1: 'Jan', 2: 'Fev', 3: 'Mar', 4: 'Abr', 5: 'Mai', 6: 'Jun',
+  7: 'Jul', 8: 'Ago', 9: 'Set', 10: 'Out', 11: 'Nov', 12: 'Dez',
+};
 
 export async function upsertGmvHub(params: UpsertGmvParams) {
   const db = await getDb();
@@ -3403,41 +3410,38 @@ export async function upsertGmvHub(params: UpsertGmvParams) {
   let updated = 0;
   let skipped = 0;
 
-  // Flatten all rows into tuples
-  const tuples: { tenantId: number; mes: string; ano: number; valor: number }[] = [];
-  for (const row of params.rows) {
-    for (const [monthKey, valor] of Object.entries(row.values)) {
-      const parsed = parseMonthHeader(monthKey);
-      if (!parsed) continue;
-      tuples.push({ tenantId: row.tenantId, mes: parsed.mes, ano: parsed.ano, valor });
-    }
-  }
+  const tuples = params.rows.map(r => ({
+    tenantId: r.tenantId,
+    mes: MES_NUM_TO_ABBR[r.mes] || 'Jan',
+    ano: r.ano,
+    plataforma: r.plataforma,
+    isFulfillment: r.isFulfillment ? 1 : 0,
+    plataformaLabel: r.plataformaLabel,
+    valor: r.valor,
+  }));
 
   if (tuples.length === 0) return { inserted: 0, updated: 0, skipped: 0 };
 
-  // Process in batches of 500
   const BATCH_SIZE = 500;
   for (let i = 0; i < tuples.length; i += BATCH_SIZE) {
     const batch = tuples.slice(i, i + BATCH_SIZE);
 
     if (params.mode === 'overwrite') {
-      // Batch upsert
       const valuesSql = batch.map(t =>
-        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.valor})`
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.valor})`
       );
       await db.execute(sql`
-        INSERT INTO gmv_hub (tenant_id, mes, ano, valor)
+        INSERT INTO gmv_hub (tenant_id, mes, ano, plataforma, is_fulfillment, plataforma_label, valor)
         VALUES ${sql.join(valuesSql, sql`, `)}
-        ON DUPLICATE KEY UPDATE valor = VALUES(valor), updated_at = NOW()
+        ON DUPLICATE KEY UPDATE valor = VALUES(valor), plataforma_label = VALUES(plataforma_label), updated_at = NOW()
       `);
       updated += batch.length;
     } else {
-      // addNew: batch insert ignore (skips duplicates)
       const valuesSql = batch.map(t =>
-        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.valor})`
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.valor})`
       );
       const result = await db.execute(sql`
-        INSERT IGNORE INTO gmv_hub (tenant_id, mes, ano, valor)
+        INSERT IGNORE INTO gmv_hub (tenant_id, mes, ano, plataforma, is_fulfillment, plataforma_label, valor)
         VALUES ${sql.join(valuesSql, sql`, `)}
       `);
       const affectedRows = (result as any)[0]?.affectedRows || 0;
@@ -3461,10 +3465,10 @@ export async function getGmvHubData() {
     mes: r.mes, ano: r.ano,
   }));
 
-  const dataResult = await db.execute(sql`SELECT tenant_id, mes, ano, valor FROM gmv_hub ORDER BY tenant_id, ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez')`);
+  const dataResult = await db.execute(sql`SELECT tenant_id, mes, ano, SUM(CAST(valor AS DECIMAL(14,2))) as valor FROM gmv_hub GROUP BY tenant_id, mes, ano ORDER BY tenant_id, ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez')`);
   const dataRows = (dataResult as any)[0] || [];
 
-  // Group by tenant
+  // Group by tenant (already aggregated by SUM)
   const tenantMap: Record<number, Record<string, number>> = {};
   for (const r of dataRows) {
     if (!tenantMap[r.tenant_id]) tenantMap[r.tenant_id] = {};
@@ -3482,7 +3486,7 @@ export async function getGmvHubData() {
 // ===== Pedidos Hub =====
 
 export interface UpsertPedidosParams {
-  rows: { tenantId: number; values: Record<string, number> }[]; // key = "Jan/2025", value = integer
+  rows: { tenantId: number; ano: number; mes: number; plataforma: string; isFulfillment: boolean; plataformaLabel: string; quantidade: number }[];
   mode: 'overwrite' | 'addNew';
 }
 
@@ -3494,39 +3498,38 @@ export async function upsertPedidosHub(params: UpsertPedidosParams) {
   let updated = 0;
   let skipped = 0;
 
-  // Flatten all rows into tuples
-  const tuples: { tenantId: number; mes: string; ano: number; quantidade: number }[] = [];
-  for (const row of params.rows) {
-    for (const [monthKey, quantidade] of Object.entries(row.values)) {
-      const parsed = parseMonthHeader(monthKey);
-      if (!parsed) continue;
-      tuples.push({ tenantId: row.tenantId, mes: parsed.mes, ano: parsed.ano, quantidade });
-    }
-  }
+  const tuples = params.rows.map(r => ({
+    tenantId: r.tenantId,
+    mes: MES_NUM_TO_ABBR[r.mes] || 'Jan',
+    ano: r.ano,
+    plataforma: r.plataforma,
+    isFulfillment: r.isFulfillment ? 1 : 0,
+    plataformaLabel: r.plataformaLabel,
+    quantidade: r.quantidade,
+  }));
 
   if (tuples.length === 0) return { inserted: 0, updated: 0, skipped: 0 };
 
-  // Process in batches of 500
   const BATCH_SIZE = 500;
   for (let i = 0; i < tuples.length; i += BATCH_SIZE) {
     const batch = tuples.slice(i, i + BATCH_SIZE);
 
     if (params.mode === 'overwrite') {
       const valuesSql = batch.map(t =>
-        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.quantidade})`
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.quantidade})`
       );
       await db.execute(sql`
-        INSERT INTO pedidos_hub (tenant_id, mes, ano, quantidade)
+        INSERT INTO pedidos_hub (tenant_id, mes, ano, plataforma, is_fulfillment, plataforma_label, quantidade)
         VALUES ${sql.join(valuesSql, sql`, `)}
-        ON DUPLICATE KEY UPDATE quantidade = VALUES(quantidade), updated_at = NOW()
+        ON DUPLICATE KEY UPDATE quantidade = VALUES(quantidade), plataforma_label = VALUES(plataforma_label), updated_at = NOW()
       `);
       updated += batch.length;
     } else {
       const valuesSql = batch.map(t =>
-        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.quantidade})`
+        sql`(${t.tenantId}, ${t.mes}, ${t.ano}, ${t.plataforma}, ${t.isFulfillment}, ${t.plataformaLabel}, ${t.quantidade})`
       );
       const result = await db.execute(sql`
-        INSERT IGNORE INTO pedidos_hub (tenant_id, mes, ano, quantidade)
+        INSERT IGNORE INTO pedidos_hub (tenant_id, mes, ano, plataforma, is_fulfillment, plataforma_label, quantidade)
         VALUES ${sql.join(valuesSql, sql`, `)}
       `);
       const affectedRows = (result as any)[0]?.affectedRows || 0;
@@ -3550,7 +3553,7 @@ export async function getPedidosHubData() {
     mes: r.mes, ano: r.ano,
   }));
 
-  const dataResult = await db.execute(sql`SELECT tenant_id, mes, ano, quantidade FROM pedidos_hub ORDER BY tenant_id, ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez')`);
+  const dataResult = await db.execute(sql`SELECT tenant_id, mes, ano, SUM(quantidade) as quantidade FROM pedidos_hub GROUP BY tenant_id, mes, ano ORDER BY tenant_id, ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez')`);
   const dataRows = (dataResult as any)[0] || [];
 
   const tenantMap: Record<number, Record<string, number>> = {};
@@ -3716,9 +3719,10 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       ) ranked WHERE rn = 1
     ) plano_agg ON plano_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
-      SELECT tenant_id, valor
+      SELECT tenant_id, SUM(CAST(valor AS DECIMAL(14,2))) as valor
       FROM gmv_hub
       WHERE mes = ${latestGmvMes} AND ano = ${latestGmvAno}
+      GROUP BY tenant_id
     ) gmv_agg ON gmv_agg.tenant_id = base.tenant_id
     LEFT JOIN (
       SELECT 
@@ -3991,20 +3995,22 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     .map(([agrupador, total]) => ({ agrupador, total }))
     .sort((a, b) => b.total - a.total);
 
-  // Get pedidos
+  // Get pedidos (aggregated across platforms)
   const pedidosResult = await db.execute(sql`
-    SELECT mes, ano, quantidade FROM pedidos_hub
+    SELECT mes, ano, SUM(quantidade) as quantidade FROM pedidos_hub
     WHERE tenant_id = ${org.tenant_id}
+    GROUP BY mes, ano
     ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
   `);
   const pedidos = ((pedidosResult as any)[0] || []).map((r: any) => ({
     mes: r.mes, ano: r.ano, quantidade: Number(r.quantidade || 0),
   }));
 
-  // Get GMV
+  // Get GMV (aggregated across platforms)
   const gmvResult = await db.execute(sql`
-    SELECT mes, ano, valor FROM gmv_hub
+    SELECT mes, ano, SUM(CAST(valor AS DECIMAL(14,2))) as valor FROM gmv_hub
     WHERE tenant_id = ${org.tenant_id}
+    GROUP BY mes, ano
     ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
   `);
   const gmv = ((gmvResult as any)[0] || []).map((r: any) => ({
@@ -4131,21 +4137,21 @@ export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges
   if (erpFilter && erpFilter.length > 0) {
     // Filter: only tenants that have at least one of the selected ERPs
     gmvResult = await db.execute(sql`
-      SELECT g.tenant_id, g.valor
+      SELECT g.tenant_id, SUM(CAST(g.valor AS DECIMAL(14,2))) as valor
       FROM gmv_hub g
       INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
       INNER JOIN erp_integracoes e ON e.tenant_id = g.tenant_id
-      WHERE g.mes = ${mes} AND g.ano = ${ano} AND g.valor > 0
+      WHERE g.mes = ${mes} AND g.ano = ${ano} AND CAST(g.valor AS DECIMAL(14,2)) > 0
         AND e.nome IN (${sql.join(erpFilter.map(e => sql`${e}`), sql`, `)})
-      GROUP BY g.tenant_id, g.valor
+      GROUP BY g.tenant_id
     `);
   } else {
     gmvResult = await db.execute(sql`
-      SELECT g.tenant_id, g.valor
+      SELECT g.tenant_id, SUM(CAST(g.valor AS DECIMAL(14,2))) as valor
       FROM gmv_hub g
       INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
-      WHERE g.mes = ${mes} AND g.ano = ${ano} AND g.valor > 0
-      GROUP BY g.tenant_id, g.valor
+      WHERE g.mes = ${mes} AND g.ano = ${ano} AND CAST(g.valor AS DECIMAL(14,2)) > 0
+      GROUP BY g.tenant_id
     `);
   }
   const rows = (gmvResult as any)[0] || [];
