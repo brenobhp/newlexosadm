@@ -1219,14 +1219,14 @@ export default function Analytics() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Pizza GMV por Canal */}
+              {/* GMV por Canal - Barras Horizontais */}
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base">GMV por Canal</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {loadingGmvCanal ? (
-                    <Skeleton className="h-[300px] w-full" />
+                    <Skeleton className="h-[350px] w-full" />
                   ) : (() => {
                     const filtered = (gmvByCanal || []).filter((c: any) =>
                       selectedCanais.length === 0 || selectedCanais.includes(c.canal)
@@ -1234,25 +1234,46 @@ export default function Analytics() {
                     const total = filtered.reduce((s: number, c: any) => s + c.gmvTotal, 0);
                     if (filtered.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
                     return (
-                      <ResponsiveContainer width="100%" height={300}>
-                        <PieChart>
-                          <Pie
-                            data={filtered.map((c: any) => ({ name: c.canal, value: c.gmvTotal }))}
-                            cx="50%"
-                            cy="50%"
-                            outerRadius={100}
-                            dataKey="value"
-                            label={({ name, percent }) => `${name} (${(percent * 100).toFixed(1)}%)`}
-                            labelLine={true}
-                          >
-                            {filtered.map((_: any, idx: number) => (
-                              <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                          <Legend />
-                        </PieChart>
-                      </ResponsiveContainer>
+                      <div className="overflow-auto max-h-[400px]">
+                        <table className="w-full text-sm">
+                          <thead className="sticky top-0 bg-background">
+                            <tr className="border-b">
+                              <th className="text-left py-2 px-2 font-medium">Canal</th>
+                              <th className="text-right py-2 px-2 font-medium">GMV</th>
+                              <th className="text-right py-2 px-2 font-medium">%</th>
+                              <th className="text-left py-2 px-2 font-medium w-[140px]"></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filtered.map((row: any, i: number) => {
+                              const pct = total > 0 ? ((row.gmvTotal / total) * 100).toFixed(1) : '0.0';
+                              return (
+                                <tr key={i} className="border-b border-border/50 hover:bg-accent/30">
+                                  <td className="py-2 px-2 font-medium">{row.canal}</td>
+                                  <td className="text-right py-2 px-2 font-mono text-xs">{formatCurrency(row.gmvTotal)}</td>
+                                  <td className="text-right py-2 px-2 font-mono">{pct}%</td>
+                                  <td className="py-2 px-2">
+                                    <div className="w-full bg-muted rounded-full h-2.5">
+                                      <div
+                                        className="h-2.5 rounded-full transition-all"
+                                        style={{ width: `${Math.min(Number(pct), 100)}%`, backgroundColor: COLORS[i % COLORS.length] }}
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                          <tfoot className="border-t-2">
+                            <tr className="font-medium">
+                              <td className="py-2 px-2">Total</td>
+                              <td className="text-right py-2 px-2 font-mono text-xs">{formatCurrency(total)}</td>
+                              <td className="text-right py-2 px-2">100%</td>
+                              <td></td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
                     );
                   })()}
                 </CardContent>
@@ -1265,21 +1286,21 @@ export default function Analytics() {
                 </CardHeader>
                 <CardContent>
                   {loadingClientesCanal ? (
-                    <Skeleton className="h-[300px] w-full" />
+                    <Skeleton className="h-[350px] w-full" />
                   ) : (() => {
                     const filtered = (clientesByCanal || []).filter((c: any) =>
                       selectedCanais.length === 0 || selectedCanais.includes(c.canal)
                     );
                     if (filtered.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
                     return (
-                      <div className="overflow-auto max-h-[350px]">
+                      <div className="overflow-auto max-h-[400px]">
                         <table className="w-full text-sm">
                           <thead className="sticky top-0 bg-background">
                             <tr className="border-b">
                               <th className="text-left py-2 px-2 font-medium">Canal</th>
                               <th className="text-right py-2 px-2 font-medium">Clientes</th>
                               <th className="text-right py-2 px-2 font-medium">%</th>
-                              <th className="text-left py-2 px-2 font-medium w-[120px]"></th>
+                              <th className="text-left py-2 px-2 font-medium w-[140px]"></th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1289,9 +1310,9 @@ export default function Analytics() {
                                 <td className="text-right py-2 px-2 font-mono">{row.clientes}</td>
                                 <td className="text-right py-2 px-2 font-mono">{row.percentual}%</td>
                                 <td className="py-2 px-2">
-                                  <div className="w-full bg-muted rounded-full h-2">
+                                  <div className="w-full bg-muted rounded-full h-2.5">
                                     <div
-                                      className="h-2 rounded-full"
+                                      className="h-2.5 rounded-full transition-all"
                                       style={{ width: `${Math.min(row.percentual, 100)}%`, backgroundColor: COLORS[i % COLORS.length] }}
                                     />
                                   </div>
@@ -1316,14 +1337,14 @@ export default function Analytics() {
               </Card>
             </div>
 
-            {/* Evolução GMV por Canal ao longo do tempo - full width */}
+            {/* Evolução GMV por Canal - Stacked Area Chart */}
             <Card className="mt-6">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Evolução do GMV por Canal</CardTitle>
+                <CardTitle className="text-base">Evolução do GMV por Canal (Empilhado)</CardTitle>
               </CardHeader>
               <CardContent>
                 {loadingGmvTimeline ? (
-                  <Skeleton className="h-[350px] w-full" />
+                  <Skeleton className="h-[400px] w-full" />
                 ) : (() => {
                   const raw = gmvByCanalTimeline || [];
                   const canais = [...new Set(raw.map((r: any) => r.canal))] as string[];
@@ -1332,7 +1353,6 @@ export default function Analytics() {
                   );
                   if (filteredCanais.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
 
-                  // Build timeline data: each point = { label: 'Jan/25', canal1: gmv, canal2: gmv, ... }
                   const MES_ORDER = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
                   const timeKeys = [...new Set(raw.map((r: any) => `${r.mes}/${r.ano}`))] as string[];
                   timeKeys.sort((a: string, b: string) => {
@@ -1345,33 +1365,64 @@ export default function Analytics() {
                   const chartData = timeKeys.map((key: string) => {
                     const [mes, ano] = key.split('/');
                     const point: any = { label: `${mes}/${String(ano).slice(2)}` };
+                    let total = 0;
                     filteredCanais.forEach((canal: string) => {
                       const match = raw.find((r: any) => r.canal === canal && r.mes === mes && r.ano === Number(ano));
-                      point[canal] = match ? match.gmv : 0;
+                      const val = match ? match.gmv : 0;
+                      point[canal] = val;
+                      total += val;
                     });
+                    point._total = total;
                     return point;
                   });
 
                   return (
-                    <ResponsiveContainer width="100%" height={350}>
-                      <LineChart data={chartData}>
+                    <ResponsiveContainer width="100%" height={400}>
+                      <AreaChart data={chartData}>
                         <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
                         <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                        <YAxis tickFormatter={(v) => `R$ ${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} />
-                        <Tooltip content={<MultiLineTooltip />} />
+                        <YAxis tickFormatter={(v) => `R$ ${(v / 1000000).toFixed(1)}M`} tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          content={({ active, payload, label }: any) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const total = payload.reduce((s: number, p: any) => s + (p.value || 0), 0);
+                            // Sort by value descending
+                            const sorted = [...payload].sort((a: any, b: any) => (b.value || 0) - (a.value || 0));
+                            return (
+                              <div className="bg-background border border-border rounded-lg p-3 shadow-lg max-h-[300px] overflow-auto">
+                                <p className="font-medium text-sm mb-1">{label}</p>
+                                <p className="text-xs text-muted-foreground mb-2">Total: {formatCurrency(total)}</p>
+                                {sorted.map((entry: any, idx: number) => {
+                                  const pct = total > 0 ? ((entry.value / total) * 100).toFixed(1) : '0.0';
+                                  return (
+                                    <div key={idx} className="flex items-center justify-between gap-4 text-xs py-0.5">
+                                      <span className="flex items-center gap-1.5">
+                                        <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ backgroundColor: entry.color }} />
+                                        {entry.name}
+                                      </span>
+                                      <span className="font-mono whitespace-nowrap">
+                                        {formatCurrency(entry.value)} ({pct}%)
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+                          }}
+                        />
                         <Legend />
                         {filteredCanais.map((canal: string, idx: number) => (
-                          <Line
+                          <Area
                             key={canal}
                             type="monotone"
                             dataKey={canal}
+                            stackId="1"
                             stroke={COLORS[idx % COLORS.length]}
-                            strokeWidth={2}
-                            dot={{ r: 3 }}
-                            activeDot={{ r: 5 }}
+                            fill={COLORS[idx % COLORS.length]}
+                            fillOpacity={0.7}
                           />
                         ))}
-                      </LineChart>
+                      </AreaChart>
                     </ResponsiveContainer>
                   );
                 })()}

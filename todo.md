@@ -737,3 +737,9 @@
 - [x] Frontend: gráfico evolução GMV por canal ao longo do tempo
 - [x] Frontend: gráfico % clientes ativos por canal (% + número)
 - [x] Frontend: filtro para selecionar quais canais exibir nas visualizações
+
+## Melhorias Gráficos por Canal (HUB Analytics)
+- [x] Substituir gráfico pizza GMV por canal por visualização mais legível (barras horizontais ou tabela com barra)
+- [x] Gráfico evolução GMV: tornar empilhado (stacked area) mostrando total por mês
+- [x] Gráfico evolução GMV: MultiSelect para escolher quais canais visualizar
+- [x] Tooltip do gráfico evolução: mostrar % de representatividade de cada canal além do valor
