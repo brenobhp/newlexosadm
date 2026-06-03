@@ -196,6 +196,7 @@ export default function Analytics() {
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
   const { data: gmvByCanalTimeline, isLoading: loadingGmvTimeline } = trpc.analytics.hubGmvByCanalTimeline.useQuery();
   const { data: clientesByCanal, isLoading: loadingClientesCanal } = trpc.analytics.hubClientesByCanal.useQuery();
+  const { data: clientesAtivosPorMes, isLoading: loadingAtivosHubMes } = trpc.analytics.hubClientesAtivosPorMes.useQuery();
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -1202,6 +1203,47 @@ export default function Analytics() {
               </Card>
             </div>
           )}
+
+          {/* ===== CLIENTES ATIVOS HUB POR MÊS ===== */}
+          <Card className="mt-8">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Clientes Ativos Hub por Mês</CardTitle>
+              <p className="text-xs text-muted-foreground">Clientes com pedidos, faturamento ou contrato pai ativo no mês (a partir de Jan/2026)</p>
+            </CardHeader>
+            <CardContent>
+              {loadingAtivosHubMes ? (
+                <Skeleton className="h-[300px] w-full" />
+              ) : (() => {
+                const data = (clientesAtivosPorMes || []) as { mes: string; ano: number; ativos: number }[];
+                if (data.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+                const chartData = data.map((d) => ({
+                  label: `${d.mes}/${String(d.ano).slice(2)}`,
+                  ativos: d.ativos,
+                }));
+                return (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip
+                        content={({ active, payload, label }: any) => {
+                          if (!active || !payload || !payload.length) return null;
+                          return (
+                            <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
+                              <p className="font-medium text-sm">{label}</p>
+                              <p className="text-sm mt-1">Clientes Ativos: <span className="font-mono font-semibold">{payload[0].value}</span></p>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar dataKey="ativos" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                );
+              })()}
+            </CardContent>
+          </Card>
 
           {/* ===== GRÁFICOS POR CANAL ===== */}
           <div className="mt-8">

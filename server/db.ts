@@ -6128,3 +6128,86 @@ export async function getClientesAtivosByCanal() {
     })),
   };
 }
+
+/**
+ * Clientes ativos Hub por mês (a partir de Jan/2026)
+ * Definição padronizada de "ativo no mês M":
+ * - Pedidos no mês M (pedidos_hub)
+ * - OU faturamento no mês M ou meses subsequentes (totvs_faturamento com plano vinculado)
+ * - OU contrato pai ativo no mês M (data_assinatura_item <= fim do mês M e status ativo ou cancelado após o mês M)
+ * Considera apenas clientes do produto Hub (tenants com organizacao vinculada)
+ * Retorna: [{ mes: string, ano: number, ativos: number }]
+ */
+export async function getClientesAtivosHubPorMes() {
+  const db = await getDb();
+  if (!db) return [];
+
+  // Gerar lista de meses de Jan/2026 até o mês atual
+  const meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1; // 1-12
+  
+  const periods: { mes: string; ano: number; mesNum: number }[] = [];
+  for (let ano = 2026; ano <= currentYear; ano++) {
+    const startMonth = 1;
+    const endMonth = ano === currentYear ? currentMonth : 12;
+    for (let m = startMonth; m <= endMonth; m++) {
+      periods.push({ mes: meses[m - 1], ano, mesNum: m });
+    }
+  }
+
+  if (periods.length === 0) return [];
+
+  // Para cada mês, contar tenants ativos distintos usando os 3 critérios
+  const results: { mes: string; ano: number; ativos: number }[] = [];
+
+  for (const period of periods) {
+    const { mes, ano, mesNum } = period;
+    const startOfMonth = `${ano}-${String(mesNum).padStart(2, '0')}-01`;
+    const endOfMonth = mesNum === 12 
+      ? `${ano + 1}-01-01` 
+      : `${ano}-${String(mesNum + 1).padStart(2, '0')}-01`;
+
+    // Competência no formato MM/YYYY
+    const competMes = `${String(mesNum).padStart(2, '0')}/${ano}`;
+
+    const countResult = await db.execute(sql.raw(`
+      SELECT COUNT(DISTINCT active_tenants.tenant_id) AS total FROM (
+        -- Critério 1: Teve pedidos no mês
+        SELECT DISTINCT ph.tenant_id
+        FROM pedidos_hub ph
+        WHERE ph.mes = '${mes}' AND ph.ano = ${ano} AND ph.quantidade > 0
+        AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        UNION
+        -- Critério 2: Teve faturamento no mês OU em meses subsequentes
+        SELECT DISTINCT o.tenant_id
+        FROM organizacoes o
+        JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+        JOIN planos p ON p.codigo_produto = tf.produto
+        WHERE o.tenant_id IS NOT NULL
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+        AND (
+          tf.compet = '${competMes}'
+          OR (tf.compet != '' AND CONCAT(SUBSTRING(tf.compet, 4, 4), SUBSTRING(tf.compet, 1, 2)) >= '${ano}${String(mesNum).padStart(2, '0')}')
+        )
+        AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        UNION
+        -- Critério 3: Contrato pai ativo no mês (assinado antes do fim do mês e ativo ou cancelado após o mês)
+        SELECT DISTINCT o.tenant_id
+        FROM organizacoes o
+        JOIN contratos ct ON ct.codigo_t = o.codigo_t
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
+        WHERE o.tenant_id IS NOT NULL
+        AND ct.data_assinatura_item < '${endOfMonth}'
+        AND (ct.status_contrato = 'ATIVO' OR (ct.status_contrato != 'ATIVO' AND ct.data_situacao >= '${startOfMonth}'))
+        AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      ) active_tenants
+    `));
+
+    const total = Number((countResult as any)[0]?.[0]?.total || 0);
+    results.push({ mes, ano, ativos: total });
+  }
+
+  return results;
+}

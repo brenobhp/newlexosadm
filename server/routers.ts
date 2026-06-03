@@ -80,6 +80,7 @@ import {
   getGmvTotalByCanal,
   getGmvByCanalTimeline,
   getClientesAtivosByCanal,
+  getClientesAtivosHubPorMes,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -528,6 +529,10 @@ export const appRouter = router({
     hubClientesByCanal: protectedProcedure
       .query(async () => {
         return getClientesAtivosByCanal();
+      }),
+    hubClientesAtivosPorMes: protectedProcedure
+      .query(async () => {
+        return getClientesAtivosHubPorMes();
       }),
   }),
 

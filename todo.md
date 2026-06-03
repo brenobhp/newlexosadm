@@ -750,3 +750,7 @@
 - [x] Tabela "Clientes Ativos por Canal": usar definição padronizada de cliente ativo
 - [x] Padronizar definição de cliente ativo em toda a aplicação
 - [x] Atualizar skill com regras de cliente ativo (hoje e por mês)
+
+## Gráfico Clientes Ativos Hub por Mês
+- [x] Backend: query de clientes ativos Hub por mês (Jan/2026+), usando definição padronizada (pedidos no mês OU faturamento no mês/subsequentes OU contrato pai ativo no mês)
+- [x] Frontend: gráfico de linha/barras na aba HUB do Analytics mostrando evolução de clientes ativos por mês
