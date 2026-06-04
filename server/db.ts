@@ -6087,11 +6087,11 @@ export async function getClientesAtivosByCanal() {
       )
       AND tuh.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       UNION
-      -- Critério 2: Faturamento na competência mais recente
+      -- Critério 2: Faturamento de contrato pai na competência mais recente
       SELECT DISTINCT o.tenant_id
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
-      JOIN planos p ON p.codigo_produto = tf.produto
+      JOIN planos p ON p.codigo_produto = tf.produto AND p.contrato_pai = 1
       WHERE o.tenant_id IS NOT NULL
       AND tf.compet = (SELECT MAX(tf2.compet) FROM totvs_faturamento tf2 WHERE tf2.compet != '')
       AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
