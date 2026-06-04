@@ -81,6 +81,7 @@ import {
   getGmvByCanalTimeline,
   getClientesAtivosByCanal,
   getClientesAtivosHubPorMes,
+  getVariacaoAtivosHubMensal,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -533,6 +534,11 @@ export const appRouter = router({
     hubClientesAtivosPorMes: protectedProcedure
       .query(async () => {
         return getClientesAtivosHubPorMes();
+      }),
+    hubVariacaoAtivosMensal: protectedProcedure
+      .input(z.object({ mes: z.string(), ano: z.number() }))
+      .query(async ({ input }) => {
+        return getVariacaoAtivosHubMensal(input.mes, input.ano);
       }),
   }),
 

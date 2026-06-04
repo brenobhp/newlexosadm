@@ -191,12 +191,17 @@ export default function Analytics() {
   const [hubDataInicio, setHubDataInicio] = useState<string>('');
   const [hubDataFim, setHubDataFim] = useState<string>('');
   const [selectedCanais, setSelectedCanais] = useState<string[]>([]);
+  const [hubVariacaoMes, setHubVariacaoMes] = useState<{ mes: string; ano: number } | null>(null);
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
   const { data: gmvByCanalTimeline, isLoading: loadingGmvTimeline } = trpc.analytics.hubGmvByCanalTimeline.useQuery();
   const { data: clientesByCanal, isLoading: loadingClientesCanal } = trpc.analytics.hubClientesByCanal.useQuery();
   const { data: clientesAtivosPorMes, isLoading: loadingAtivosHubMes } = trpc.analytics.hubClientesAtivosPorMes.useQuery();
+  const { data: hubVariacaoData, isLoading: loadingHubVariacao } = trpc.analytics.hubVariacaoAtivosMensal.useQuery(
+    { mes: hubVariacaoMes?.mes || '', ano: hubVariacaoMes?.ano || 2026 },
+    { enabled: !!hubVariacaoMes }
+  );
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -1216,30 +1221,51 @@ export default function Analytics() {
               ) : (() => {
                 const data = (clientesAtivosPorMes || []) as { mes: string; ano: number; ativos: number }[];
                 if (data.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
-                const chartData = data.map((d) => ({
-                  label: `${d.mes}/${String(d.ano).slice(2)}`,
-                  ativos: d.ativos,
-                }));
+                const chartData = data.map((d, idx) => {
+                  const prev = idx > 0 ? data[idx - 1].ativos : null;
+                  const variacao = prev !== null ? d.ativos - prev : null;
+                  return {
+                    label: `${d.mes}/${String(d.ano).slice(2)}`,
+                    ativos: d.ativos,
+                    mes: d.mes,
+                    ano: d.ano,
+                    variacao,
+                  };
+                });
                 return (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip
-                        content={({ active, payload, label }: any) => {
-                          if (!active || !payload || !payload.length) return null;
-                          return (
-                            <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
-                              <p className="font-medium text-sm">{label}</p>
-                              <p className="text-sm mt-1">Organizações Ativas: <span className="font-mono font-semibold">{payload[0].value}</span></p>
-                            </div>
-                          );
-                        }}
-                      />
-                      <Bar dataKey="ativos" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-2 text-center">Clique em uma barra para ver quem entrou e saiu</p>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <BarChart data={chartData} onClick={(e: any) => {
+                        if (e && e.activePayload && e.activePayload[0]) {
+                          const d = e.activePayload[0].payload;
+                          setHubVariacaoMes({ mes: d.mes, ano: d.ano });
+                        }
+                      }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          content={({ active, payload, label }: any) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const d = payload[0].payload;
+                            return (
+                              <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
+                                <p className="font-medium text-sm">{label}</p>
+                                <p className="text-sm mt-1">Organizações Ativas: <span className="font-mono font-semibold">{d.ativos}</span></p>
+                                {d.variacao !== null && (
+                                  <p className={`text-sm mt-1 font-medium ${d.variacao >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                    Variação: {d.variacao >= 0 ? '+' : ''}{d.variacao}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar dataKey="ativos" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} className="cursor-pointer" />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
                 );
               })()}
             </CardContent>
@@ -1805,6 +1831,135 @@ export default function Analytics() {
               <div className="border-t p-3 text-sm font-medium text-right">
                 Total: {formatCurrency(detailData.reduce((s, i) => s + i.mrrTotal, 0))} ({detailData.length} {detailData.length === 1 ? 'cliente' : 'clientes'})
               </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog de Variação de Ativos Hub por Mês */}
+      <Dialog open={!!hubVariacaoMes} onOpenChange={(open) => { if (!open) setHubVariacaoMes(null); }}>
+        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw] max-h-[85vh] overflow-hidden flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              Variação de Organizações Ativas
+              {hubVariacaoData && (
+                <span className="text-muted-foreground font-normal text-sm">
+                  {hubVariacaoData.mesAnterior} → {hubVariacaoData.mesAtual}
+                </span>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          {hubVariacaoData && (hubVariacaoData.entraram.length > 0 || hubVariacaoData.sairam.length > 0) && (
+            <div className="flex justify-end px-4 pb-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  const headers = ['Tipo', 'Tenant ID', 'Organização', 'Clientes'];
+                  const rows = [
+                    ...hubVariacaoData.entraram.map(item => ['Entrou', item.tenant_id, item.nome_organizacao, item.nomes_clientes]),
+                    ...hubVariacaoData.sairam.map(item => ['Saiu', item.tenant_id, item.nome_organizacao, item.nomes_clientes]),
+                  ];
+                  copyTableToClipboard(headers, rows);
+                }}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Copiar para área de transferência
+              </Button>
+            </div>
+          )}
+          <div className="flex-1 min-h-0 overflow-y-auto drill-down-scroll">
+            {loadingHubVariacao ? (
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+              </div>
+            ) : hubVariacaoData ? (
+              <div className="space-y-6 p-4">
+                {/* Resumo */}
+                <div className="flex gap-4">
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-green-50 border border-green-200">
+                    <span className="text-green-700 font-semibold text-lg">+{hubVariacaoData.entraram.length}</span>
+                    <span className="text-green-700 text-sm">entraram</span>
+                  </div>
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-red-50 border border-red-200">
+                    <span className="text-red-700 font-semibold text-lg">-{hubVariacaoData.sairam.length}</span>
+                    <span className="text-red-700 text-sm">saíram</span>
+                  </div>
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted border">
+                    <span className="font-semibold text-lg">{hubVariacaoData.entraram.length - hubVariacaoData.sairam.length >= 0 ? '+' : ''}{hubVariacaoData.entraram.length - hubVariacaoData.sairam.length}</span>
+                    <span className="text-sm text-muted-foreground">líquido</span>
+                  </div>
+                </div>
+
+                {/* Tabela Saíram */}
+                {hubVariacaoData.sairam.length > 0 && (
+                  <div>
+                    <h4 className="font-semibold text-red-700 mb-2 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-red-500"></span>
+                      Saíram ({hubVariacaoData.sairam.length})
+                    </h4>
+                    <div className="border rounded-lg overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="w-[100px]">Tenant ID</TableHead>
+                            <TableHead>Organização</TableHead>
+                            <TableHead>Clientes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {hubVariacaoData.sairam.map((item) => (
+                            <TableRow key={item.tenant_id}>
+                              <TableCell className="font-mono text-xs">{item.tenant_id}</TableCell>
+                              <TableCell className="font-medium">{item.nome_organizacao}</TableCell>
+                              <TableCell className="text-sm text-muted-foreground">{item.nomes_clientes || '-'}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Tabela Entraram */}
+                {hubVariacaoData.entraram.length > 0 && (
+                  <div>
+                    <h4 className="font-semibold text-green-700 mb-2 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-green-500"></span>
+                      Entraram ({hubVariacaoData.entraram.length})
+                    </h4>
+                    <div className="border rounded-lg overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="w-[100px]">Tenant ID</TableHead>
+                            <TableHead>Organização</TableHead>
+                            <TableHead>Clientes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {hubVariacaoData.entraram.map((item) => (
+                            <TableRow key={item.tenant_id}>
+                              <TableCell className="font-mono text-xs">{item.tenant_id}</TableCell>
+                              <TableCell className="font-medium">{item.nome_organizacao}</TableCell>
+                              <TableCell className="text-sm text-muted-foreground">{item.nomes_clientes || '-'}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                )}
+
+                {hubVariacaoData.entraram.length === 0 && hubVariacaoData.sairam.length === 0 && (
+                  <p className="text-muted-foreground text-center py-8">Nenhuma variação entre os meses (ou este é o primeiro mês disponível)</p>
+                )}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">Selecione um mês no gráfico para ver a variação</p>
             )}
           </div>
         </DialogContent>

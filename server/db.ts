@@ -6234,3 +6234,152 @@ export async function getClientesAtivosHubPorMes() {
 
   return results;
 }
+
+/**
+ * Variação de organizações ativas Hub entre dois meses consecutivos.
+ * Retorna a lista de tenants que entraram (novos) e que saíram (churns).
+ * Usa os mesmos 3 critérios de "ativo no mês" do gráfico de ativos por mês.
+ */
+export async function getVariacaoAtivosHubMensal(mesRef: string, anoRef: number) {
+  const db = await getDb();
+  if (!db) return { entraram: [], sairam: [] };
+
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
+
+  const meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const mesIdx = meses.indexOf(mesRef);
+  if (mesIdx < 0) return { entraram: [], sairam: [] };
+
+  const mesNum = mesIdx + 1;
+
+  // Mês anterior
+  let mesAntNum: number, anoAnt: number;
+  if (mesNum === 1) {
+    mesAntNum = 12;
+    anoAnt = anoRef - 1;
+  } else {
+    mesAntNum = mesNum - 1;
+    anoAnt = anoRef;
+  }
+  const mesAntNome = meses[mesAntNum - 1];
+
+  // Helper para gerar a query de tenants ativos em um mês
+  function buildActiveTenantQuery(mes: string, ano: number, mNum: number): string {
+    const startOfMonth = `${ano}-${String(mNum).padStart(2, '0')}-01`;
+    const endOfMonth = mNum === 12
+      ? `${ano + 1}-01-01`
+      : `${ano}-${String(mNum + 1).padStart(2, '0')}-01`;
+    const competMes = `${String(mNum).padStart(2, '0')}/${ano}`;
+    const anoMes = `${ano}${String(mNum).padStart(2, '0')}`;
+    const competEfetivaTf2 = competEfetiva.replace(/tf\./g, 'tf2.');
+
+    return `
+      SELECT DISTINCT active_t.tenant_id FROM (
+        -- Critério 1: Pedidos no mês
+        SELECT DISTINCT ph.tenant_id
+        FROM pedidos_hub ph
+        WHERE ph.mes = '${mes}' AND ph.ano = ${ano} AND ph.quantidade > 0
+        AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        UNION
+        -- Critério 2: Faturamento contrato pai >= mês (com validação)
+        SELECT DISTINCT o.tenant_id
+        FROM organizacoes o
+        JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+        JOIN planos p ON p.codigo_produto = tf.produto AND p.contrato_pai = 1
+        WHERE o.tenant_id IS NOT NULL
+        AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+        AND ${buildDuplicateExclusionSQL('tf')}
+        AND (
+          (${competEfetiva}) = '${competMes}'
+          OR ((${competEfetiva}) != '' AND CONCAT(SUBSTRING((${competEfetiva}), 4, 4), SUBSTRING((${competEfetiva}), 1, 2)) >= '${anoMes}')
+        )
+        AND (
+          EXISTS (
+            SELECT 1 FROM totvs_faturamento tf2
+            JOIN planos p2 ON p2.codigo_produto = tf2.produto AND p2.contrato_pai = 1
+            WHERE tf2.cliente_fatu = o.codigo_t
+            AND CAST(tf2.val_total AS DECIMAL(14,2)) > 0
+            AND CONCAT(SUBSTRING((${competEfetivaTf2}), 4, 4), SUBSTRING((${competEfetivaTf2}), 1, 2)) <= '${anoMes}'
+          )
+          OR
+          EXISTS (
+            SELECT 1 FROM contratos ct2
+            JOIN planos p3 ON p3.codigo_produto = ct2.codigo_produto AND p3.contrato_pai = 1
+            WHERE ct2.codigo_t = o.codigo_t
+            AND ct2.data_assinatura_item < '${endOfMonth}'
+          )
+        )
+        AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        UNION
+        -- Critério 3: Contrato pai ativo no mês
+        SELECT DISTINCT o.tenant_id
+        FROM organizacoes o
+        JOIN contratos ct ON ct.codigo_t = o.codigo_t
+        JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
+        WHERE o.tenant_id IS NOT NULL
+        AND ct.data_assinatura_item < '${endOfMonth}'
+        AND (ct.status_contrato = 'ATIVO' OR (ct.status_contrato != 'ATIVO' AND ct.data_situacao >= '${startOfMonth}'))
+        AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      ) active_t
+    `;
+  }
+
+  const queryMesAtual = buildActiveTenantQuery(mesRef, anoRef, mesNum);
+  const queryMesAnterior = buildActiveTenantQuery(mesAntNome, anoAnt, mesAntNum);
+
+  // Entraram: ativos no mês atual que NÃO estavam no mês anterior
+  const entraramResult = await db.execute(sql.raw(`
+    SELECT tenant_id FROM (${queryMesAtual}) atual
+    WHERE tenant_id NOT IN (SELECT tenant_id FROM (${queryMesAnterior}) anterior)
+  `));
+  const entraramIds = ((entraramResult as any)[0] || []).map((r: any) => String(r.tenant_id));
+
+  // Saíram: ativos no mês anterior que NÃO estão no mês atual
+  const sairamResult = await db.execute(sql.raw(`
+    SELECT tenant_id FROM (${queryMesAnterior}) anterior
+    WHERE tenant_id NOT IN (SELECT tenant_id FROM (${queryMesAtual}) atual)
+  `));
+  const sairamIds = ((sairamResult as any)[0] || []).map((r: any) => String(r.tenant_id));
+
+  // Buscar dados das organizações para enriquecer
+  async function enrichTenants(tenantIds: string[]) {
+    if (tenantIds.length === 0) return [];
+    const placeholders = tenantIds.map(id => `'${id}'`).join(',');
+    const orgResult = await db!.execute(sql.raw(`
+      SELECT 
+        o.tenant_id,
+        o.organizacao as nome_organizacao,
+        GROUP_CONCAT(DISTINCT o.codigo_t) as codigos_t,
+        GROUP_CONCAT(DISTINCT c.nome SEPARATOR ' | ') as nomes_clientes
+      FROM organizacoes o
+      LEFT JOIN clientes c ON c.codigo_t = o.codigo_t
+      WHERE o.tenant_id IN (${placeholders})
+      GROUP BY o.tenant_id, o.organizacao
+    `));
+    const orgMap = new Map<string, { nome_organizacao: string; codigos_t: string; nomes_clientes: string }>();
+    for (const r of (orgResult as any)[0] || []) {
+      orgMap.set(String(r.tenant_id), {
+        nome_organizacao: r.nome_organizacao || '',
+        codigos_t: r.codigos_t || '',
+        nomes_clientes: r.nomes_clientes || '',
+      });
+    }
+    return tenantIds.map(tid => ({
+      tenant_id: tid,
+      nome_organizacao: orgMap.get(tid)?.nome_organizacao || `Tenant ${tid}`,
+      codigos_t: orgMap.get(tid)?.codigos_t || '',
+      nomes_clientes: orgMap.get(tid)?.nomes_clientes || '',
+    }));
+  }
+
+  const entraram = await enrichTenants(entraramIds);
+  const sairam = await enrichTenants(sairamIds);
+
+  return {
+    mesAtual: `${mesRef}/${anoRef}`,
+    mesAnterior: `${mesAntNome}/${anoAnt}`,
+    entraram,
+    sairam,
+  };
+}

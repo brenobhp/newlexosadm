@@ -776,3 +776,7 @@
 - [x] Gráfico por Mês (critério 2): exigir que tenant já tenha faturamento em mês <= referência OU contrato pai (data_assinatura_item) anterior ao mês de referência
 - [x] Tabela por Canal (critério 2): não necessário (já usa igualdade com última competência, não >=)
 - [x] Filtro Organizações Hub (fat_principal): não necessário (já usa igualdade com última competência, não >=)
+
+## Drill-down variação mensal no gráfico Organizações Hub Ativas
+- [x] Backend: endpoint para listar tenants que entraram e saíram entre dois meses consecutivos (com nome da organização, tenant_id)
+- [x] Frontend: ao clicar em um mês no gráfico, abrir modal mostrando lista de "Entraram" e "Saíram" com detalhes
