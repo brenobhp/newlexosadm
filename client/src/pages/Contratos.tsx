@@ -613,14 +613,24 @@ function ImportacaoContratosTab() {
   const handleBatchComplete = (data: any) => {
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
-      toast.error(data.error, { duration: 10000 });
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00E1lido") || data.error?.includes("401")) {
+        toast.error("Token inv\u00E1lido ou expirado. Reconfigure a extens\u00E3o.", { duration: 10000 });
+        handleOpenSetup();
+      } else {
+        toast.error(data.error, { duration: 10000 });
+      }
       return;
     }
     if (data.jobId) setCurrentJobId(data.jobId);
     if (!data.success && data.error) {
       setIsGenerating(false);
-      toast.error(data.error, { duration: 10000 });
-      jobsList.refetch();
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00E1lido") || data.error?.includes("401")) {
+        toast.error("Token inv\u00E1lido ou expirado. Reconfigure a extens\u00E3o.", { duration: 10000 });
+        handleOpenSetup();
+      } else {
+        toast.error(data.error, { duration: 10000 });
+        jobsList.refetch();
+      }
     }
   };
 

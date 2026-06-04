@@ -799,3 +799,7 @@
 ## Modal Variação Organizações Ativas - UX
 - [x] Adicionar barra de rolagem (scroll) no modal de variação de organizações ativas
 - [x] Ao clicar em uma organização na tabela, abrir nova guia com a organização expandida na tela de Organizações Hub
+
+## Token inválido - auto-abrir dialog de configuração
+- [x] Totvs.tsx: quando erro contém "token" ou "inválido" ou "401", abrir automaticamente o dialog de configuração da extensão
+- [x] Contratos.tsx: mesma lógica aplicada
