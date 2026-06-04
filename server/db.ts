@@ -6497,11 +6497,11 @@ export async function getUltimasImportacoes() {
     FROM tenant_usage_history
     UNION ALL
     SELECT 'Faturamento TOTVS' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
-      (SELECT MAX(compet) FROM totvs_faturamento) as ultimo_mes
+      (SELECT compet FROM totvs_faturamento ORDER BY STR_TO_DATE(CONCAT('01/', compet), '%d/%m/%Y') DESC LIMIT 1) as ultimo_mes
     FROM totvs_faturamento
     UNION ALL
     SELECT 'Receita Contábil' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
-      (SELECT CONCAT(LPAD(mes, 2, '0'), '/', ano) FROM receita_contabil ORDER BY ano DESC, mes DESC LIMIT 1) as ultimo_mes
+      (SELECT CONCAT(mes, '/', ano) FROM receita_contabil ORDER BY ano DESC, FIELD(mes,'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC LIMIT 1) as ultimo_mes
     FROM receita_contabil
     UNION ALL
     SELECT 'Integrações ERP' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM erp_integracoes
