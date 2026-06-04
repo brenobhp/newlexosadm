@@ -795,3 +795,7 @@
 ## Status Atualização - Último mês disponível
 - [x] Backend: adicionar último mês/ano disponível na query de ultimasImportacoes para tabelas que têm campo mês/ano (pedidos_hub, gmv_hub, receita_contabil, totvs_faturamento, tenant_usage_history)
 - [x] Frontend: exibir "Último mês na base: Mai/2026" nos cards correspondentes
+
+## Modal Variação Organizações Ativas - UX
+- [x] Adicionar barra de rolagem (scroll) no modal de variação de organizações ativas
+- [x] Ao clicar em uma organização na tabela, abrir nova guia com a organização expandida na tela de Organizações Hub

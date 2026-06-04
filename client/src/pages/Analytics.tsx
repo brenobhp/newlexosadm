@@ -1838,7 +1838,7 @@ export default function Analytics() {
 
       {/* Dialog de Variação de Ativos Hub por Mês */}
       <Dialog open={!!hubVariacaoMes} onOpenChange={(open) => { if (!open) setHubVariacaoMes(null); }}>
-        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw] max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw] max-h-[85vh] flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               Variação de Organizações Ativas
@@ -1912,9 +1912,13 @@ export default function Analytics() {
                         </TableHeader>
                         <TableBody>
                           {hubVariacaoData.sairam.map((item) => (
-                            <TableRow key={item.tenant_id}>
+                            <TableRow
+                              key={item.tenant_id}
+                              className="cursor-pointer hover:bg-muted/50 transition-colors"
+                              onClick={() => window.open(`/organizacoes-hub?expand=${item.tenant_id}`, '_blank')}
+                            >
                               <TableCell className="font-mono text-xs">{item.tenant_id}</TableCell>
-                              <TableCell className="font-medium">{item.nome_organizacao}</TableCell>
+                              <TableCell className="font-medium text-primary hover:underline">{item.nome_organizacao}</TableCell>
                               <TableCell className="text-sm text-muted-foreground">{item.nomes_clientes || '-'}</TableCell>
                             </TableRow>
                           ))}
@@ -1942,9 +1946,13 @@ export default function Analytics() {
                         </TableHeader>
                         <TableBody>
                           {hubVariacaoData.entraram.map((item) => (
-                            <TableRow key={item.tenant_id}>
+                            <TableRow
+                              key={item.tenant_id}
+                              className="cursor-pointer hover:bg-muted/50 transition-colors"
+                              onClick={() => window.open(`/organizacoes-hub?expand=${item.tenant_id}`, '_blank')}
+                            >
                               <TableCell className="font-mono text-xs">{item.tenant_id}</TableCell>
-                              <TableCell className="font-medium">{item.nome_organizacao}</TableCell>
+                              <TableCell className="font-medium text-primary hover:underline">{item.nome_organizacao}</TableCell>
                               <TableCell className="text-sm text-muted-foreground">{item.nomes_clientes || '-'}</TableCell>
                             </TableRow>
                           ))}

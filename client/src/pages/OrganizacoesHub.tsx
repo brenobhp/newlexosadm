@@ -109,6 +109,15 @@ export default function OrganizacoesHub() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Auto-expand organização via query param ?expand=tenant_id
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const expandTenantId = params.get('expand');
+    if (expandTenantId) {
+      setSearch(expandTenantId);
+    }
+  }, []);
+
   const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery(
     { search: debouncedSearch || undefined, tipoFaturamento, fatCompet },
   );
@@ -272,6 +281,18 @@ export default function OrganizacoesHub() {
   useEffect(() => {
     setPage(0);
   }, [debouncedSearch]);
+
+  // Auto-expand first result when navigating via ?expand=tenant_id
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const expandTenantId = params.get('expand');
+    if (expandTenantId && paginatedOrgs.length > 0 && !expandedRow) {
+      const match = paginatedOrgs.find((o: any) => String(o.tenant_id) === expandTenantId);
+      if (match) {
+        setExpandedRow(match.organizacao_id);
+      }
+    }
+  }, [paginatedOrgs]);
 
   // Totals
   const totalMRR = useMemo(() => {
