@@ -138,7 +138,7 @@ function ContratosContent() {
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            Importa\u00e7\u00e3o Contratos
+            Importação Contratos
           </button>
         )}
         {isAdmin && (
@@ -150,7 +150,7 @@ function ContratosContent() {
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            Importa\u00e7\u00e3o Clientes
+            Importação Clientes
           </button>
         )}
       </div>
