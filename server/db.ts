@@ -6476,30 +6476,41 @@ export async function getUltimasImportacoes() {
   if (!db) return [];
 
   const [result] = await db.execute(sql.raw(`
-    SELECT 'Clientes' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM clientes
+    SELECT 'Clientes' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM clientes
     UNION ALL
-    SELECT 'Organizações' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM organizacoes
+    SELECT 'Organizações' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM organizacoes
     UNION ALL
-    SELECT 'Contratos' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM contratos
+    SELECT 'Contratos' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM contratos
     UNION ALL
-    SELECT 'Planos (Tipo Contrato)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM planos
+    SELECT 'Planos (Tipo Contrato)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM planos
     UNION ALL
-    SELECT 'Pedidos Hub' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM pedidos_hub
+    SELECT 'Pedidos Hub' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+      (SELECT CONCAT(mes, '/', ano) FROM pedidos_hub ORDER BY ano DESC, FIELD(mes,'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC LIMIT 1) as ultimo_mes
+    FROM pedidos_hub
     UNION ALL
-    SELECT 'GMV Hub' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM gmv_hub
+    SELECT 'GMV Hub' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+      (SELECT CONCAT(mes, '/', ano) FROM gmv_hub ORDER BY ano DESC, FIELD(mes,'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC LIMIT 1) as ultimo_mes
+    FROM gmv_hub
     UNION ALL
-    SELECT 'Anúncios/Produtos (Usage)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM tenant_usage_history
+    SELECT 'Anúncios/Produtos (Usage)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+      (SELECT CONCAT(LPAD(mes, 2, '0'), '/', ano) FROM tenant_usage_history ORDER BY ano DESC, mes DESC LIMIT 1) as ultimo_mes
+    FROM tenant_usage_history
     UNION ALL
-    SELECT 'Faturamento TOTVS' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM totvs_faturamento
+    SELECT 'Faturamento TOTVS' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+      (SELECT MAX(compet) FROM totvs_faturamento) as ultimo_mes
+    FROM totvs_faturamento
     UNION ALL
-    SELECT 'Receita Contábil' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM receita_contabil
+    SELECT 'Receita Contábil' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+      (SELECT CONCAT(LPAD(mes, 2, '0'), '/', ano) FROM receita_contabil ORDER BY ano DESC, mes DESC LIMIT 1) as ultimo_mes
+    FROM receita_contabil
     UNION ALL
-    SELECT 'Integrações ERP' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros FROM erp_integracoes
+    SELECT 'Integrações ERP' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM erp_integracoes
   `));
 
   return ((result as any) || []).map((r: any) => ({
     tipo: r.tipo as string,
     ultima_atualizacao: r.ultima_atualizacao ? new Date(r.ultima_atualizacao).toISOString() : null,
     total_registros: Number(r.total_registros || 0),
+    ultimo_mes: r.ultimo_mes || null,
   }));
 }

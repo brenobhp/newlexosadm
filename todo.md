@@ -791,3 +791,7 @@
 ## Status Atualização - Datas de última importação
 - [x] Backend: query para buscar MAX(created_at/imported_at/updated_at) de cada tabela de importação
 - [x] Frontend: exibir seção com cards mostrando data da última importação de cada tipo de dado
+
+## Status Atualização - Último mês disponível
+- [x] Backend: adicionar último mês/ano disponível na query de ultimasImportacoes para tabelas que têm campo mês/ano (pedidos_hub, gmv_hub, receita_contabil, totvs_faturamento, tenant_usage_history)
+- [x] Frontend: exibir "Último mês na base: Mai/2026" nos cards correspondentes

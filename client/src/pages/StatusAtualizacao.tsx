@@ -120,6 +120,11 @@ export default function StatusAtualizacao() {
                       {item.total_registros.toLocaleString('pt-BR')} registros
                     </span>
                   </div>
+                  {item.ultimo_mes && (
+                    <p className="text-xs font-medium text-primary mt-2">
+                      Último mês na base: {item.ultimo_mes}
+                    </p>
+                  )}
                   {item.ultima_atualizacao && (
                     <p className="text-xs text-muted-foreground mt-1">
                       {new Date(item.ultima_atualizacao).toLocaleString('pt-BR', {
