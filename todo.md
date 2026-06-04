@@ -771,3 +771,8 @@
 - [x] Gráfico por Mês (critério 2): adicionar AND p.contrato_pai = 1 no JOIN de faturamento
 - [x] Gráfico por Mês (critério 2): usar competência efetiva em vez de tf.compet direto
 - [x] Tabela por Canal: usar competência efetiva em vez de MAX(tf.compet)
+
+## Validação critério 2 - evitar contagem retroativa
+- [x] Gráfico por Mês (critério 2): exigir que tenant já tenha faturamento em mês <= referência OU contrato pai (data_assinatura_item) anterior ao mês de referência
+- [x] Tabela por Canal (critério 2): não necessário (já usa igualdade com última competência, não >=)
+- [x] Filtro Organizações Hub (fat_principal): não necessário (já usa igualdade com última competência, não >=)

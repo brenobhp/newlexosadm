@@ -6184,6 +6184,7 @@ export async function getClientesAtivosHubPorMes() {
         AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
         -- Critério 2: Teve faturamento de contrato pai no mês OU em meses subsequentes (competência efetiva)
+        -- Validação: só conta se já tinha faturamento anterior OU contrato pai assinado antes do mês
         SELECT DISTINCT o.tenant_id
         FROM organizacoes o
         JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
@@ -6194,6 +6195,24 @@ export async function getClientesAtivosHubPorMes() {
         AND (
           (${competEfetivaMes}) = '${competMes}'
           OR ((${competEfetivaMes}) != '' AND CONCAT(SUBSTRING((${competEfetivaMes}), 4, 4), SUBSTRING((${competEfetivaMes}), 1, 2)) >= '${ano}${String(mesNum).padStart(2, '0')}')
+        )
+        AND (
+          -- Já teve faturamento de contrato pai em mês <= referência
+          EXISTS (
+            SELECT 1 FROM totvs_faturamento tf2
+            JOIN planos p2 ON p2.codigo_produto = tf2.produto AND p2.contrato_pai = 1
+            WHERE tf2.cliente_fatu = o.codigo_t
+            AND CAST(tf2.val_total AS DECIMAL(14,2)) > 0
+            AND CONCAT(SUBSTRING((${competEfetivaMes.replace(/tf\./g, 'tf2.')}), 4, 4), SUBSTRING((${competEfetivaMes.replace(/tf\./g, 'tf2.')}), 1, 2)) <= '${ano}${String(mesNum).padStart(2, '0')}'
+          )
+          OR
+          -- OU contrato pai com data_assinatura_item anterior ao mês de referência
+          EXISTS (
+            SELECT 1 FROM contratos ct2
+            JOIN planos p3 ON p3.codigo_produto = ct2.codigo_produto AND p3.contrato_pai = 1
+            WHERE ct2.codigo_t = o.codigo_t
+            AND ct2.data_assinatura_item < '${endOfMonth}'
+          )
         )
         AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
