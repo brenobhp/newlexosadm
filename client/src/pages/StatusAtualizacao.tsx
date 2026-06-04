@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ClipboardCopy, AlertTriangle, ChevronRight, Clock, Database } from "lucide-react";
+import { ClipboardCopy, AlertTriangle, ChevronRight, Clock, Database, Package, Users } from "lucide-react";
 import { toast } from "sonner";
 
 function copyTableToClipboard(headers: string[], rows: string[][]) {
@@ -71,11 +71,21 @@ function getStatusBadge(dateStr: string | null) {
 
 export default function StatusAtualizacao() {
   const [showTenantsSemOrg, setShowTenantsSemOrg] = useState(false);
+  const [showClientesHubSemOrg, setShowClientesHubSemOrg] = useState(false);
+  const [showProdutosNaoCadastrados, setShowProdutosNaoCadastrados] = useState(false);
 
   const { data: counts, isLoading: loadingCounts } = trpc.admin.statusAtualizacao.counts.useQuery();
   const { data: tenantsSemOrg, isLoading: loadingTenants } = trpc.admin.statusAtualizacao.tenantsSemOrganizacao.useQuery(
     undefined,
     { enabled: showTenantsSemOrg }
+  );
+  const { data: clientesHubSemOrg, isLoading: loadingClientesHub } = trpc.admin.statusAtualizacao.clientesHubSemOrganizacao.useQuery(
+    undefined,
+    { enabled: showClientesHubSemOrg }
+  );
+  const { data: produtosNaoCadastrados, isLoading: loadingProdutos } = trpc.admin.statusAtualizacao.produtosNaoCadastradosLexosMkpt.useQuery(
+    undefined,
+    { enabled: showProdutosNaoCadastrados }
   );
   const { data: importacoes, isLoading: loadingImportacoes } = trpc.admin.statusAtualizacao.ultimasImportacoes.useQuery();
 
@@ -181,12 +191,72 @@ export default function StatusAtualizacao() {
               )}
             </CardContent>
           </Card>
+
+          {/* Card: Clientes Hub sem Organização */}
+          <Card
+            className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50 active:scale-[0.98]"
+            onClick={() => setShowClientesHubSemOrg(true)}
+          >
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Clientes Hub sem Organização
+                </CardTitle>
+                <Users className="w-4 h-4 text-amber-500" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loadingCounts ? (
+                <Skeleton className="h-10 w-20" />
+              ) : (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-3xl font-bold">{counts?.clientesHubSemOrganizacao || 0}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Clientes com produto Hub sem organização vinculada
+                    </p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Card: Produtos Não Cadastrados */}
+          <Card
+            className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50 active:scale-[0.98]"
+            onClick={() => setShowProdutosNaoCadastrados(true)}
+          >
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Produtos Não Cadastrados (Lexos/mkpt)
+                </CardTitle>
+                <Package className="w-4 h-4 text-amber-500" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loadingCounts ? (
+                <Skeleton className="h-10 w-20" />
+              ) : (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-3xl font-bold">{counts?.produtosNaoCadastradosLexosMkpt || 0}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Produtos Lexos/mkpt importados sem cadastro em Tipo Contrato
+                    </p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
 
       {/* Dialog: Tenants sem Organização */}
       <Dialog open={showTenantsSemOrg} onOpenChange={setShowTenantsSemOrg}>
-        <DialogContent className="max-w-4xl sm:max-w-none w-[85vw] max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="max-w-4xl sm:max-w-none w-[85vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-amber-500" />
@@ -219,7 +289,7 @@ export default function StatusAtualizacao() {
               </Button>
             </div>
           )}
-          <div className="flex-1 min-h-0 overflow-y-auto">
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
             {loadingTenants ? (
               <div className="space-y-2 p-4">
                 <Skeleton className="h-6 w-full" />
@@ -275,6 +345,188 @@ export default function StatusAtualizacao() {
             ) : (
               <p className="text-muted-foreground text-center py-8">
                 Nenhum tenant sem organização encontrado. Todos os dados estão consistentes.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Clientes Hub sem Organização */}
+      <Dialog open={showClientesHubSemOrg} onOpenChange={setShowClientesHubSemOrg}>
+        <DialogContent className="max-w-4xl sm:max-w-none w-[85vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-amber-500" />
+              Clientes Hub sem Organização
+              {clientesHubSemOrg && (
+                <Badge variant="secondary" className="ml-2">{clientesHubSemOrg.length} clientes</Badge>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          {clientesHubSemOrg && clientesHubSemOrg.length > 0 && (
+            <div className="flex justify-end px-4 pb-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  const headers = ['Código T', 'Nome', 'Nome Fantasia', 'Contrato Hub', 'Faturamento Hub', 'Receita Hub'];
+                  const rows = clientesHubSemOrg.map((item: any) => [
+                    item.codigo_t,
+                    item.nome,
+                    item.nome_fantasia || '',
+                    item.tem_contrato_hub ? 'Sim' : 'Não',
+                    item.tem_faturamento_hub ? 'Sim' : 'Não',
+                    item.tem_receita_hub ? 'Sim' : 'Não',
+                  ]);
+                  copyTableToClipboard(headers, rows);
+                }}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Copiar para área de transferência
+              </Button>
+            </div>
+          )}
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            {loadingClientesHub ? (
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+              </div>
+            ) : clientesHubSemOrg && clientesHubSemOrg.length > 0 ? (
+              <div className="border rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-[100px]">Código T</TableHead>
+                      <TableHead>Nome</TableHead>
+                      <TableHead className="text-center w-[100px]">Contrato</TableHead>
+                      <TableHead className="text-center w-[110px]">Faturamento</TableHead>
+                      <TableHead className="text-center w-[100px]">Receita</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {clientesHubSemOrg.map((item: any) => (
+                      <TableRow key={item.codigo_t}>
+                        <TableCell className="font-mono font-medium">{item.codigo_t}</TableCell>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{item.nome}</p>
+                            {item.nome_fantasia && item.nome_fantasia !== item.nome && (
+                              <p className="text-xs text-muted-foreground">{item.nome_fantasia}</p>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {item.tem_contrato_hub ? (
+                            <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">Sim</Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {item.tem_faturamento_hub ? (
+                            <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Sim</Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {item.tem_receita_hub ? (
+                            <Badge className="bg-purple-100 text-purple-800 hover:bg-purple-100">Sim</Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">
+                Nenhum cliente Hub sem organização encontrado. Todos os dados estão consistentes.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Produtos Não Cadastrados */}
+      <Dialog open={showProdutosNaoCadastrados} onOpenChange={setShowProdutosNaoCadastrados}>
+        <DialogContent className="max-w-3xl sm:max-w-none w-[75vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="w-5 h-5 text-amber-500" />
+              Produtos Não Cadastrados (Lexos/mkpt)
+              {produtosNaoCadastrados && (
+                <Badge variant="secondary" className="ml-2">{produtosNaoCadastrados.length} produtos</Badge>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          {produtosNaoCadastrados && produtosNaoCadastrados.length > 0 && (
+            <div className="flex justify-end px-4 pb-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  const headers = ['Código Produto', 'Descrição', 'Fontes'];
+                  const rows = produtosNaoCadastrados.map((item: any) => [
+                    item.codigoProduto,
+                    item.descricao,
+                    item.fontes,
+                  ]);
+                  copyTableToClipboard(headers, rows);
+                }}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Copiar para área de transferência
+              </Button>
+            </div>
+          )}
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            {loadingProdutos ? (
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+              </div>
+            ) : produtosNaoCadastrados && produtosNaoCadastrados.length > 0 ? (
+              <div className="border rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-[140px]">Código Produto</TableHead>
+                      <TableHead>Descrição</TableHead>
+                      <TableHead className="w-[140px]">Fontes</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {produtosNaoCadastrados.map((item: any) => (
+                      <TableRow key={item.codigoProduto}>
+                        <TableCell className="font-mono font-medium">{item.codigoProduto}</TableCell>
+                        <TableCell>{item.descricao}</TableCell>
+                        <TableCell>
+                          <div className="flex gap-1 flex-wrap">
+                            {item.fontes.split(',').map((fonte: string) => (
+                              <Badge key={fonte} variant="outline" className="text-xs">
+                                {fonte.trim()}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">
+                Nenhum produto Lexos/mkpt não cadastrado encontrado. Monitoramento ativo para futuras importações.
               </p>
             )}
           </div>

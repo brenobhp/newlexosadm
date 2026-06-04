@@ -85,6 +85,8 @@ import {
   getStatusAtualizacaoCounts,
   getTenantsSemOrganizacao,
   getUltimasImportacoes,
+  getClientesHubSemOrganizacao,
+  getProdutosNaoCadastradosLexosMkpt,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -644,6 +646,12 @@ export const appRouter = router({
       }),
       ultimasImportacoes: adminProcedure.query(async () => {
         return getUltimasImportacoes();
+      }),
+      clientesHubSemOrganizacao: adminProcedure.query(async () => {
+        return getClientesHubSemOrganizacao();
+      }),
+      produtosNaoCadastradosLexosMkpt: adminProcedure.query(async () => {
+        return getProdutosNaoCadastradosLexosMkpt();
       }),
     }),
   }),

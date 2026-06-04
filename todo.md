@@ -803,3 +803,15 @@
 ## Token inválido - auto-abrir dialog de configuração
 - [x] Totvs.tsx: quando erro contém "token" ou "inválido" ou "401", abrir automaticamente o dialog de configuração da extensão
 - [x] Contratos.tsx: mesma lógica aplicada
+
+## Status Atualização - Novos cards de pendência
+- [x] Backend: função getClientesHubSemOrganizacao() - clientes com produto Hub sem organização vinculada
+- [x] Backend: função getProdutosNaoCadastradosLexosMkpt() - produtos Lexos/mkpt importados sem cadastro na tabela planos
+- [x] Backend: contagem de clientesHubSemOrganizacao e produtosNaoCadastradosLexosMkpt em getStatusAtualizacaoCounts()
+- [x] Backend: endpoints tRPC clientesHubSemOrganizacao e produtosNaoCadastradosLexosMkpt no sub-router statusAtualizacao
+- [x] Frontend: card "Clientes Hub sem Organização" com modal detalhado (código T, nome, contrato/faturamento/receita)
+- [x] Frontend: card "Produtos Não Cadastrados (Lexos/mkpt)" com modal detalhado (código produto, descrição, fontes)
+
+## Fix: Scroll no modal de variação de organizações ativas
+- [x] Corrigido: usar style inline (display:flex, flexDirection:column, maxHeight:85vh) em vez de classes Tailwind para sobrescrever o display:grid do DialogContent do shadcn
+- [x] Aplicado mesmo padrão nos modais de drill-down do Waterfall e MRR Movements

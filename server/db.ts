@@ -6409,7 +6409,44 @@ export async function getStatusAtualizacaoCounts() {
   `));
   const tenantsSemOrganizacao = Number((result as any)[0]?.total || 0);
 
-  return { tenantsSemOrganizacao };
+  // Clientes com contrato/faturamento/receita Hub que não estão associados a organização
+  const [resultHub] = await db.execute(sql.raw(`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    LEFT JOIN organizacoes o ON c.codigo_t = o.codigo_t
+    INNER JOIN (
+      SELECT DISTINCT ct.codigo_t FROM contratos ct
+      JOIN planos p ON ct.codigo_produto = p.codigo_produto WHERE p.produto = 'HUB'
+      UNION
+      SELECT DISTINCT tf.cliente_fatu FROM totvs_faturamento tf
+      JOIN planos p ON tf.produto = p.codigo_produto WHERE p.produto = 'HUB'
+      UNION
+      SELECT DISTINCT rc.codigo_t FROM receita_contabil rc
+    ) src ON c.codigo_t = src.codigo_t
+    WHERE o.id IS NULL
+  `));
+  const clientesHubSemOrganizacao = Number((resultHub as any)[0]?.total || 0);
+
+  // Produtos não cadastrados (Lexos/mkpt)
+  const [resultProdutos] = await db.execute(sql.raw(`
+    SELECT COUNT(DISTINCT codigo_produto) as total
+    FROM (
+      SELECT ct.codigo_produto
+      FROM contratos ct
+      WHERE ct.codigo_produto IS NOT NULL AND ct.codigo_produto != ''
+      AND NOT EXISTS (SELECT 1 FROM planos p WHERE p.codigo_produto = ct.codigo_produto)
+      AND (LOWER(ct.descricao_produto) LIKE '%lexos%' OR LOWER(ct.descricao_produto) LIKE '%mkpt%')
+      UNION ALL
+      SELECT tf.produto as codigo_produto
+      FROM totvs_faturamento tf
+      WHERE tf.produto IS NOT NULL AND tf.produto != ''
+      AND NOT EXISTS (SELECT 1 FROM planos p WHERE p.codigo_produto = tf.produto)
+      AND (LOWER(tf.descpro) LIKE '%lexos%' OR LOWER(tf.descpro) LIKE '%mkpt%')
+    ) combined
+  `));
+  const produtosNaoCadastradosLexosMkpt = Number((resultProdutos as any)[0]?.total || 0);
+
+  return { tenantsSemOrganizacao, clientesHubSemOrganizacao, produtosNaoCadastradosLexosMkpt };
 }
 
 /**
@@ -6512,5 +6549,85 @@ export async function getUltimasImportacoes() {
     ultima_atualizacao: r.ultima_atualizacao ? new Date(r.ultima_atualizacao).toISOString() : null,
     total_registros: Number(r.total_registros || 0),
     ultimo_mes: r.ultimo_mes || null,
+  }));
+}
+
+/**
+ * Retorna clientes que têm contrato/faturamento/receita do produto Hub mas não estão associados a organização.
+ */
+export async function getClientesHubSemOrganizacao() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const [result] = await db.execute(sql.raw(`
+    SELECT 
+      c.codigo_t,
+      c.nome,
+      c.nome_fantasia,
+      MAX(CASE WHEN src.fonte = 'contrato' THEN 1 ELSE 0 END) as tem_contrato_hub,
+      MAX(CASE WHEN src.fonte = 'faturamento' THEN 1 ELSE 0 END) as tem_faturamento_hub,
+      MAX(CASE WHEN src.fonte = 'receita' THEN 1 ELSE 0 END) as tem_receita_hub
+    FROM clientes c
+    LEFT JOIN organizacoes o ON c.codigo_t = o.codigo_t
+    INNER JOIN (
+      SELECT DISTINCT ct.codigo_t, 'contrato' as fonte
+      FROM contratos ct
+      JOIN planos p ON ct.codigo_produto = p.codigo_produto
+      WHERE p.produto = 'HUB'
+      UNION ALL
+      SELECT DISTINCT tf.cliente_fatu as codigo_t, 'faturamento' as fonte
+      FROM totvs_faturamento tf
+      JOIN planos p ON tf.produto = p.codigo_produto
+      WHERE p.produto = 'HUB'
+      UNION ALL
+      SELECT DISTINCT rc.codigo_t, 'receita' as fonte
+      FROM receita_contabil rc
+    ) src ON c.codigo_t = src.codigo_t
+    WHERE o.id IS NULL
+    GROUP BY c.codigo_t, c.nome, c.nome_fantasia
+    ORDER BY c.nome
+  `));
+
+  return ((result as any) || []).map((r: any) => ({
+    codigo_t: r.codigo_t as string,
+    nome: (r.nome || r.nome_fantasia || r.codigo_t) as string,
+    nome_fantasia: r.nome_fantasia as string | null,
+    tem_contrato_hub: Number(r.tem_contrato_hub) === 1,
+    tem_faturamento_hub: Number(r.tem_faturamento_hub) === 1,
+    tem_receita_hub: Number(r.tem_receita_hub) === 1,
+  }));
+}
+
+/**
+ * Retorna produtos não cadastrados na tabela de planos que contêm "Lexos" ou "mkpt" na descrição.
+ * Busca em contratos e faturamento.
+ */
+export async function getProdutosNaoCadastradosLexosMkpt() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const [result] = await db.execute(sql.raw(`
+    SELECT codigo_produto, MAX(descricao) as descricao, GROUP_CONCAT(DISTINCT fonte) as fontes
+    FROM (
+      SELECT ct.codigo_produto, ct.descricao_produto as descricao, 'Contratos' as fonte
+      FROM contratos ct
+      WHERE ct.codigo_produto IS NOT NULL AND ct.codigo_produto != ''
+      AND NOT EXISTS (SELECT 1 FROM planos p WHERE p.codigo_produto = ct.codigo_produto)
+      AND (LOWER(ct.descricao_produto) LIKE '%lexos%' OR LOWER(ct.descricao_produto) LIKE '%mkpt%')
+      UNION ALL
+      SELECT tf.produto as codigo_produto, tf.descpro as descricao, 'Faturamento' as fonte
+      FROM totvs_faturamento tf
+      WHERE tf.produto IS NOT NULL AND tf.produto != ''
+      AND NOT EXISTS (SELECT 1 FROM planos p WHERE p.codigo_produto = tf.produto)
+      AND (LOWER(tf.descpro) LIKE '%lexos%' OR LOWER(tf.descpro) LIKE '%mkpt%')
+    ) combined
+    GROUP BY codigo_produto
+    ORDER BY descricao
+  `));
+
+  return ((result as any) || []).map((r: any) => ({
+    codigoProduto: r.codigo_produto as string,
+    descricao: r.descricao as string || '',
+    fontes: r.fontes as string || '',
   }));
 }

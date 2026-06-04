@@ -1495,7 +1495,7 @@ export default function Analytics() {
 
       {/* Waterfall Drill-Down Modal */}
       <Dialog open={!!wfDrillDown} onOpenChange={(open) => !open && setWfDrillDown(null)}>
-        <DialogContent className="max-w-6xl sm:max-w-none w-[95vw] max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="max-w-6xl sm:max-w-none w-[95vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {wfDrillDown && (
@@ -1717,7 +1717,7 @@ export default function Analytics() {
 
       {/* Drill-down Modal for Movements */}
       <Dialog open={!!drillDown} onOpenChange={(open) => !open && setDrillDown(null)}>
-        <DialogContent className="max-w-6xl sm:max-w-none w-[95vw] max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="max-w-6xl sm:max-w-none w-[95vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span
@@ -1838,7 +1838,7 @@ export default function Analytics() {
 
       {/* Dialog de Variação de Ativos Hub por Mês */}
       <Dialog open={!!hubVariacaoMes} onOpenChange={(open) => { if (!open) setHubVariacaoMes(null); }}>
-        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw] max-h-[85vh] !flex !flex-col overflow-hidden">
+        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               Variação de Organizações Ativas
@@ -1869,7 +1869,7 @@ export default function Analytics() {
               </Button>
             </div>
           )}
-          <div className="flex-1 min-h-0 overflow-y-auto drill-down-scroll">
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
             {loadingHubVariacao ? (
               <div className="space-y-2 p-4">
                 <Skeleton className="h-6 w-full" />
