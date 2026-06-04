@@ -99,6 +99,7 @@ export default function OrganizacoesHub() {
   const [tipoFaturamento, setTipoFaturamento] = useState<'liquido' | 'bruto'>('bruto');
   const [fatCompet, setFatCompet] = useState<string | undefined>(undefined);
   const [showReceitaCol, setShowReceitaCol] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'ativos' | 'inativos' | 'todos'>('todos');
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -176,8 +177,41 @@ export default function OrganizacoesHub() {
     return { pedidosSemFat, contratoSemFat, ativoSemCliente, clienteNaoLocalizado, semFatUltimoMes, fatSemContrato, divergenciaFatReceita, ativoSemFaturamento };
   }, [orgs, latestFatLabel]);
 
+  // Determine max ultima_atividade across all orgs for the 30-day window
+  const maxUltimaAtividade = useMemo(() => {
+    let maxDate: Date | null = null;
+    for (const o of orgs as any[]) {
+      if (o.ultima_atividade) {
+        const d = new Date(o.ultima_atividade);
+        if (!maxDate || d > maxDate) maxDate = d;
+      }
+    }
+    return maxDate;
+  }, [orgs]);
+
+  // Helper: is org active based on 3 standardized criteria
+  const isOrgAtiva = (o: any): boolean => {
+    // Critério 1: Última atividade nos últimos 30 dias (da data máxima)
+    if (o.ultima_atividade && maxUltimaAtividade) {
+      const ua = new Date(o.ultima_atividade);
+      const threshold = new Date(maxUltimaAtividade.getTime() - 30 * 24 * 60 * 60 * 1000);
+      if (ua >= threshold) return true;
+    }
+    // Critério 2: Faturamento de contrato pai na última competência
+    if (Number(o.fat_principal || 0) > 0) return true;
+    // Critério 3: Contrato pai ativo
+    if (Number(o.tem_contrato_principal) === 1) return true;
+    return false;
+  };
+
   const filtered = useMemo(() => {
     let data = [...orgs];
+    // Apply status filter (ativos/inativos/todos)
+    if (statusFilter === 'ativos') {
+      data = data.filter((o: any) => isOrgAtiva(o));
+    } else if (statusFilter === 'inativos') {
+      data = data.filter((o: any) => !isOrgAtiva(o));
+    }
     // Apply inconsistency filter based on tags
     if (inconsistencia === 'pedidosSemFat') {
       data = data.filter((o: any) => Number(o.tem_pedidos) === 1 && getFatScenario(o) !== null);
@@ -223,7 +257,7 @@ export default function OrganizacoesHub() {
       return 0;
     });
     return data;
-  }, [orgs, sortKey, sortDir, inconsistencia]);
+  }, [orgs, sortKey, sortDir, inconsistencia, statusFilter, maxUltimaAtividade]);
 
   // Pagination
   const PAGE_SIZE = 50;
@@ -413,6 +447,23 @@ export default function OrganizacoesHub() {
 
       {/* Filters */}
       <div className="flex items-center gap-2 flex-wrap">
+        {/* Status filter (Ativos/Inativos/Todos) */}
+        <Select
+          value={statusFilter}
+          onValueChange={(val: 'ativos' | 'inativos' | 'todos') => {
+            setStatusFilter(val);
+            setPage(0);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[130px]">
+            <SelectValue placeholder="Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todos">Todos</SelectItem>
+            <SelectItem value="ativos">Ativos</SelectItem>
+            <SelectItem value="inativos">Inativos</SelectItem>
+          </SelectContent>
+        </Select>
         {/* Inconsistency filter */}
         <Select
           value={inconsistencia}

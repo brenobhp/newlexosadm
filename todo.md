@@ -761,3 +761,7 @@
 - [x] Backend: verificar se Distribuição por Anúncios (decil) conta tenants ou clientes e corrigir se necessário (já contava tenants)
 - [x] Frontend: renomear "Clientes Ativos Hub por Mês" → "Organizações Hub Ativas por Mês"
 - [x] Frontend: renomear "Clientes Ativos por Canal" → "Organizações Ativas por Canal"
+
+## Filtro de Ativos na Tela de Organizações Hub
+- [x] Backend: adicionar campo calculado 'is_ativo' na query de getOrganizacoesHub (3 critérios: última atividade 30 dias, faturamento contrato pai última competência, contrato pai ativo)
+- [x] Frontend: adicionar filtro "Ativos" / "Inativos" / "Todos" na tela de Organizações Hub (implementado client-side usando campos já disponíveis: ultima_atividade, fat_principal, tem_contrato_principal)
