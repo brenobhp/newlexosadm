@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.6.3_00fda497.zip");
+    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.7.0_84837f6f.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -405,6 +405,118 @@ async function startServer() {
       return res.json({ success: true });
     } catch (err: any) {
       console.error("[Contratos Extension complete-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  // ─── Clientes Extension endpoints (import clientes from Empodera) ───
+  app.post("/api/clientes-extension/create-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, totalClients, clientCodes } = req.body;
+      if (!jobId || !totalClients) {
+        return res.status(400).json({ error: "jobId e totalClients são obrigatórios" });
+      }
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      await db.execute(sql`
+        INSERT INTO clientes_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
+        VALUES (${jobId}, 'running', ${totalClients}, ${JSON.stringify(clientCodes || [])}, NOW(), ${user.userId})
+      `);
+      return res.json({ success: true, jobId });
+    } catch (err: any) {
+      console.error("[Clientes Extension create-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  app.post("/api/clientes-extension/receive-results", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, pageNumber, clients, error, isLastPage } = req.body;
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { upsertClientes, getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      if (error) {
+        await db.execute(sql`
+          UPDATE clientes_jobs 
+          SET error_count = error_count + 1,
+              processed_clients = processed_clients + 1,
+              errors_json = JSON_ARRAY_APPEND(COALESCE(errors_json, '[]'), '$', JSON_OBJECT('page', ${String(pageNumber || 0)}, 'error', ${error}))
+          WHERE job_id = ${jobId}
+        `);
+        return res.json({ success: true, saved: 0 });
+      }
+
+      if (clients && clients.length > 0) {
+        // Map Empodera client format to our upsert format
+        const mapped = clients.map((c: any) => ({
+          codigo_t: c.codT || c.code || '',
+          nome: c.name || '',
+          nome_fantasia: c.tradeName || c.trade_name || '',
+          cnpj: c.cnpj || c.cpf_cnpj || '',
+          ativo: c.active === true ? 'Sim' : c.active === false ? 'Não' : '',
+          mrr_real: String(c.mrrReal ?? c.mrr ?? ''),
+        })).filter((c: any) => c.codigo_t);
+
+        const result = await upsertClientes(mapped);
+        console.log(`[Clientes Extension] receive-results page ${pageNumber}, clients: ${mapped.length}, saved: ${result.inserted + result.updated}`);
+
+        await db.execute(sql`
+          UPDATE clientes_jobs 
+          SET success_count = success_count + ${mapped.length},
+              processed_clients = processed_clients + 1,
+              total_records = total_records + ${result.inserted + result.updated}
+          WHERE job_id = ${jobId}
+        `);
+        return res.json({ success: true, saved: result.inserted + result.updated });
+      }
+
+      // No clients, no error - empty page
+      await db.execute(sql`
+        UPDATE clientes_jobs 
+        SET processed_clients = processed_clients + 1
+        WHERE job_id = ${jobId}
+      `);
+      return res.json({ success: true, saved: 0 });
+    } catch (err: any) {
+      console.error("[Clientes Extension receive-results] ERROR:", err?.message || err);
+      return res.status(500).json({ error: err?.message || "Erro interno" });
+    }
+  });
+
+  app.post("/api/clientes-extension/complete-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, aborted } = req.body;
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      const status = aborted ? 'stopped' : 'completed';
+      await db.execute(sql`
+        UPDATE clientes_jobs SET status = ${status}, completed_at = NOW() WHERE job_id = ${jobId}
+      `);
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[Clientes Extension complete-job]", err);
       return res.status(500).json({ error: "Erro interno" });
     }
   });

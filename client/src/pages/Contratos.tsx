@@ -105,7 +105,7 @@ export default function ContratosPage() {
 function ContratosContent() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [activeTab, setActiveTab] = useState<"contratos" | "importacao">("contratos");
+  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes">("contratos");
 
   return (
     <div className="space-y-6">
@@ -138,13 +138,26 @@ function ContratosContent() {
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            Importação
+            Importa\u00e7\u00e3o Contratos
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab("importacao_clientes")}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === "importacao_clientes"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Importa\u00e7\u00e3o Clientes
           </button>
         )}
       </div>
 
       {activeTab === "contratos" && <ContratosTab />}
       {activeTab === "importacao" && isAdmin && <ImportacaoContratosTab />}
+      {activeTab === "importacao_clientes" && isAdmin && <ImportacaoClientesTab />}
     </div>
   );
 }
@@ -1140,6 +1153,505 @@ function ImportacaoContratosTab() {
 
             <p className="text-xs text-muted-foreground">
               Após os 3 passos, volte aqui e clique em "Importar". A extensão fará as requisições diretamente usando sua sessão do Empodera.
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowSetupDialog(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ========== Importação Clientes Tab ==========
+function ImportacaoClientesTab() {
+  // Generation state - persisted in localStorage for resilience
+  const [isGenerating, setIsGenerating] = useState(() => {
+    return localStorage.getItem("ba360_clientes_import_active") === "true";
+  });
+  const [currentJobId, setCurrentJobId] = useState<string | null>(() => {
+    return localStorage.getItem("ba360_clientes_import_jobId");
+  });
+
+  // Extension state
+  const [extensionInstalled, setExtensionInstalled] = useState(false);
+  const [extensionConfigured, setExtensionConfigured] = useState(false);
+  const [empoderaAuthActive, setEmpoderaAuthActive] = useState(false);
+  const [extensionToken, setExtensionToken] = useState<string | null>(null);
+  const [showSetupDialog, setShowSetupDialog] = useState(false);
+
+  // Persist import state to localStorage
+  useEffect(() => {
+    if (isGenerating && currentJobId) {
+      localStorage.setItem("ba360_clientes_import_active", "true");
+      localStorage.setItem("ba360_clientes_import_jobId", currentJobId);
+    } else if (!isGenerating) {
+      localStorage.removeItem("ba360_clientes_import_active");
+      localStorage.removeItem("ba360_clientes_import_jobId");
+    }
+  }, [isGenerating, currentJobId]);
+
+  // Auto-reattach: check if there's an active job on mount
+  const activeJob = trpc.contratos.getActiveClientesJob.useQuery(undefined, {
+    enabled: !currentJobId,
+    refetchOnWindowFocus: false,
+  });
+
+  // Reattach to active job found on server
+  useEffect(() => {
+    if (activeJob.data && !currentJobId) {
+      setCurrentJobId(activeJob.data.job_id);
+      setIsGenerating(true);
+    }
+  }, [activeJob.data]);
+
+  // Job progress polling
+  const jobProgress = trpc.contratos.clientesJobProgress.useQuery(
+    { jobId: currentJobId || "" },
+    { enabled: !!currentJobId, refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
+  );
+  const jobsList = trpc.contratos.listClientesJobs.useQuery();
+  const deleteJob = trpc.contratos.deleteClientesJob.useMutation({
+    onSuccess: () => { jobsList.refetch(); toast.success("Job removido"); },
+  });
+
+  // When job progress shows completed/stopped, stop generating
+  useEffect(() => {
+    if (jobProgress.data?.status === "completed" && isGenerating) {
+      setIsGenerating(false);
+      toast.success(
+        `Concluído! ${jobProgress.data.success_count} clientes importados, ${jobProgress.data.error_count} com erro, ${jobProgress.data.total_records} registros totais`
+      );
+      jobsList.refetch();
+    }
+    if (jobProgress.data?.status === "stopped" && isGenerating) {
+      setIsGenerating(false);
+      toast.info("Importação interrompida.");
+      jobsList.refetch();
+    }
+  }, [jobProgress.data?.status]);
+
+  // Detect stale jobs
+  const [lastProgressUpdate, setLastProgressUpdate] = useState(Date.now());
+  const [showStaleWarning, setShowStaleWarning] = useState(false);
+  const prevProcessed = useRef(0);
+
+  useEffect(() => {
+    if (jobProgress.data && isGenerating) {
+      if (jobProgress.data.processed_clients !== prevProcessed.current) {
+        prevProcessed.current = jobProgress.data.processed_clients;
+        setLastProgressUpdate(Date.now());
+        setShowStaleWarning(false);
+      }
+    }
+  }, [jobProgress.data?.processed_clients, isGenerating]);
+
+  useEffect(() => {
+    if (!isGenerating) return;
+    const interval = setInterval(() => {
+      if (Date.now() - lastProgressUpdate > 120000) {
+        setShowStaleWarning(true);
+      }
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [isGenerating, lastProgressUpdate]);
+
+  // ========== Extension Communication ==========
+  const checkExtensionStatus = useCallback(() => {
+    window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+  }, []);
+
+  const checkEmpoderaAuth = useCallback(() => {
+    window.postMessage({ type: "BA360_CHECK_EMPODERA_AUTH" }, "*");
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      switch (event.data?.type) {
+        case "BA360_EXTENSION_STATUS":
+          setExtensionInstalled(event.data.installed === true);
+          setExtensionConfigured(event.data.configured === true);
+          break;
+        case "BA360_EMPODERA_AUTH_STATUS":
+          setEmpoderaAuthActive(event.data.hasAuth === true);
+          break;
+        case "BA360_TOKEN_SAVED":
+          if (event.data.success) {
+            setExtensionConfigured(true);
+            toast.success("Token configurado na extensão!");
+          }
+          break;
+        case "BA360_JOB_STARTED":
+          if (event.data.jobId) setCurrentJobId(event.data.jobId);
+          break;
+        case "BA360_CLIENTES_RESULT":
+          handleBatchComplete(event.data);
+          break;
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { checkExtensionStatus(); checkEmpoderaAuth(); }, 500);
+    const interval = setInterval(() => { checkExtensionStatus(); checkEmpoderaAuth(); }, 10000);
+    return () => { clearTimeout(timer); clearInterval(interval); };
+  }, [checkExtensionStatus, checkEmpoderaAuth]);
+
+  const handleBatchComplete = (data: any) => {
+    if (!data.success && data.error && !data.jobId) {
+      setIsGenerating(false);
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
+        toast.error("Token inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
+        handleOpenSetup();
+      } else {
+        toast.error(data.error, { duration: 10000 });
+      }
+      return;
+    }
+    if (data.jobId) setCurrentJobId(data.jobId);
+    if (!data.success && data.error) {
+      setIsGenerating(false);
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
+        toast.error("Token inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
+        handleOpenSetup();
+      } else {
+        toast.error(data.error, { duration: 10000 });
+        jobsList.refetch();
+      }
+    }
+  };
+
+  // ========== Handlers ==========
+  const handleOpenSetup = () => {
+    setShowSetupDialog(true);
+    fetch("/api/totvs-extension/token", { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => { if (data.token) setExtensionToken(data.token); })
+      .catch(() => {});
+  };
+
+  const handleConfigureExtension = () => {
+    if (!extensionToken) {
+      toast.error("Erro ao gerar token. Recarregue a página.");
+      return;
+    }
+    const configUrl = `${window.location.origin}/contratos?ext-token=${extensionToken}`;
+    window.open(configUrl, "_blank");
+    toast.success("Uma nova aba foi aberta para configurar a extensão.");
+  };
+
+  const handleGenerate = () => {
+    if (!extensionInstalled || !extensionConfigured) {
+      toast.error("Extensão não instalada ou não configurada.");
+      handleOpenSetup();
+      return;
+    }
+    if (!empoderaAuthActive) {
+      toast.error("Autenticação Empodera não detectada. Navegue no Empodera primeiro.");
+      window.open("https://empodera.totvs.com", "_blank");
+      return;
+    }
+
+    setIsGenerating(true);
+    setCurrentJobId(null);
+
+    window.postMessage({
+      type: "BA360_START_CLIENTES",
+    }, "*");
+  };
+
+  const stopJob = trpc.contratos.stopClientesJob.useMutation({
+    onSuccess: () => { jobsList.refetch(); },
+  });
+
+  const handleAbort = () => {
+    if (currentJobId) {
+      stopJob.mutate({ jobId: currentJobId });
+    }
+    setIsGenerating(false);
+    setShowStaleWarning(false);
+    window.postMessage({ type: "BA360_ABORT_CLIENTES" }, "*");
+    toast.info("Importação interrompida. Os registros já salvos estão seguros.");
+  };
+
+  const isConnected = extensionInstalled && extensionConfigured && empoderaAuthActive;
+  const progressData = jobProgress.data;
+
+  // Calculate ETA - for clientes, total_clients = estimated pages, processed_clients = pages processed
+  const estimatedRemainingMs = (() => {
+    if (!progressData || !progressData.started_at || !progressData.processed_clients || progressData.processed_clients === 0) return 0;
+    const elapsed = Date.now() - new Date(progressData.started_at).getTime();
+    const avgPerPage = elapsed / progressData.processed_clients;
+    const remaining = progressData.total_clients - progressData.processed_clients;
+    return remaining * avgPerPage;
+  })();
+
+  const progressPercent = progressData && progressData.total_clients > 0
+    ? Math.min(100, Math.round((progressData.processed_clients / progressData.total_clients) * 100))
+    : 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Connection Status */}
+      <Card className="p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {isConnected ? (
+              <Badge variant="outline" className="gap-1.5 text-green-600 border-green-200 bg-green-50">
+                <Wifi className="h-3 w-3" />
+                Extensão conectada
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="gap-1.5 text-amber-600 border-amber-200 bg-amber-50">
+                <WifiOff className="h-3 w-3" />
+                Extensão desconectada
+              </Badge>
+            )}
+            {isConnected && (
+              <span className="text-xs text-muted-foreground">
+                Pronto para importar clientes do Empodera
+              </span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={handleOpenSetup}>
+              <Plug className="h-3.5 w-3.5 mr-1.5" />
+              Configurar
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Action Card */}
+      <Card className="p-4 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-medium flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              Importar Clientes do Empodera
+            </h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              Importa todos os clientes cadastrados no Empodera TOTVS via paginação automática.
+              Os dados importados são: código, nome, nome fantasia, CNPJ, status ativo e MRR Real.
+            </p>
+          </div>
+          {!isGenerating ? (
+            <Button onClick={handleGenerate} disabled={!isConnected}>
+              <Play className="h-4 w-4 mr-2" />
+              Importar Clientes
+            </Button>
+          ) : (
+            <Button variant="destructive" onClick={handleAbort}>
+              <XCircle className="h-4 w-4 mr-2" />
+              Parar
+            </Button>
+          )}
+        </div>
+      </Card>
+
+      {/* Progress Card */}
+      {isGenerating && progressData && (
+        <Card className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium flex items-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Importação em andamento...
+            </h3>
+            {estimatedRemainingMs > 0 && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <Clock className="h-3 w-3" />
+                ETA: {formatDuration(estimatedRemainingMs)}
+              </span>
+            )}
+          </div>
+
+          <Progress value={progressPercent} className="h-2" />
+
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              Páginas processadas: {progressData.processed_clients}/{progressData.total_clients}
+            </span>
+            <span>
+              {progressData.total_records} clientes importados
+            </span>
+          </div>
+
+          <div className="flex gap-4 text-xs">
+            <span className="text-green-600">
+              <CheckCircle2 className="h-3 w-3 inline mr-1" />
+              {progressData.success_count} ok
+            </span>
+            {progressData.error_count > 0 && (
+              <span className="text-red-500">
+                <XCircle className="h-3 w-3 inline mr-1" />
+                {progressData.error_count} erros
+              </span>
+            )}
+          </div>
+
+          {showStaleWarning && (
+            <div className="p-2 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-700">
+              ⚠️ Sem progresso há mais de 2 minutos. Verifique se a aba do Empodera está aberta e a extensão ativa.
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Completed job result */}
+      {!isGenerating && progressData && progressData.status === "completed" && (
+        <Card className="p-4 space-y-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-green-600" />
+            <span className="text-sm font-medium">Importação concluída</span>
+          </div>
+          <div className="flex gap-4 text-xs text-muted-foreground">
+            <span>{progressData.total_records} clientes importados</span>
+            <span>{progressData.success_count} páginas ok</span>
+            {progressData.error_count > 0 && <span className="text-red-500">{progressData.error_count} erros</span>}
+          </div>
+        </Card>
+      )}
+
+      {/* Job History */}
+      {jobsList.data && jobsList.data.length > 0 && (
+        <Card className="p-4 space-y-3">
+          <h3 className="text-sm font-medium flex items-center gap-2">
+            <History className="h-4 w-4" />
+            Histórico de Importações
+          </h3>
+          <div className="space-y-2">
+            {jobsList.data.map((job: any) => (
+              <div key={job.job_id} className="flex items-center justify-between p-3 rounded-md border text-sm">
+                <div className="flex items-center gap-3">
+                  <Badge variant={job.status === "completed" ? "default" : job.status === "running" ? "secondary" : "outline"} className="text-xs">
+                    {job.status === "completed" ? "Concluído" : job.status === "running" ? "Em andamento" : "Parado"}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDateTimeBR(job.started_at)}
+                  </span>
+                  <span className="text-xs">
+                    {job.total_records} clientes • {job.processed_clients}/{job.total_clients} páginas
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {job.status === "running" && job.job_id !== currentJobId && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => { setCurrentJobId(job.job_id); setIsGenerating(true); }}
+                    >
+                      Monitorar
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs text-red-600 hover:text-red-700"
+                    onClick={() => deleteJob.mutate({ jobId: job.job_id })}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Setup Dialog */}
+      <Dialog open={showSetupDialog} onOpenChange={setShowSetupDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5" />
+              Configurar Extensão para Clientes
+            </DialogTitle>
+            <DialogDescription>
+              A extensão Chrome captura a autenticação do Empodera e extrai a lista de clientes diretamente da API.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionInstalled ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Extensão instalada</span>
+              </div>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionConfigured ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Token configurado</span>
+              </div>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
+                {empoderaAuthActive ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Autenticação Empodera capturada</span>
+              </div>
+            </div>
+
+            <div className="space-y-3 p-4 rounded-md border bg-muted/30">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">1</div>
+                  <span className="text-sm font-medium">Instalar extensão</span>
+                </div>
+                <div className="ml-8">
+                  <a
+                    href="/api/totvs-extension/download"
+                    className="text-xs text-primary underline hover:no-underline"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toast.info("Baixe o .zip, descompacte e instale em chrome://extensions com Modo Desenvolvedor.");
+                      window.open("/api/totvs-extension/download", "_blank");
+                    }}
+                  >
+                    Baixar extensão (.zip)
+                  </a>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">2</div>
+                  <span className="text-sm font-medium">Configurar token</span>
+                </div>
+                <div className="ml-8">
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleConfigureExtension}>
+                    Configurar Token na Extensão
+                  </Button>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Abre uma nova aba que configura automaticamente o token na extensão.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">3</div>
+                  <span className="text-sm font-medium">Login no Empodera</span>
+                </div>
+                <div className="ml-8">
+                  <a href="https://empodera.totvs.com" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline hover:no-underline">
+                    Abrir Empodera TOTVS →
+                  </a>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Faça login e navegue em qualquer página. A extensão capturará os headers de autenticação automaticamente.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Após os 3 passos, volte aqui e clique em "Importar Clientes". A extensão lê automaticamente todas as páginas de clientes do Empodera.
             </p>
           </div>
 

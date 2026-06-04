@@ -815,3 +815,15 @@
 ## Fix: Scroll no modal de variação de organizações ativas
 - [x] Corrigido: usar style inline (display:flex, flexDirection:column, maxHeight:85vh) em vez de classes Tailwind para sobrescrever o display:grid do DialogContent do shadcn
 - [x] Aplicado mesmo padrão nos modais de drill-down do Waterfall e MRR Movements
+
+## Importação de Clientes via Extensão Empodera
+- [x] Backend: criar tabela clientes_jobs (job_id, status, total_clients, processed_clients, success_count, error_count, total_records, errors_json, started_at, completed_at, user_id)
+- [x] Backend: endpoints REST /api/clientes-extension/create-job, /receive-results, /complete-job
+- [x] Backend: endpoints tRPC clientesJobProgress, listClientesJobs, deleteClientesJob, stopClientesJob, getActiveClientesJob
+- [x] Backend: upsertClientes reutilizado para gravar clientes vindos do Empodera
+- [x] Extensão Chrome v5.7.0: suporte a BA360_START_CLIENTES com paginação automática da API do Empodera
+- [x] Extensão Chrome: envio incremental por página via /api/clientes-extension/receive-results
+- [x] Frontend: nova aba "Importação Clientes" na página de Contratos
+- [x] Frontend: importação automática de todos os clientes (paginação completa)
+- [x] Frontend: barra de progresso com ETA e contagem de processados/erros
+- [x] Frontend: histórico de jobs de importação de clientes

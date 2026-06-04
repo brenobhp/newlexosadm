@@ -430,4 +430,70 @@ export const contratosRouter = router({
       await db.execute(sql`DELETE FROM contratos_jobs WHERE job_id = ${input.jobId}`);
       return { success: true };
     }),
+
+  // ─── Clientes Jobs (import clientes from Empodera) ───
+  clientesJobProgress: adminProcedure
+    .input(z.object({ jobId: z.string() }))
+    .query(async ({ input }) => {
+      const db = await getDb();
+      if (!db) throw new Error("Database not available");
+
+      const result = await db.execute(sql`
+        SELECT job_id, status, total_clients, processed_clients, success_count, error_count, total_records, errors_json, started_at, completed_at
+        FROM clientes_jobs WHERE job_id = ${input.jobId}
+      `);
+
+      const row = ((result as any)[0] as any[])[0] || null;
+      if (row && row.errors_json && typeof row.errors_json === 'string') {
+        try { row.errors_json = JSON.parse(row.errors_json); } catch { /* keep as-is */ }
+      }
+      return row;
+    }),
+
+  listClientesJobs: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return [];
+
+    const result = await db.execute(sql`
+      SELECT job_id, status, total_clients, processed_clients, success_count, error_count, total_records, started_at, completed_at
+      FROM clientes_jobs ORDER BY started_at DESC LIMIT 20
+    `);
+
+    return (result as any)[0] as any[];
+  }),
+
+  getActiveClientesJob: adminProcedure.query(async () => {
+    const db = await getDb();
+    if (!db) return null;
+
+    const result = await db.execute(sql`
+      SELECT job_id, status, total_clients, processed_clients, success_count, error_count, total_records, started_at
+      FROM clientes_jobs WHERE status = 'running' ORDER BY started_at DESC LIMIT 1
+    `);
+
+    return (((result as any)[0] as any[])[0]) || null;
+  }),
+
+  stopClientesJob: adminProcedure
+    .input(z.object({ jobId: z.string() }))
+    .mutation(async ({ input }) => {
+      const db = await getDb();
+      if (!db) throw new Error("Database not available");
+
+      await db.execute(sql`
+        UPDATE clientes_jobs SET status = 'stopped', completed_at = NOW() WHERE job_id = ${input.jobId}
+      `);
+
+      return { success: true };
+    }),
+
+  deleteClientesJob: adminProcedure
+    .input(z.object({ jobId: z.string() }))
+    .mutation(async ({ input }) => {
+      const db = await getDb();
+      if (!db) throw new Error("Database not available");
+
+      await db.execute(sql`DELETE FROM clientes_jobs WHERE job_id = ${input.jobId}`);
+      return { success: true };
+    }),
 });
