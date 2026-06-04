@@ -1838,7 +1838,7 @@ export default function Analytics() {
 
       {/* Dialog de Variação de Ativos Hub por Mês */}
       <Dialog open={!!hubVariacaoMes} onOpenChange={(open) => { if (!open) setHubVariacaoMes(null); }}>
-        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw] max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-5xl sm:max-w-none w-[90vw] max-h-[85vh] !flex !flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               Variação de Organizações Ativas
