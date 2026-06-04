@@ -3793,16 +3793,8 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       SELECT o.organizacao_id, 1 as tem_contrato_principal, MAX(ct.data_assinatura_item) as max_assinatura_principal
       FROM organizacoes o
       JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
-      JOIN planos p ON p.codigo_produto = ct.codigo_produto
+      JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.contrato_pai = 1
       WHERE o.tenant_id IS NOT NULL
-      AND (
-        p.tipo_contrato LIKE '%Lexos RP%' 
-        OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
-        OR p.tipo_contrato = 'Lexos ERP'
-        OR p.tipo_contrato LIKE '%Lexus RP%' 
-        OR p.tipo_contrato LIKE '%Lexus HUB Principal%'
-        OR p.tipo_contrato LIKE '%Lexus Hub Principal%'
-      )
       GROUP BY o.organizacao_id
     ) contrato_principal_agg ON contrato_principal_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
@@ -3811,18 +3803,10 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
         SUM(CAST(tf.val_total AS DECIMAL(14,2))) as fat_principal
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
-      JOIN planos p ON p.codigo_produto = tf.produto
+      JOIN planos p ON p.codigo_produto = tf.produto AND p.contrato_pai = 1
       WHERE o.tenant_id IS NOT NULL
       AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
       AND ${sql.raw(buildDuplicateExclusionSQL('tf'))}
-      AND (
-        p.tipo_contrato LIKE '%Lexos RP%' 
-        OR p.tipo_contrato LIKE '%Lexos HUB Principal%' 
-        OR p.tipo_contrato = 'Lexos ERP'
-        OR p.tipo_contrato LIKE '%Lexus RP%' 
-        OR p.tipo_contrato LIKE '%Lexus HUB Principal%'
-        OR p.tipo_contrato LIKE '%Lexus Hub Principal%'
-      )
       GROUP BY o.organizacao_id
     ) fat_principal_agg ON fat_principal_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
@@ -6059,6 +6043,10 @@ export async function getClientesAtivosByCanal() {
   const db = await getDb();
   if (!db) return { periodo: '', totalAtivos: 0, data: [] };
 
+  // Competência efetiva para faturamento
+  const excecoesSetCanal = await getExcecoesCompetenciaSet();
+  const competEfetivaCanal = buildCompetenciaEfetivaSQL(excecoesSetCanal);
+
   // Encontrar o último mês de pedidos disponível (para saber quais canais mostrar)
   const latestPedResult = await db.execute(sql`
     SELECT mes, ano FROM pedidos_hub
@@ -6071,9 +6059,19 @@ export async function getClientesAtivosByCanal() {
   const pedMes = latestPed.mes;
   const pedAno = latestPed.ano;
 
+  // Encontrar a última competência efetiva disponível
+  const latestCompetResult = await db.execute(sql.raw(`
+    SELECT (${competEfetivaCanal}) as compet_efetiva FROM totvs_faturamento tf
+    JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE (${competEfetivaCanal}) IS NOT NULL AND (${competEfetivaCanal}) != ''
+    ORDER BY SUBSTRING((${competEfetivaCanal}), 4, 4) DESC, SUBSTRING((${competEfetivaCanal}), 1, 2) DESC
+    LIMIT 1
+  `));
+  const latestCompetCanal = (latestCompetResult as any)[0]?.[0]?.compet_efetiva || '';
+
   // Clientes ativos HOJE (definição padronizada):
   // 1. Última atividade >= (max_ultima_atividade - 30 dias)
-  // 2. OU faturamento na competência mais recente
+  // 2. OU faturamento de contrato pai na competência efetiva mais recente
   // 3. OU contrato pai ativo
   // Usamos tenant_id como proxy de "cliente" pois estamos no contexto HUB
   const totalAtivosResult = await db.execute(sql.raw(`
@@ -6087,14 +6085,15 @@ export async function getClientesAtivosByCanal() {
       )
       AND tuh.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       UNION
-      -- Critério 2: Faturamento de contrato pai na competência mais recente
+      -- Critério 2: Faturamento de contrato pai na competência efetiva mais recente
       SELECT DISTINCT o.tenant_id
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
       JOIN planos p ON p.codigo_produto = tf.produto AND p.contrato_pai = 1
       WHERE o.tenant_id IS NOT NULL
-      AND tf.compet = (SELECT MAX(tf2.compet) FROM totvs_faturamento tf2 WHERE tf2.compet != '')
+      AND (${competEfetivaCanal}) = '${latestCompetCanal}'
       AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+      AND ${buildDuplicateExclusionSQL('tf')}
       AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       UNION
       -- Critério 3: Contrato pai ativo
@@ -6142,6 +6141,10 @@ export async function getClientesAtivosHubPorMes() {
   const db = await getDb();
   if (!db) return [];
 
+  // Competência efetiva para faturamento
+  const excecoesSetMes = await getExcecoesCompetenciaSet();
+  const competEfetivaMes = buildCompetenciaEfetivaSQL(excecoesSetMes);
+
   // Gerar lista de meses de Jan/2026 até o mês atual
   const meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const now = new Date();
@@ -6180,16 +6183,17 @@ export async function getClientesAtivosHubPorMes() {
         WHERE ph.mes = '${mes}' AND ph.ano = ${ano} AND ph.quantidade > 0
         AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
-        -- Critério 2: Teve faturamento no mês OU em meses subsequentes
+        -- Critério 2: Teve faturamento de contrato pai no mês OU em meses subsequentes (competência efetiva)
         SELECT DISTINCT o.tenant_id
         FROM organizacoes o
         JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
-        JOIN planos p ON p.codigo_produto = tf.produto
+        JOIN planos p ON p.codigo_produto = tf.produto AND p.contrato_pai = 1
         WHERE o.tenant_id IS NOT NULL
         AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
+        AND ${buildDuplicateExclusionSQL('tf')}
         AND (
-          tf.compet = '${competMes}'
-          OR (tf.compet != '' AND CONCAT(SUBSTRING(tf.compet, 4, 4), SUBSTRING(tf.compet, 1, 2)) >= '${ano}${String(mesNum).padStart(2, '0')}')
+          (${competEfetivaMes}) = '${competMes}'
+          OR ((${competEfetivaMes}) != '' AND CONCAT(SUBSTRING((${competEfetivaMes}), 4, 4), SUBSTRING((${competEfetivaMes}), 1, 2)) >= '${ano}${String(mesNum).padStart(2, '0')}')
         )
         AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION

@@ -765,3 +765,9 @@
 ## Filtro de Ativos na Tela de Organizações Hub
 - [x] Backend: adicionar campo calculado 'is_ativo' na query de getOrganizacoesHub (3 critérios: última atividade 30 dias, faturamento contrato pai última competência, contrato pai ativo)
 - [x] Frontend: adicionar filtro "Ativos" / "Inativos" / "Todos" na tela de Organizações Hub (implementado client-side usando campos já disponíveis: ultima_atividade, fat_principal, tem_contrato_principal)
+
+## Padronização contrato_pai = 1 e competência efetiva
+- [x] Organizações Hub (filtro): trocar tipo_contrato LIKE '%Lexos RP%'... por p.contrato_pai = 1 nos campos tem_contrato_principal e fat_principal
+- [x] Gráfico por Mês (critério 2): adicionar AND p.contrato_pai = 1 no JOIN de faturamento
+- [x] Gráfico por Mês (critério 2): usar competência efetiva em vez de tf.compet direto
+- [x] Tabela por Canal: usar competência efetiva em vez de MAX(tf.compet)
