@@ -787,3 +787,7 @@
 - [x] Frontend: criar página StatusAtualizacao.tsx com lista de indicadores (cards clicáveis)
 - [x] Frontend: drill-down ao clicar mostrando tabela com tenant_id e fontes onde aparece
 - [x] Registrar rota /admin/status-atualizacao no App.tsx e adicionar link na sidebar
+
+## Status Atualização - Datas de última importação
+- [x] Backend: query para buscar MAX(created_at/imported_at/updated_at) de cada tabela de importação
+- [x] Frontend: exibir seção com cards mostrando data da última importação de cada tipo de dado

@@ -84,6 +84,7 @@ import {
   getVariacaoAtivosHubMensal,
   getStatusAtualizacaoCounts,
   getTenantsSemOrganizacao,
+  getUltimasImportacoes,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -640,6 +641,9 @@ export const appRouter = router({
       }),
       tenantsSemOrganizacao: adminProcedure.query(async () => {
         return getTenantsSemOrganizacao();
+      }),
+      ultimasImportacoes: adminProcedure.query(async () => {
+        return getUltimasImportacoes();
       }),
     }),
   }),

@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ClipboardCopy, AlertTriangle, ChevronRight } from "lucide-react";
+import { ClipboardCopy, AlertTriangle, ChevronRight, Clock, Database } from "lucide-react";
 import { toast } from "sonner";
 
 function copyTableToClipboard(headers: string[], rows: string[][]) {
@@ -30,6 +30,45 @@ function copyTableToClipboard(headers: string[], rows: string[][]) {
   });
 }
 
+function formatRelativeDate(dateStr: string | null): string {
+  if (!dateStr) return 'Nunca';
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMs / 3600000);
+  const diffDays = Math.floor(diffMs / 86400000);
+
+  if (diffMin < 1) return 'Agora mesmo';
+  if (diffMin < 60) return `${diffMin} min atrás`;
+  if (diffHours < 24) return `${diffHours}h atrás`;
+  if (diffDays === 1) return 'Ontem';
+  if (diffDays < 7) return `${diffDays} dias atrás`;
+  if (diffDays < 30) return `${Math.floor(diffDays / 7)} semanas atrás`;
+  return `${Math.floor(diffDays / 30)} meses atrás`;
+}
+
+function getStatusColor(dateStr: string | null): string {
+  if (!dateStr) return 'text-red-500';
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
+  if (diffDays <= 1) return 'text-green-500';
+  if (diffDays <= 7) return 'text-amber-500';
+  return 'text-red-500';
+}
+
+function getStatusBadge(dateStr: string | null) {
+  if (!dateStr) return <Badge variant="destructive">Nunca importado</Badge>;
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
+  if (diffDays <= 1) return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Atualizado</Badge>;
+  if (diffDays <= 7) return <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">Recente</Badge>;
+  if (diffDays <= 30) return <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-100">Desatualizado</Badge>;
+  return <Badge variant="destructive">Muito desatualizado</Badge>;
+}
+
 export default function StatusAtualizacao() {
   const [showTenantsSemOrg, setShowTenantsSemOrg] = useState(false);
 
@@ -38,9 +77,10 @@ export default function StatusAtualizacao() {
     undefined,
     { enabled: showTenantsSemOrg }
   );
+  const { data: importacoes, isLoading: loadingImportacoes } = trpc.admin.statusAtualizacao.ultimasImportacoes.useQuery();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Status de Atualização</h1>
         <p className="text-muted-foreground mt-1">
@@ -48,37 +88,95 @@ export default function StatusAtualizacao() {
         </p>
       </div>
 
-      {/* Indicadores */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {/* Card: Tenants sem Organização */}
-        <Card
-          className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50 active:scale-[0.98]"
-          onClick={() => setShowTenantsSemOrg(true)}
-        >
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Tenants sem Organização
-              </CardTitle>
-              <AlertTriangle className="w-4 h-4 text-amber-500" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            {loadingCounts ? (
-              <Skeleton className="h-10 w-20" />
-            ) : (
+      {/* Seção: Última Atualização das Importações */}
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <Clock className="w-5 h-5 text-muted-foreground" />
+          <h2 className="text-lg font-semibold">Última Atualização por Tipo de Dado</h2>
+        </div>
+        {loadingImportacoes ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Skeleton key={i} className="h-24 w-full" />
+            ))}
+          </div>
+        ) : importacoes && importacoes.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {importacoes.map((item: any) => (
+              <Card key={item.tipo} className="transition-all hover:shadow-sm">
+                <CardContent className="pt-4 pb-3 px-4">
+                  <div className="flex items-start justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <Database className="w-4 h-4 text-muted-foreground" />
+                      <span className="text-sm font-medium">{item.tipo}</span>
+                    </div>
+                    {getStatusBadge(item.ultima_atualizacao)}
+                  </div>
+                  <div className="flex items-baseline justify-between mt-3">
+                    <span className={`text-sm font-semibold ${getStatusColor(item.ultima_atualizacao)}`}>
+                      {formatRelativeDate(item.ultima_atualizacao)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {item.total_registros.toLocaleString('pt-BR')} registros
+                    </span>
+                  </div>
+                  {item.ultima_atualizacao && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {new Date(item.ultima_atualizacao).toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted-foreground text-center py-4">Nenhuma importação encontrada.</p>
+        )}
+      </div>
+
+      {/* Seção: Indicadores de Pendências */}
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <AlertTriangle className="w-5 h-5 text-muted-foreground" />
+          <h2 className="text-lg font-semibold">Pendências de Dados</h2>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* Card: Tenants sem Organização */}
+          <Card
+            className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50 active:scale-[0.98]"
+            onClick={() => setShowTenantsSemOrg(true)}
+          >
+            <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-3xl font-bold">{counts?.tenantsSemOrganizacao || 0}</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Tenant IDs em pedidos/GMV/anúncios sem organização cadastrada
-                  </p>
-                </div>
-                <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Tenants sem Organização
+                </CardTitle>
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
               </div>
-            )}
-          </CardContent>
-        </Card>
+            </CardHeader>
+            <CardContent>
+              {loadingCounts ? (
+                <Skeleton className="h-10 w-20" />
+              ) : (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-3xl font-bold">{counts?.tenantsSemOrganizacao || 0}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Tenant IDs em pedidos/GMV/anúncios sem organização cadastrada
+                    </p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Dialog: Tenants sem Organização */}
