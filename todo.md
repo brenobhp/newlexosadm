@@ -780,3 +780,10 @@
 ## Drill-down variação mensal no gráfico Organizações Hub Ativas
 - [x] Backend: endpoint para listar tenants que entraram e saíram entre dois meses consecutivos (com nome da organização, tenant_id)
 - [x] Frontend: ao clicar em um mês no gráfico, abrir modal mostrando lista de "Entraram" e "Saíram" com detalhes
+
+## Página Admin - Status de Atualização de Dados
+- [x] Backend: query para listar tenant_ids que existem em pedidos_hub/gmv_hub mas não têm organização cadastrada
+- [x] Backend: endpoint tRPC para retornar contagem e lista detalhada dos tenants sem organização
+- [x] Frontend: criar página StatusAtualizacao.tsx com lista de indicadores (cards clicáveis)
+- [x] Frontend: drill-down ao clicar mostrando tabela com tenant_id e fontes onde aparece
+- [x] Registrar rota /admin/status-atualizacao no App.tsx e adicionar link na sidebar

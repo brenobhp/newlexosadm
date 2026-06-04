@@ -6383,3 +6383,87 @@ export async function getVariacaoAtivosHubMensal(mesRef: string, anoRef: number)
     sairam,
   };
 }
+
+// ==================== STATUS DE ATUALIZAÇÃO ====================
+
+/**
+ * Retorna contagem de indicadores de dados pendentes de atualização.
+ */
+export async function getStatusAtualizacaoCounts() {
+  const db = await getDb();
+  if (!db) return { tenantsSemOrganizacao: 0 };
+
+  // Tenant IDs que existem em pedidos_hub, gmv_hub ou tenant_usage_history mas NÃO têm organização cadastrada
+  const [result] = await db.execute(sql.raw(`
+    SELECT COUNT(DISTINCT t.tenant_id) as total
+    FROM (
+      SELECT DISTINCT tenant_id FROM pedidos_hub
+      UNION
+      SELECT DISTINCT tenant_id FROM gmv_hub
+      UNION
+      SELECT DISTINCT tenant_id FROM tenant_usage_history
+    ) t
+    LEFT JOIN organizacoes o ON o.tenant_id = t.tenant_id
+    WHERE o.tenant_id IS NULL
+    AND t.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+  `));
+  const tenantsSemOrganizacao = Number((result as any)[0]?.total || 0);
+
+  return { tenantsSemOrganizacao };
+}
+
+/**
+ * Retorna lista detalhada de tenant_ids que existem em pedidos/GMV/anúncios
+ * mas não têm organização cadastrada.
+ */
+export async function getTenantsSemOrganizacao() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const [result] = await db.execute(sql.raw(`
+    SELECT 
+      t.tenant_id,
+      MAX(CASE WHEN t.fonte = 'pedidos_hub' THEN 1 ELSE 0 END) as tem_pedidos,
+      MAX(CASE WHEN t.fonte = 'gmv_hub' THEN 1 ELSE 0 END) as tem_gmv,
+      MAX(CASE WHEN t.fonte = 'tenant_usage_history' THEN 1 ELSE 0 END) as tem_usage,
+      MAX(t.ultimo_registro) as ultimo_registro
+    FROM (
+      SELECT tenant_id, 'pedidos_hub' as fonte, MAX(CONCAT(ano, '-', LPAD(
+        CASE mes
+          WHEN 'Jan' THEN 1 WHEN 'Fev' THEN 2 WHEN 'Mar' THEN 3
+          WHEN 'Abr' THEN 4 WHEN 'Mai' THEN 5 WHEN 'Jun' THEN 6
+          WHEN 'Jul' THEN 7 WHEN 'Ago' THEN 8 WHEN 'Set' THEN 9
+          WHEN 'Out' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dez' THEN 12
+        END, 2, '0'), '-01')) as ultimo_registro
+      FROM pedidos_hub
+      GROUP BY tenant_id
+      UNION ALL
+      SELECT tenant_id, 'gmv_hub' as fonte, MAX(CONCAT(ano, '-', LPAD(
+        CASE mes
+          WHEN 'Jan' THEN 1 WHEN 'Fev' THEN 2 WHEN 'Mar' THEN 3
+          WHEN 'Abr' THEN 4 WHEN 'Mai' THEN 5 WHEN 'Jun' THEN 6
+          WHEN 'Jul' THEN 7 WHEN 'Ago' THEN 8 WHEN 'Set' THEN 9
+          WHEN 'Out' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dez' THEN 12
+        END, 2, '0'), '-01')) as ultimo_registro
+      FROM gmv_hub
+      GROUP BY tenant_id
+      UNION ALL
+      SELECT tenant_id, 'tenant_usage_history' as fonte, MAX(CONCAT(ano, '-', LPAD(mes, 2, '0'), '-01')) as ultimo_registro
+      FROM tenant_usage_history
+      GROUP BY tenant_id
+    ) t
+    LEFT JOIN organizacoes o ON o.tenant_id = t.tenant_id
+    WHERE o.tenant_id IS NULL
+    AND t.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+    GROUP BY t.tenant_id
+    ORDER BY ultimo_registro DESC
+  `));
+
+  return ((result as any) || []).map((r: any) => ({
+    tenant_id: Number(r.tenant_id),
+    tem_pedidos: Number(r.tem_pedidos) === 1,
+    tem_gmv: Number(r.tem_gmv) === 1,
+    tem_usage: Number(r.tem_usage) === 1,
+    ultimo_registro: r.ultimo_registro || '',
+  }));
+}

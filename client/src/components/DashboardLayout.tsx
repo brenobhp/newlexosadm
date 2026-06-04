@@ -39,6 +39,7 @@ import {
   FileText,
   Receipt,
   Settings,
+  Activity,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -61,6 +62,7 @@ const adminMenuItems = [
   { icon: Layers, label: "Agrupadores", path: "/admin/agrupadores" },
   { icon: Building2, label: "Organizações", path: "/admin/organizacoes" },
   { icon: Settings, label: "Configurações", path: "/admin/configuracoes" },
+  { icon: Activity, label: "Status Atualização", path: "/admin/status-atualizacao" },
 ];
 
 const SIDEBAR_WIDTH_KEY = "sidebar-width";

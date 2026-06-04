@@ -82,6 +82,8 @@ import {
   getClientesAtivosByCanal,
   getClientesAtivosHubPorMes,
   getVariacaoAtivosHubMensal,
+  getStatusAtualizacaoCounts,
+  getTenantsSemOrganizacao,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -630,6 +632,15 @@ export const appRouter = router({
           await deleteExcecaoCompetencia(input.id);
           return { success: true };
         }),
+    }),
+
+    statusAtualizacao: router({
+      counts: adminProcedure.query(async () => {
+        return getStatusAtualizacaoCounts();
+      }),
+      tenantsSemOrganizacao: adminProcedure.query(async () => {
+        return getTenantsSemOrganizacao();
+      }),
     }),
   }),
 
