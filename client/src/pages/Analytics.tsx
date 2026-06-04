@@ -1354,15 +1354,7 @@ export default function Analytics() {
                               </tr>
                             ))}
                           </tbody>
-                          {filtered.length > 0 && (
-                            <tfoot className="border-t-2">
-                              <tr className="font-medium">
-                                <td className="py-2 px-2">Total Ativas</td>
-                                <td className="text-right py-2 px-2">{cliTotalAtivos}</td>
-                                <td className="text-right py-2 px-2" colSpan={2}></td>
-                              </tr>
-                            </tfoot>
-                          )}
+
                         </table>
                       </div>
                     );
