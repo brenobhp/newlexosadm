@@ -1207,40 +1207,47 @@ function TenantUsageTab() {
 
 // ========== Vendas Diárias Import ==========
 
-const SQL_HELPER_VENDAS = `DECLARE @DataInicio DATE = '2025-01-01';
-DECLARE @DataFim DATE = '2025-01-31';
+const SQL_HELPER_VENDAS = `DECLARE @Inicio DATETIME2(7) = '20260301';
+DECLARE @Fim    DATETIME2(7) = '20260401';
 
 SELECT
-    pr.TenantId,
-    CAST(p.Data AS DATE) AS Dia,
+    p.TenantId,
+    CAST(p.DataAprovacao AS DATE)                                   AS Dia,
     CASE
+        WHEN pr.CategoriaMercadoLivre IS NULL THEN 'Sem categoria'
         WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
             THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
         ELSE pr.CategoriaMercadoLivre
-    END AS CategoriaRaiz,
-    p.Plataforma,
-    CASE WHEN p.IsFulfillment = 1 THEN 1 ELSE 0 END AS IsFulfillment,
-    p.PlataformaLabel,
-    COUNT(*) AS Itens,
-    COUNT(DISTINCT p.PedidoId) AS Pedidos,
-    SUM(pi.Quantidade) AS Unidades,
-    SUM(pi.GmvTotalRateado) AS GmvTotalRateado
+    END                                                             AS CategoriaRaiz,
+    pl.Nome                                                         AS Plataforma,
+    i.IsFulfillment,
+    pl.Nome + CASE WHEN i.IsFulfillment = 1 THEN ' Full' ELSE '' END AS PlataformaLabel,
+    COUNT(*)                                       AS Itens,
+    COUNT(DISTINCT p.PedidoId)                     AS Pedidos,
+    SUM(pi.Qtde)                                   AS Unidades,
+    SUM(
+        (pi.Qtde * pi.Valor - pi.Desconto)
+        + (ISNULL(p.Frete,0) + ISNULL(p.Acrescimo,0) - ISNULL(p.Desconto,0))
+          * (pi.Qtde * pi.Valor) / NULLIF(p.SubTotal, 0)
+    )                                              AS GMVTotalRateado
 FROM Pedido p WITH (NOLOCK)
-INNER JOIN PedidoItem pi WITH (NOLOCK) ON pi.PedidoId = p.PedidoId
-INNER JOIN Produto pr WITH (NOLOCK) ON pr.ProdutoId = pi.ProdutoId
-WHERE p.Data >= @DataInicio AND p.Data <= @DataFim
+INNER JOIN PedidoItem pi WITH (NOLOCK) ON pi.PedidoId     = p.PedidoId
+LEFT  JOIN Produto    pr WITH (NOLOCK) ON pr.ProdutoId    = pi.ProdutoId
+INNER JOIN Integracao i  WITH (NOLOCK) ON i.IntegracaoId  = p.IntegracaoId
+INNER JOIN Plataforma pl WITH (NOLOCK) ON pl.PlataformaId = i.PlataformaId
+WHERE p.DataAprovacao >= @Inicio
+  AND p.DataAprovacao <  @Fim
+  AND EXISTS (SELECT 1 FROM Entrega e WITH (NOLOCK) WHERE e.PedidoId = p.PedidoId)
 GROUP BY
-    pr.TenantId,
-    CAST(p.Data AS DATE),
+    p.TenantId,
+    CAST(p.DataAprovacao AS DATE),
     CASE
+        WHEN pr.CategoriaMercadoLivre IS NULL THEN 'Sem categoria'
         WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
             THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
-        ELSE pr.CategoriaMercadoLivre
-    END,
-    p.Plataforma,
-    CASE WHEN p.IsFulfillment = 1 THEN 1 ELSE 0 END,
-    p.PlataformaLabel
-ORDER BY pr.TenantId, CAST(p.Data AS DATE);`;
+        ELSE pr.CategoriaMercadoLivre END,
+    pl.Nome,
+    i.IsFulfillment;`;
 
 const EXPECTED_COLUMNS_VENDAS = [
   { key: "tenantId", label: "TenantId", type: "number" as const },
