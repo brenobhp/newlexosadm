@@ -6170,12 +6170,12 @@ export async function getClientesAtivosHubPorMes() {
     const competMes = `${String(mesNum).padStart(2, '0')}/${ano}`;
 
     const countResult = await db.execute(sql.raw(`
+      SELECT COUNT(*) as total FROM (
         -- Critério 1: Teve pedidos no mês (vendas_diarias)
         SELECT DISTINCT vd.tenant_id
         FROM vendas_diarias vd
         WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mesNum).padStart(2, '0')}' AND vd.pedidos > 0
         AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-        AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
         -- Critério 2: Teve faturamento de contrato pai no mês OU em meses subsequentes (competência efetiva)
         -- Validação: só conta se já tinha faturamento anterior OU contrato pai assinado antes do mês
@@ -6275,7 +6275,6 @@ export async function getVariacaoAtivosHubMensal(mesRef: string, anoRef: number)
         FROM vendas_diarias vd
         WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mNum).padStart(2, '0')}' AND vd.pedidos > 0
         AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-        AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
         -- Critério 2: Faturamento contrato pai >= mês (com validação)
         SELECT DISTINCT o.tenant_id

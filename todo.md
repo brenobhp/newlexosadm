@@ -867,3 +867,6 @@
 - [x] Migrar getStatusAtualizacaoCounts para incluir vendas_diarias
 - [x] Remover funções antigas de upsertGmvHub e upsertPedidosHub (manter tabelas por segurança)
 - [x] Limpar registros das tabelas pedidos_hub e gmv_hub após migração completa
+
+## Bug: Gráfico Organizações Hub Ativas por Mês parou de funcionar
+- [x] Investigar e corrigir gráfico de Organizações Hub Ativas por Mês após migração para vendas_diarias (removido ph.tenant_id residual + adicionado SELECT COUNT(*) wrapper)
