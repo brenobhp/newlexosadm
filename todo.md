@@ -852,7 +852,7 @@
 - [x] Criar nova aba "Importação Vendas" com upload de arquivo, progresso e SQL helper
 - [x] Refatorar queries de Analytics (GMV, pedidos, categorias) para usar vendas_diarias (fallback para tabelas antigas)
 - [x] Refatorar queries de Organizações Hub (GMV, pedidos) para usar vendas_diarias (fallback)
-- [ ] Remover telas antigas de importação (GMV Hub, Pedidos Hub, Pedidos por Categoria) - manter por enquanto como fallback
+- [x] Remover telas antigas de importação (GMV Hub, Pedidos Hub, Pedidos por Categoria) - removidos do sidebar e rotas (arquivos mantidos por segurança)
 - [x] Importar 5 CSVs (jan-mai 2026): 421.808 registros importados com sucesso
 - [x] Atualizar skill com informações sobre regras de agregação
 
