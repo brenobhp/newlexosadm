@@ -105,6 +105,7 @@ export default function OrganizacoesHub() {
   const [fatCompet, setFatCompet] = useState<string | undefined>(undefined);
   const [showReceitaCol, setShowReceitaCol] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ativos' | 'inativos' | 'todos'>('todos');
+  const [categoriaFilter, setCategoriaFilter] = useState<string>('todas');
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -153,6 +154,24 @@ export default function OrganizacoesHub() {
   }, [result]);
 
 
+
+  // Extract unique categories for filter
+  const availableCategorias = useMemo(() => {
+    const cats = new Map<string, number>();
+    for (const o of orgs as any[]) {
+      const cat = o.categoria_principal;
+      if (cat) {
+        cats.set(cat, (cats.get(cat) || 0) + 1);
+      }
+    }
+    return Array.from(cats.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+  }, [orgs]);
+
+  const orgsSemCategoria = useMemo(() => {
+    return (orgs as any[]).filter(o => !o.categoria_principal).length;
+  }, [orgs]);
 
   const inconsistencyCounts = useMemo(() => {
     let pedidosSemFat = 0;
@@ -255,6 +274,14 @@ export default function OrganizacoesHub() {
     } else if (inconsistencia === 'ativoSemFaturamento') {
       data = data.filter((o: any) => Number(o.ativo_sem_faturamento) === 1);
     }
+    // Apply category filter
+    if (categoriaFilter !== 'todas') {
+      if (categoriaFilter === '_sem_categoria') {
+        data = data.filter((o: any) => !o.categoria_principal);
+      } else {
+        data = data.filter((o: any) => o.categoria_principal === categoriaFilter);
+      }
+    }
     // Sort
     data.sort((a: any, b: any) => {
       let aVal: any, bVal: any;
@@ -271,7 +298,7 @@ export default function OrganizacoesHub() {
       return 0;
     });
     return data;
-  }, [orgs, sortKey, sortDir, inconsistencia, statusFilter, maxUltimaAtividade]);
+  }, [orgs, sortKey, sortDir, inconsistencia, statusFilter, categoriaFilter, maxUltimaAtividade]);
 
   // Pagination
   const PAGE_SIZE = 50;
@@ -533,6 +560,33 @@ export default function OrganizacoesHub() {
         {inconsistencia !== 'none' && (
           <span className="text-xs text-muted-foreground">
             {filtered.length} organizações com inconsistência
+          </span>
+        )}
+        {/* Category filter */}
+        <Select
+          value={categoriaFilter}
+          onValueChange={(val: string) => {
+            setCategoriaFilter(val);
+            setPage(0);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[200px] md:w-[280px]">
+            <Tag className="h-3.5 w-3.5 mr-1.5 text-primary" />
+            <SelectValue placeholder="Categoria" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todas">Todas as categorias</SelectItem>
+            <SelectItem value="_sem_categoria">Sem categoria ({orgsSemCategoria})</SelectItem>
+            {availableCategorias.map((cat) => (
+              <SelectItem key={cat.name} value={cat.name}>
+                {cat.name} ({cat.count})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {categoriaFilter !== 'todas' && (
+          <span className="text-xs text-muted-foreground">
+            {filtered.length} organizações
           </span>
         )}
       </div>

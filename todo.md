@@ -842,3 +842,6 @@
 - [x] Frontend: ao clicar na categoria, mostrar top 3 com % de representatividade
 - [x] Frontend: tabela de distribuição de categorias no Analytics Hub
 - [x] Salvar consulta SQL como helper/referência
+
+## Filtro por Categoria na Tela Organizações Hub
+- [x] Adicionar filtro/select por categoria principal na tela de Organizações Hub

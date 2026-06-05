@@ -3666,7 +3666,8 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       COALESCE(receita_contabil_agg.receita_contabil, 0) as receita_contabil,
       COALESCE(ativo_sem_fat_agg.ativo_sem_faturamento, 0) as ativo_sem_faturamento,
       usage_agg.ultima_atividade as ultima_atividade,
-      base.codigos_clientes
+      base.codigos_clientes,
+      cat_agg.categoria_raiz as categoria_principal
     FROM (
       SELECT 
         o.organizacao_id,
@@ -3906,6 +3907,11 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       WHERE o.tenant_id IS NOT NULL
       GROUP BY o.organizacao_id
     ) usage_agg ON usage_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT tenant_id, categoria_raiz
+      FROM categorias_organizacao
+      WHERE posicao = 1
+    ) cat_agg ON cat_agg.tenant_id = base.tenant_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
 
