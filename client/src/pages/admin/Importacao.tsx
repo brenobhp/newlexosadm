@@ -1263,6 +1263,56 @@ function formatDuration(ms: number): string {
   return `~${seconds}s`;
 }
 
+/**
+ * Parse números no formato brasileiro do Management Studio.
+ * Formato: pontos como separador de milhar, sem separador decimal explícito.
+ * O campo decimal(14,N) é exportado como inteiro formatado com pontos.
+ * Ex: 5.091.990.000 com precision=6 -> 5091990000 / 10^6 = 5091.99
+ * Ex: 12.000 com precision=3 -> 12000 / 10^3 = 12.0
+ * Também suporta formato com vírgula como decimal: 5091,99 -> 5091.99
+ */
+function parseDecimalBR(raw: string, precision: number): number {
+  if (!raw || raw.trim() === "") return 0;
+  const trimmed = raw.trim();
+  
+  // Se contém vírgula, é formato BR com vírgula como decimal (ex: 5.091,99)
+  if (trimmed.includes(",")) {
+    const cleaned = trimmed.replace(/\./g, "").replace(",", ".");
+    return parseFloat(cleaned) || 0;
+  }
+  
+  // Contar pontos: se tem mais de 1 ponto, são separadores de milhar
+  const dotCount = (trimmed.match(/\./g) || []).length;
+  if (dotCount > 1) {
+    // Todos os pontos são separadores de milhar (formato Management Studio)
+    // O número inteiro dividido pela precisão dá o valor real
+    const asInt = trimmed.replace(/\./g, "");
+    return parseInt(asInt) / Math.pow(10, precision);
+  }
+  
+  // Se tem exatamente 1 ponto, pode ser decimal normal (ex: 5091.99)
+  // Ou pode ser milhar de um número pequeno (ex: 1.430 = 1430 / 10^3 = 1.43)
+  // Heurística: se o grupo após o ponto tem exatamente 3 dígitos e é a precisão, é milhar
+  if (dotCount === 1) {
+    const parts = trimmed.split(".");
+    if (parts[1].length === 3 && precision === 3) {
+      // Ambíguo: 12.000 pode ser 12.000 (decimal) ou 12000/1000=12
+      // Para precision=3, tratar como milhar: 12.000 -> 12000 / 1000 = 12
+      const asInt = trimmed.replace(/\./g, "");
+      return parseInt(asInt) / Math.pow(10, precision);
+    }
+    // Para precision=6 com 1 ponto e 6 dígitos após: ex 5091.990000
+    if (parts[1].length === precision) {
+      return parseFloat(trimmed) || 0;
+    }
+    // Default: tratar como decimal normal
+    return parseFloat(trimmed) || 0;
+  }
+  
+  // Sem pontos: número inteiro, pode ser valor direto (ex: pedidos=11)
+  return parseFloat(trimmed) || 0;
+}
+
 function ImportacaoVendasTab() {
   const [file, setFile] = useState<File | null>(null);
   const [rawText, setRawText] = useState("");
@@ -1369,11 +1419,12 @@ function ImportacaoVendasTab() {
         const plataforma = row[columnMapping["plataforma"]] || "";
         const isFulfillment = parseInt(row[columnMapping["isFulfillment"]] || "0") || 0;
         const plataformaLabel = row[columnMapping["plataformaLabel"]] || plataforma;
-        const itens = parseInt(row[columnMapping["itens"]] || "0") || 0;
-        const pedidos = parseInt(row[columnMapping["pedidos"]] || "0") || 0;
-        const unidades = parseInt(row[columnMapping["unidades"]] || "0") || 0;
+        const itens = parseInt((row[columnMapping["itens"]] || "0").replace(/\./g, "")) || 0;
+        const pedidos = parseInt((row[columnMapping["pedidos"]] || "0").replace(/\./g, "")) || 0;
+        const unidadesRaw = row[columnMapping["unidades"]] || "0";
+        const unidades = parseDecimalBR(unidadesRaw, 3);
         const gmvRaw = row[columnMapping["gmvTotalRateado"]] || "0";
-        const gmvTotalRateado = parseFloat(gmvRaw.replace(",", ".")) || 0;
+        const gmvTotalRateado = parseDecimalBR(gmvRaw, 6);
 
         return { tenantId, dia, categoriaRaiz, plataforma, isFulfillment, plataformaLabel, itens, pedidos, unidades, gmvTotalRateado };
       }).filter((r) => r.tenantId > 0 && r.dia);

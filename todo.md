@@ -879,3 +879,7 @@
 
 ## Feature: Link de convite na tela de Usuários
 - [x] Adicionar botão "Copiar link de convite" na tela de Usuários para usuários pendentes
+
+## Bug: Parser de GMV não lida com formato brasileiro (ponto como separador de milhar)
+- [x] Corrigir parser de GMV e Unidades na importação de vendas diárias para lidar com formato brasileiro (5.091.990.000 = 5091.990000)
+- [x] Deletar dados do tenant 14189 em maio/2026 (reimportar via tela de importação)
