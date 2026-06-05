@@ -31,7 +31,12 @@ import {
 import { useState, useMemo, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Tag } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -884,6 +889,10 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
               </div>
             </div>
           )}
+          {/* Categoria Principal de Produtos */}
+          {data.tenantId && (
+            <CategoriaPrincipalSection tenantId={Number(data.tenantId)} />
+          )}
         </div>
 
         {/* Coluna direita: tabela de pedidos/GMV/faturamento */}
@@ -1362,4 +1371,64 @@ function getAllMonthColumns(pedidos: any[], gmv: any[], faturamento: any[]): str
   return Array.from(monthSet.entries())
     .sort((a, b) => a[1] - b[1])
     .map(([key]) => key);
+}
+
+// ========== Categoria Principal Section ==========
+function CategoriaPrincipalSection({ tenantId }: { tenantId: number }) {
+  const { data: categorias, isLoading } = trpc.analytics.hubCategoriasTop.useQuery(
+    { tenantId, limit: 3 },
+    { enabled: !!tenantId }
+  );
+
+  if (isLoading) {
+    return (
+      <div className="pt-1">
+        <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Categoria Principal</p>
+        <Skeleton className="h-4 w-24" />
+      </div>
+    );
+  }
+
+  if (!categorias || categorias.length === 0) {
+    return null;
+  }
+
+  const top1 = categorias[0];
+
+  return (
+    <div className="pt-1">
+      <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Categoria Principal</p>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button className="flex items-center gap-1.5 text-xs text-primary hover:underline cursor-pointer">
+            <Tag className="h-3 w-3" />
+            <span className="truncate max-w-[140px]">{top1.categoria_raiz}</span>
+            <span className="text-muted-foreground">({top1.percentual_vendas}%)</span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-72 p-3" align="start">
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">Top 3 Categorias (últimos 30 dias)</p>
+            <div className="space-y-2">
+              {categorias.map((cat: any, idx: number) => (
+                <div key={idx} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="truncate max-w-[160px] font-medium">{cat.categoria_raiz}</span>
+                    <span className="text-muted-foreground tabular-nums">{cat.percentual_vendas}%</span>
+                  </div>
+                  <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-primary rounded-full transition-all"
+                      style={{ width: `${Math.min(100, cat.percentual_vendas)}%` }}
+                    />
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">{cat.vendas} vendas</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
 }

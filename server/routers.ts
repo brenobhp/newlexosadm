@@ -87,6 +87,9 @@ import {
   getUltimasImportacoes,
   getClientesHubSemOrganizacao,
   getProdutosNaoCadastradosLexosMkpt,
+  upsertCategoriasOrganizacao,
+  getDistribuicaoCategoriasPrincipais,
+  getCategoriasTopByTenant,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -309,6 +312,19 @@ export const appRouter = router({
     tenantUsageHistory: adminProcedure
       .query(async () => {
         return getTenantUsageHistory();
+      }),
+
+    categoriasOrganizacao: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          categoriaRaiz: z.string(),
+          vendas: z.number(),
+          percentualVendas: z.number(),
+        })),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertCategoriasOrganizacao(input.rows);
       }),
   }),
 
@@ -544,6 +560,14 @@ export const appRouter = router({
       .input(z.object({ mes: z.string(), ano: z.number() }))
       .query(async ({ input }) => {
         return getVariacaoAtivosHubMensal(input.mes, input.ano);
+      }),
+    hubDistribuicaoCategorias: protectedProcedure.query(async () => {
+      return getDistribuicaoCategoriasPrincipais();
+    }),
+    hubCategoriasTop: protectedProcedure
+      .input(z.object({ tenantId: z.number(), limit: z.number().optional() }))
+      .query(async ({ input }) => {
+        return getCategoriasTopByTenant(input.tenantId, input.limit || 3);
       }),
   }),
 

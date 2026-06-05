@@ -830,3 +830,15 @@
 
 ## Fix: "Todos os clientes" na importação de contratos
 - [x] Corrigido: query getAllClientCodes agora busca da tabela `clientes` (3281) em vez de `contratos` (1474 distintos)
+
+## Importação de Categorias de Produtos por Organização
+- [x] Backend: criar tabela categorias_organizacao (tenant_id, categoria_raiz, vendas, percentual_vendas, posicao)
+- [x] Backend: função upsertCategoriasOrganizacao para importação em lote
+- [x] Backend: endpoint tRPC para importar categorias (match de colunas + processamento em lote)
+- [x] Backend: endpoint tRPC para buscar categorias top 3 por organização
+- [x] Backend: endpoint tRPC para distribuição de categorias principais (Analytics Hub)
+- [x] Frontend: nova aba "Importação Categorias" na tela de Contratos com match de colunas
+- [x] Frontend: exibir categoria top 1 ao expandir organização na tela Organizações Hub
+- [x] Frontend: ao clicar na categoria, mostrar top 3 com % de representatividade
+- [x] Frontend: tabela de distribuição de categorias no Analytics Hub
+- [x] Salvar consulta SQL como helper/referência

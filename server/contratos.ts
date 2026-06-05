@@ -3,7 +3,7 @@ import { adminProcedure, protectedProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { contratos } from "../drizzle/schema";
 import { sql } from "drizzle-orm";
-import { upsertContratos } from "./db";
+import { upsertContratos, upsertCategoriasOrganizacao, getCategoriasTopByTenant, getDistribuicaoCategoriasPrincipais } from "./db";
 
 // ─── Job table for contratos import ───
 // We reuse a simple pattern: create job → receive results in batches → complete job
@@ -496,4 +496,28 @@ export const contratosRouter = router({
       await db.execute(sql`DELETE FROM clientes_jobs WHERE job_id = ${input.jobId}`);
       return { success: true };
     }),
+
+  // ─── Importação de Categorias ───
+  importCategorias: adminProcedure
+    .input(z.object({
+      rows: z.array(z.object({
+        tenantId: z.number(),
+        categoriaRaiz: z.string(),
+        vendas: z.number(),
+        percentualVendas: z.number(),
+      })),
+    }))
+    .mutation(async ({ input }) => {
+      return await upsertCategoriasOrganizacao(input.rows);
+    }),
+
+  getCategoriasTop: protectedProcedure
+    .input(z.object({ tenantId: z.number(), limit: z.number().optional() }))
+    .query(async ({ input }) => {
+      return await getCategoriasTopByTenant(input.tenantId, input.limit || 3);
+    }),
+
+  distribuicaoCategorias: protectedProcedure.query(async () => {
+    return await getDistribuicaoCategoriasPrincipais();
+  }),
 });

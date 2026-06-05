@@ -6631,3 +6631,126 @@ export async function getProdutosNaoCadastradosLexosMkpt() {
     fontes: r.fontes as string || '',
   }));
 }
+
+
+// ========== CATEGORIAS DE PRODUTOS POR ORGANIZAÇÃO ==========
+
+export interface CategoriaOrganizacaoRow {
+  tenantId: number;
+  categoriaRaiz: string;
+  vendas: number;
+  percentualVendas: number;
+}
+
+export async function upsertCategoriasOrganizacao(rows: CategoriaOrganizacaoRow[]): Promise<{
+  inserted: number;
+  updated: number;
+  errors: { line: number; error: string }[];
+}> {
+  const db = await getDb();
+  if (!db) return { inserted: 0, updated: 0, errors: [] };
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  // Group by tenantId to calculate posicao
+  const byTenant = new Map<number, CategoriaOrganizacaoRow[]>();
+  for (const row of rows) {
+    if (!byTenant.has(row.tenantId)) byTenant.set(row.tenantId, []);
+    byTenant.get(row.tenantId)!.push(row);
+  }
+
+  // Process in batches of 100 rows
+  const batchSize = 100;
+  const allRows: (CategoriaOrganizacaoRow & { posicao: number })[] = [];
+
+  for (const [tenantId, tenantRows] of byTenant) {
+    // Sort by vendas DESC to assign posicao
+    const sorted = tenantRows.sort((a, b) => b.vendas - a.vendas);
+    sorted.forEach((row, idx) => {
+      allRows.push({ ...row, posicao: idx + 1 });
+    });
+  }
+
+  for (let i = 0; i < allRows.length; i += batchSize) {
+    const batch = allRows.slice(i, i + batchSize);
+    for (let j = 0; j < batch.length; j++) {
+      const row = batch[j];
+      try {
+        if (!row.tenantId || !row.categoriaRaiz) {
+          errors.push({ line: i + j + 2, error: `TenantId ou CategoriaRaiz inválido` });
+          continue;
+        }
+
+        const result = await db.execute(sql`
+          INSERT INTO categorias_organizacao (tenant_id, categoria_raiz, vendas, percentual_vendas, posicao)
+          VALUES (${row.tenantId}, ${row.categoriaRaiz}, ${row.vendas}, ${row.percentualVendas}, ${row.posicao})
+          ON DUPLICATE KEY UPDATE
+            vendas = VALUES(vendas),
+            percentual_vendas = VALUES(percentual_vendas),
+            posicao = VALUES(posicao),
+            updated_at = NOW()
+        `);
+
+        const affectedRows = (result as any)[0]?.affectedRows || 0;
+        if (affectedRows === 1) inserted++;
+        else if (affectedRows === 2) updated++;
+      } catch (err: any) {
+        errors.push({ line: i + j + 2, error: err.message || String(err) });
+      }
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+export async function getCategoriasTopByTenant(tenantId: number, limit = 3) {
+  const db = await getDb();
+  if (!db) return [];
+
+  const result = await db.execute(sql`
+    SELECT categoria_raiz, vendas, percentual_vendas, posicao
+    FROM categorias_organizacao
+    WHERE tenant_id = ${tenantId}
+    ORDER BY posicao ASC
+    LIMIT ${limit}
+  `);
+
+  return ((result as any)[0] || []).map((r: any) => ({
+    categoriaRaiz: r.categoria_raiz,
+    vendas: Number(r.vendas || 0),
+    percentualVendas: Number(r.percentual_vendas || 0),
+    posicao: Number(r.posicao || 1),
+  }));
+}
+
+export async function getDistribuicaoCategoriasPrincipais() {
+  const db = await getDb();
+  if (!db) return { total: 0, categorias: [] };
+
+  // Buscar a categoria principal (posicao = 1) de cada tenant
+  // e contar quantos tenants têm cada categoria como principal
+  const result = await db.execute(sql`
+    SELECT 
+      co.categoria_raiz,
+      COUNT(DISTINCT co.tenant_id) AS clientes
+    FROM categorias_organizacao co
+    WHERE co.posicao = 1
+    AND co.tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+    GROUP BY co.categoria_raiz
+    ORDER BY clientes DESC
+  `);
+
+  const rows = ((result as any)[0] || []) as any[];
+  const total = rows.reduce((sum: number, r: any) => sum + Number(r.clientes || 0), 0);
+
+  return {
+    total,
+    categorias: rows.map((r: any) => ({
+      categoriaRaiz: r.categoria_raiz,
+      clientes: Number(r.clientes || 0),
+      percentual: total > 0 ? Number(((Number(r.clientes || 0) / total) * 100).toFixed(1)) : 0,
+    })),
+  };
+}

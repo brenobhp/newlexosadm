@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Wifi,
@@ -105,7 +106,7 @@ export default function ContratosPage() {
 function ContratosContent() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes">("contratos");
+  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes" | "importacao_categorias">("contratos");
 
   return (
     <div className="space-y-6">
@@ -153,11 +154,24 @@ function ContratosContent() {
             Importação Clientes
           </button>
         )}
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab("importacao_categorias")}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === "importacao_categorias"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Importação Categorias
+          </button>
+        )}
       </div>
 
       {activeTab === "contratos" && <ContratosTab />}
       {activeTab === "importacao" && isAdmin && <ImportacaoContratosTab />}
       {activeTab === "importacao_clientes" && isAdmin && <ImportacaoClientesTab />}
+      {activeTab === "importacao_categorias" && isAdmin && <ImportacaoCategoriasTab />}
     </div>
   );
 }
@@ -1662,6 +1676,521 @@ function ImportacaoClientesTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+
+// ========== Importação Categorias Tab ==========
+
+const CATEGORIAS_SQL_HELP = `DECLARE @DataCorte DATETIME = DATEADD(day, -30, GETDATE());
+
+WITH VendasPorCategoria AS (
+    SELECT
+        pr.TenantId,
+        c.CategoriaRaiz,
+        COUNT(*) AS Vendas
+    FROM Pedido p WITH (NOLOCK)
+    INNER JOIN PedidoItem pi WITH (NOLOCK)
+        ON pi.PedidoId = p.PedidoId
+    INNER JOIN Produto pr WITH (NOLOCK)
+        ON pr.ProdutoId = pi.ProdutoId
+    CROSS APPLY (
+        SELECT CASE
+            WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
+                THEN LEFT(pr.CategoriaMercadoLivre,
+                          CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
+            ELSE pr.CategoriaMercadoLivre
+        END AS CategoriaRaiz
+    ) c
+    WHERE p.Data >= @DataCorte
+    GROUP BY pr.TenantId, c.CategoriaRaiz
+),
+ComTotal AS (
+    SELECT *,
+        SUM(Vendas) OVER (PARTITION BY TenantId) AS TotalTenant
+    FROM VendasPorCategoria
+),
+Ranqueado AS (
+    SELECT *,
+        ROW_NUMBER() OVER (PARTITION BY TenantId ORDER BY Vendas DESC) AS Posicao
+    FROM ComTotal
+    WHERE CategoriaRaiz IS NOT NULL
+)
+SELECT
+    TenantId,
+    CategoriaRaiz,
+    Vendas,
+    CAST(100.0 * Vendas / TotalTenant AS DECIMAL(5,2)) AS PercentualVendas
+FROM Ranqueado
+WHERE Posicao <= 3
+ORDER BY TenantId, Vendas DESC;`;
+
+const CATEGORIAS_TARGET_FIELDS = [
+  { key: "tenantId", label: "TenantId", required: true },
+  { key: "categoriaRaiz", label: "CategoriaRaiz", required: true },
+  { key: "vendas", label: "Vendas", required: true },
+  { key: "percentualVendas", label: "PercentualVendas", required: true },
+];
+
+const CATEGORIAS_COLUMN_MAP: Record<string, string> = {
+  "tenantid": "tenantId",
+  "tenant_id": "tenantId",
+  "tenant id": "tenantId",
+  "categoriaraiz": "categoriaRaiz",
+  "categoria_raiz": "categoriaRaiz",
+  "categoria raiz": "categoriaRaiz",
+  "categoria": "categoriaRaiz",
+  "vendas": "vendas",
+  "qtd_vendas": "vendas",
+  "quantidade": "vendas",
+  "percentualvendas": "percentualVendas",
+  "percentual_vendas": "percentualVendas",
+  "percentual vendas": "percentualVendas",
+  "percentual": "percentualVendas",
+  "%": "percentualVendas",
+};
+
+interface CategoriasParsedRow {
+  tenantId: number;
+  categoriaRaiz: string;
+  vendas: number;
+  percentualVendas: number;
+}
+
+function ImportacaoCategoriasTab() {
+  const [pastedText, setPastedText] = useState("");
+  const [preview, setPreview] = useState<{ headers: string[]; rows: string[][] } | null>(null);
+  const [columnOverrides, setColumnOverrides] = useState<Record<number, string>>({});
+  const [parsedData, setParsedData] = useState<CategoriasParsedRow[] | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
+  const [importResult, setImportResult] = useState<{ inserted: number; updated: number; errors: any[] } | null>(null);
+
+  const importMutation = trpc.importacao.categoriasOrganizacao.useMutation();
+
+  function parseTabSeparated(text: string): { headers: string[]; rows: string[][] } {
+    const lines = text.trim().split("\n").filter((l) => l.trim());
+    if (lines.length === 0) return { headers: [], rows: [] };
+    const headers = lines[0].split("\t").map((h) => h.trim());
+    const rows = lines.slice(1).map((line) => line.split("\t").map((c) => c.trim()));
+    return { headers, rows };
+  }
+
+  // Compute mapping status for each header
+  const headerMappings = useMemo(() => {
+    if (!preview) return [];
+    return preview.headers.map((header, idx) => {
+      const override = columnOverrides[idx];
+      const autoMatch = CATEGORIAS_COLUMN_MAP[header.toLowerCase()];
+      const mappedTo = override || autoMatch || null;
+      const targetLabel = mappedTo ? CATEGORIAS_TARGET_FIELDS.find(f => f.key === mappedTo)?.label || mappedTo : null;
+      return { header, idx, mappedTo, targetLabel, isAutoMapped: !!autoMatch && !override, isManualMapped: !!override, isUnmapped: !mappedTo };
+    });
+  }, [preview, columnOverrides]);
+
+  const usedFields = useMemo(() => {
+    const used = new Set<string>();
+    headerMappings.forEach(m => { if (m.mappedTo) used.add(m.mappedTo); });
+    return used;
+  }, [headerMappings]);
+
+  const mappedCount = headerMappings.filter(m => !m.isUnmapped).length;
+  const unmappedCount = headerMappings.filter(m => m.isUnmapped).length;
+  const missingRequired = CATEGORIAS_TARGET_FIELDS.filter(f => f.required && !usedFields.has(f.key));
+
+  function handlePreview() {
+    const { headers, rows } = parseTabSeparated(pastedText);
+    if (headers.length === 0) {
+      toast.error("Nenhum dado encontrado. Verifique se copiou corretamente do Management Studio.");
+      return;
+    }
+    setPreview({ headers, rows });
+    setColumnOverrides({});
+    setParsedData(null);
+    setImportResult(null);
+  }
+
+  function handleOverrideChange(headerIdx: number, targetKey: string) {
+    const newOverrides = { ...columnOverrides };
+    if (targetKey === "__none__") {
+      delete newOverrides[headerIdx];
+    } else {
+      newOverrides[headerIdx] = targetKey;
+    }
+    setColumnOverrides(newOverrides);
+    setParsedData(null);
+  }
+
+  function handleConfirmMapping() {
+    if (!preview) return;
+    if (missingRequired.length > 0) {
+      toast.error(`Campos obrigatórios não mapeados: ${missingRequired.map(f => f.label).join(", ")}`);
+      return;
+    }
+
+    const finalMap: Record<string, number> = {};
+    headerMappings.forEach(m => {
+      if (m.mappedTo) finalMap[m.mappedTo] = m.idx;
+    });
+
+    const rows: CategoriasParsedRow[] = [];
+    for (const row of preview.rows) {
+      const tenantId = parseInt(row[finalMap["tenantId"]] || "", 10);
+      if (isNaN(tenantId)) continue;
+
+      const categoriaRaiz = (row[finalMap["categoriaRaiz"]] || "").trim();
+      if (!categoriaRaiz) continue;
+
+      let rawVendas = row[finalMap["vendas"]] || "0";
+      rawVendas = rawVendas.replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
+      const vendas = parseInt(rawVendas, 10);
+      if (isNaN(vendas)) continue;
+
+      let rawPerc = row[finalMap["percentualVendas"]] || "0";
+      rawPerc = rawPerc.replace(/\s/g, "").replace(",", ".");
+      const percentualVendas = parseFloat(rawPerc);
+      if (isNaN(percentualVendas)) continue;
+
+      rows.push({ tenantId, categoriaRaiz, vendas, percentualVendas });
+    }
+
+    if (rows.length === 0) {
+      toast.error("Nenhuma linha válida encontrada após o mapeamento");
+      return;
+    }
+
+    setParsedData(rows);
+    toast.success(`${rows.length} registros de ${new Set(rows.map(r => r.tenantId)).size} tenants identificados`);
+  }
+
+  async function handleImport() {
+    if (!parsedData) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const BATCH_SIZE = 500;
+      const totalBatches = Math.ceil(parsedData.length / BATCH_SIZE);
+      let totalInserted = 0;
+      let totalUpdated = 0;
+      const allErrors: any[] = [];
+
+      for (let i = 0; i < totalBatches; i++) {
+        setImportProgress({ current: i + 1, total: totalBatches });
+        const batch = parsedData.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
+        const result = await importMutation.mutateAsync({ rows: batch });
+        totalInserted += result.inserted || 0;
+        totalUpdated += result.updated || 0;
+        if (result.errors) allErrors.push(...result.errors);
+      }
+
+      setImportResult({ inserted: totalInserted, updated: totalUpdated, errors: allErrors });
+      if (allErrors.length === 0) {
+        toast.success(`Importação concluída: ${totalInserted} inseridos, ${totalUpdated} atualizados`);
+      } else {
+        toast.warning(`Importação com ${allErrors.length} erros`);
+      }
+      setParsedData(null);
+      setPreview(null);
+      setPastedText("");
+    } catch (err: any) {
+      toast.error(`Erro: ${err.message}`);
+    } finally {
+      setImporting(false);
+      setImportProgress(null);
+    }
+  }
+
+  function handleReset() {
+    setPastedText("");
+    setPreview(null);
+    setParsedData(null);
+    setColumnOverrides({});
+    setImportResult(null);
+    setImportProgress(null);
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header with SQL Helper */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-semibold">Importar Categorias de Produtos</h2>
+          <p className="text-sm text-muted-foreground">
+            Cole o resultado da consulta SQL do Management Studio. Importa as top 3 categorias de produtos vendidos por organização.
+          </p>
+        </div>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="outline" size="sm">
+              <FileText className="w-4 h-4 mr-1" /> SQL Helper
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-3xl max-h-[80vh] overflow-auto">
+            <DialogHeader>
+              <DialogTitle>Consulta SQL — Categorias por Organização</DialogTitle>
+              <DialogDescription>
+                Execute esta consulta no Management Studio (LexosBackoffice_prod) e copie o resultado com header (Ctrl+Shift+C).
+              </DialogDescription>
+            </DialogHeader>
+            <div className="relative">
+              <pre className="bg-muted p-4 rounded-md text-xs font-mono whitespace-pre-wrap overflow-auto max-h-[60vh]">{CATEGORIAS_SQL_HELP}</pre>
+              <Button
+                variant="outline"
+                size="sm"
+                className="absolute top-2 right-2"
+                onClick={() => {
+                  navigator.clipboard.writeText(CATEGORIAS_SQL_HELP);
+                  toast.success("SQL copiado!");
+                }}
+              >
+                <Copy className="w-3 h-3 mr-1" /> Copiar
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Step 1: Paste data */}
+      <Card className="p-6">
+        {!preview && !importResult && (
+          <div className="space-y-3">
+            <textarea
+              className="w-full h-40 p-3 border rounded-md font-mono text-xs bg-muted/30 resize-y"
+              placeholder="Cole aqui os dados do Management Studio (tab-separated com header)..."
+              value={pastedText}
+              onChange={(e) => setPastedText(e.target.value)}
+            />
+            <Button onClick={handlePreview} disabled={!pastedText.trim()}>
+              <Search className="h-4 w-4 mr-2" />
+              Pré-visualizar
+            </Button>
+          </div>
+        )}
+
+        {/* Step 2: Column mapping */}
+        {preview && !parsedData && !importResult && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="text-xs">
+                  {preview.rows.length} linhas
+                </Badge>
+                <Badge variant="secondary" className="text-xs">
+                  {preview.headers.length} colunas
+                </Badge>
+                <Badge className="text-xs bg-emerald-100 text-emerald-700 border-emerald-300">
+                  <CheckCircle2 className="h-3 w-3 mr-1" />
+                  {mappedCount} mapeadas
+                </Badge>
+                {unmappedCount > 0 && (
+                  <Badge className="text-xs bg-orange-100 text-orange-700 border-orange-300">
+                    <XCircle className="h-3 w-3 mr-1" />
+                    {unmappedCount} ignoradas
+                  </Badge>
+                )}
+              </div>
+              <Button variant="ghost" size="sm" onClick={handleReset}>
+                Voltar
+              </Button>
+            </div>
+
+            {/* Column Mapping Panel */}
+            <div className="border rounded-lg p-4 space-y-3 bg-muted/30">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Mapeamento de Colunas</span>
+                {missingRequired.length === 0 ? (
+                  <Badge className="text-[10px] bg-emerald-100 text-emerald-700">
+                    <CheckCircle2 className="h-3 w-3 mr-0.5" /> Pronto para importar
+                  </Badge>
+                ) : (
+                  <Badge className="text-[10px] bg-orange-100 text-orange-700">
+                    Faltam: {missingRequired.map(f => f.label).join(", ")}
+                  </Badge>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {headerMappings.map((mapping) => (
+                  <div
+                    key={mapping.idx}
+                    className={`flex items-center gap-2 p-2 rounded-md border text-xs ${
+                      mapping.isUnmapped
+                        ? "border-orange-300 bg-orange-50"
+                        : mapping.isManualMapped
+                        ? "border-blue-300 bg-blue-50"
+                        : "border-emerald-300 bg-emerald-50"
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="font-mono truncate text-[11px]" title={mapping.header}>
+                        {mapping.header}
+                      </div>
+                    </div>
+                    <Select
+                      value={mapping.mappedTo || "__none__"}
+                      onValueChange={(val) => handleOverrideChange(mapping.idx, val)}
+                    >
+                      <SelectTrigger className="w-[140px] h-7 text-[11px]">
+                        <SelectValue placeholder="Selecionar..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">
+                          <span className="text-muted-foreground">— Ignorar —</span>
+                        </SelectItem>
+                        {CATEGORIAS_TARGET_FIELDS.map((field) => (
+                          <SelectItem
+                            key={field.key}
+                            value={field.key}
+                            disabled={usedFields.has(field.key) && mapping.mappedTo !== field.key}
+                          >
+                            {field.label} {field.required ? "*" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Preview table */}
+            <div className="max-h-48 overflow-auto border rounded">
+              <table className="w-full text-xs">
+                <thead className="bg-muted sticky top-0">
+                  <tr>
+                    {preview.headers.map((h, i) => {
+                      const m = headerMappings[i];
+                      return (
+                        <th key={i} className={`px-2 py-1 text-left ${m?.isUnmapped ? 'text-muted-foreground/50' : ''}`}>
+                          {m?.targetLabel || h}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.rows.slice(0, 8).map((row, idx) => (
+                    <tr key={idx} className="border-t">
+                      {row.map((cell, ci) => {
+                        const m = headerMappings[ci];
+                        return (
+                          <td key={ci} className={`px-2 py-1 font-mono ${m?.isUnmapped ? 'text-muted-foreground/40' : ''}`}>
+                            {cell}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Button onClick={handleConfirmMapping} disabled={missingRequired.length > 0}>
+              <CheckCircle2 className="w-4 h-4 mr-2" />
+              Confirmar Mapeamento
+            </Button>
+          </div>
+        )}
+
+        {/* Step 3: Confirm and import */}
+        {parsedData && !importResult && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Badge variant="default">{parsedData.length} registros</Badge>
+                <Badge variant="secondary">{new Set(parsedData.map(r => r.tenantId)).size} tenants</Badge>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setParsedData(null)}>
+                Voltar ao mapeamento
+              </Button>
+            </div>
+
+            <div className="max-h-60 overflow-auto border rounded">
+              <table className="w-full text-xs">
+                <thead className="bg-muted sticky top-0">
+                  <tr>
+                    <th className="px-2 py-1 text-left">TenantId</th>
+                    <th className="px-2 py-1 text-left">Categoria</th>
+                    <th className="px-2 py-1 text-right">Vendas</th>
+                    <th className="px-2 py-1 text-right">%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsedData.slice(0, 20).map((row, idx) => (
+                    <tr key={idx} className="border-t">
+                      <td className="px-2 py-1 font-mono">{row.tenantId}</td>
+                      <td className="px-2 py-1">{row.categoriaRaiz}</td>
+                      <td className="px-2 py-1 text-right">{row.vendas}</td>
+                      <td className="px-2 py-1 text-right">{row.percentualVendas.toFixed(2)}%</td>
+                    </tr>
+                  ))}
+                  {parsedData.length > 20 && (
+                    <tr className="border-t">
+                      <td colSpan={4} className="px-2 py-1 text-center text-muted-foreground">
+                        ... +{parsedData.length - 20} registros
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Progress bar during import */}
+            {importing && importProgress && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Processando lote {importProgress.current} de {importProgress.total}...</span>
+                  <span className="font-medium">{Math.round((importProgress.current / importProgress.total) * 100)}%</span>
+                </div>
+                <Progress value={(importProgress.current / importProgress.total) * 100} className="h-2" />
+                <p className="text-xs text-muted-foreground">
+                  Estimativa: ~{Math.max(1, Math.ceil((importProgress.total - importProgress.current) * 0.5))}s restantes
+                </p>
+              </div>
+            )}
+
+            <Button onClick={handleImport} disabled={importing}>
+              {importing ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Importando...
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 mr-2" />
+                  Importar {parsedData.length} registros
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+
+        {/* Step 4: Results */}
+        {importResult && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              <div>
+                <p className="font-medium">Importação concluída</p>
+                <p className="text-sm text-muted-foreground">
+                  {importResult.inserted} inseridos, {importResult.updated} atualizados
+                  {importResult.errors.length > 0 && `, ${importResult.errors.length} erros`}
+                </p>
+              </div>
+            </div>
+            {importResult.errors.length > 0 && (
+              <div className="max-h-32 overflow-auto border rounded p-2 bg-red-50">
+                {importResult.errors.slice(0, 10).map((err: any, i: number) => (
+                  <p key={i} className="text-xs text-red-700">Linha {err.line}: {err.error}</p>
+                ))}
+              </div>
+            )}
+            <Button variant="outline" onClick={handleReset}>
+              Nova importação
+            </Button>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

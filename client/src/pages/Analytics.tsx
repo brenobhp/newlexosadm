@@ -203,6 +203,8 @@ export default function Analytics() {
     { enabled: !!hubVariacaoMes }
   );
 
+  const { data: distribuicaoCategorias, isLoading: loadingDistCategorias } = trpc.analytics.hubDistribuicaoCategorias.useQuery();
+
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
   const { data: mrrByAgrupador, isLoading: loadingAgrupador, error: errorAgrupador, refetch: refetchAgrupador } =
@@ -1208,6 +1210,81 @@ export default function Analytics() {
               </Card>
             </div>
           )}
+
+          {/* ===== DISTRIBUIÇÃO DE CATEGORIAS PRINCIPAIS ===== */}
+          <Card className="mt-8">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-base">Distribuição por Categoria Principal</CardTitle>
+                  <p className="text-xs text-muted-foreground">Quantidade e % de organizações por categoria principal de produtos vendidos</p>
+                </div>
+                {distribuicaoCategorias && distribuicaoCategorias.categorias.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const headers = ['Categoria', 'Organizações', '% do Total'];
+                      const rows = distribuicaoCategorias.categorias.map((c: any) => [c.categoriaRaiz, c.clientes, c.percentual + '%']);
+                      const tsv = [headers.join('\t'), ...rows.map((r: any) => r.join('\t'))].join('\n');
+                      navigator.clipboard.writeText(tsv);
+                      toast.success('Tabela copiada!');
+                    }}
+                  >
+                    <ClipboardCopy className="w-3 h-3 mr-1" /> Copiar
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loadingDistCategorias ? (
+                <Skeleton className="h-[200px] w-full" />
+              ) : distribuicaoCategorias && distribuicaoCategorias.categorias.length > 0 ? (
+                <div className="overflow-auto max-h-[400px]">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-background">
+                      <tr className="border-b">
+                        <th className="text-left py-2 px-2">#</th>
+                        <th className="text-left py-2 px-2">Categoria</th>
+                        <th className="text-right py-2 px-2">Organizações</th>
+                        <th className="text-right py-2 px-2">% do Total</th>
+                        <th className="text-left py-2 px-2 w-[200px]">Distribuição</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {distribuicaoCategorias.categorias.map((cat: any, i: number) => (
+                        <tr key={i} className="border-b border-border/50 hover:bg-accent/30">
+                          <td className="py-2 px-2 text-muted-foreground">{i + 1}</td>
+                          <td className="py-2 px-2 font-medium">{cat.categoriaRaiz}</td>
+                          <td className="text-right py-2 px-2 tabular-nums">{cat.clientes}</td>
+                          <td className="text-right py-2 px-2 tabular-nums">{cat.percentual}%</td>
+                          <td className="py-2 px-2">
+                            <div className="h-2 bg-muted rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-primary rounded-full"
+                                style={{ width: `${Math.min(100, cat.percentual)}%` }}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="font-medium">
+                        <td className="py-2 px-2"></td>
+                        <td className="py-2 px-2">Total</td>
+                        <td className="text-right py-2 px-2 tabular-nums">{distribuicaoCategorias.total}</td>
+                        <td className="text-right py-2 px-2">100%</td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-center py-8">Nenhum dado de categoria importado. Importe via Contratos &gt; Importação Categorias.</p>
+              )}
+            </CardContent>
+          </Card>
 
           {/* ===== CLIENTES ATIVOS HUB POR MÊS ===== */}
           <Card className="mt-8">
