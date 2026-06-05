@@ -6496,7 +6496,7 @@ export async function getUltimasImportacoes() {
     UNION ALL
     SELECT 'Planos (Tipo Contrato)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM planos
     UNION ALL
-    SELECT 'Vendas Diárias' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+    SELECT 'Vendas Diárias' as tipo, MAX(created_at) as ultima_atualizacao, COUNT(*) as total_registros,
       (SELECT DATE_FORMAT(MAX(dia), '%m/%Y') FROM vendas_diarias) as ultimo_mes
     FROM vendas_diarias
     UNION ALL

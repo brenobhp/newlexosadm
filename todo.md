@@ -870,3 +870,6 @@
 
 ## Bug: Gráfico Organizações Hub Ativas por Mês parou de funcionar
 - [x] Investigar e corrigir gráfico de Organizações Hub Ativas por Mês após migração para vendas_diarias (removido ph.tenant_id residual + adicionado SELECT COUNT(*) wrapper)
+
+## Bug: Status Atualização - "Nenhuma importação encontrada"
+- [x] Corrigido: tabela vendas_diarias não tem updated_at (só created_at), causava erro SQL na query getUltimasImportacoes
