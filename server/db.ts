@@ -6760,3 +6760,325 @@ export async function getDistribuicaoCategoriasPrincipais() {
     })),
   };
 }
+
+
+// ========== VENDAS DIÁRIAS (IMPORTAÇÃO UNIFICADA) ==========
+
+/**
+ * Upsert vendas diárias em lote.
+ * Cada registro = combinação única de tenant_id + dia + categoria_raiz + plataforma + is_fulfillment
+ */
+export async function upsertVendasDiarias(rows: {
+  tenantId: number;
+  dia: string; // YYYY-MM-DD
+  categoriaRaiz: string | null;
+  plataforma: string;
+  isFulfillment: number;
+  plataformaLabel: string;
+  itens: number;
+  pedidos: number;
+  unidades: number;
+  gmvTotalRateado: number;
+}[]): Promise<{ inserted: number; updated: number; errors: { line: number; error: string }[] }> {
+  const db = await getDb();
+  if (!db) return { inserted: 0, updated: 0, errors: [{ line: 0, error: 'Database not available' }] };
+
+  let inserted = 0;
+  let updated = 0;
+  const errors: { line: number; error: string }[] = [];
+
+  // Process in batches of 200 for efficiency
+  const BATCH_SIZE = 200;
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    const batch = rows.slice(i, i + BATCH_SIZE);
+    try {
+      // Build multi-row INSERT ... ON DUPLICATE KEY UPDATE
+      const values = batch.map(r => {
+        const cat = r.categoriaRaiz ? `'${r.categoriaRaiz.replace(/'/g, "''")}'` : 'NULL';
+        const plat = r.plataforma.replace(/'/g, "''");
+        const platLabel = r.plataformaLabel.replace(/'/g, "''");
+        return `(${r.tenantId}, '${r.dia}', ${cat}, '${plat}', ${r.isFulfillment}, '${platLabel}', ${r.itens}, ${r.pedidos}, ${r.unidades}, ${r.gmvTotalRateado})`;
+      }).join(',\n');
+
+      await db.execute(sql.raw(`
+        INSERT INTO vendas_diarias (tenant_id, dia, categoria_raiz, plataforma, is_fulfillment, plataforma_label, itens, pedidos, unidades, gmv_total_rateado)
+        VALUES ${values}
+        ON DUPLICATE KEY UPDATE
+          plataforma_label = VALUES(plataforma_label),
+          itens = VALUES(itens),
+          pedidos = VALUES(pedidos),
+          unidades = VALUES(unidades),
+          gmv_total_rateado = VALUES(gmv_total_rateado)
+      `));
+      inserted += batch.length;
+    } catch (err: any) {
+      errors.push({ line: i + 1, error: err.message || String(err) });
+    }
+  }
+
+  return { inserted, updated, errors };
+}
+
+/**
+ * Retorna meses disponíveis na tabela vendas_diarias (formato "Mmm/YYYY")
+ */
+export async function getVendasDiariasMesesDisponiveis() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT DISTINCT DATE_FORMAT(dia, '%Y-%m') as mes_ano
+    FROM vendas_diarias
+    ORDER BY mes_ano DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => r.mes_ano as string);
+}
+
+/**
+ * GMV total por tenant para um mês específico (formato YYYY-MM).
+ * Substitui a antiga tabela gmv_hub para a query de organizações.
+ */
+export async function getGmvPorTenantMes(mesAno: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT tenant_id, SUM(gmv_total_rateado) as valor
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
+    GROUP BY tenant_id
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    tenantId: Number(r.tenant_id),
+    valor: Number(r.valor || 0),
+  }));
+}
+
+/**
+ * Pedidos totais por tenant para um mês específico (formato YYYY-MM).
+ * Substitui a antiga tabela pedidos_hub para a query de organizações.
+ * NOTA: Pedidos não devem ser somados por categoria (ver regras de agregação).
+ * Aqui somamos sem categoria, então o total é correto.
+ */
+export async function getPedidosPorTenantMes(mesAno: string) {
+  const db = await getDb();
+  if (!db) return [];
+  // Para obter pedidos corretos, precisamos somar sem agrupar por categoria
+  // Cada combinação tenant+dia+plataforma+fulfillment tem pedidos corretos
+  // Mas ao somar por tenant apenas, precisamos usar MAX por dia+plataforma para evitar duplicação
+  // Na verdade, como cada linha já é agregada por categoria, somar pedidos diretamente infla.
+  // A solução correta: somar pedidos agrupando por tenant+dia+plataforma+fulfillment (sem categoria), pegando o MAX de pedidos
+  const result = await db.execute(sql`
+    SELECT tenant_id, SUM(pedidos_corretos) as total_pedidos
+    FROM (
+      SELECT tenant_id, dia, plataforma, is_fulfillment, MAX(pedidos) as pedidos_corretos
+      FROM vendas_diarias
+      WHERE DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
+      GROUP BY tenant_id, dia, plataforma, is_fulfillment
+    ) sub
+    GROUP BY tenant_id
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    tenantId: Number(r.tenant_id),
+    totalPedidos: Number(r.total_pedidos || 0),
+  }));
+}
+
+/**
+ * Retorna o último mês com dados na tabela vendas_diarias (formato YYYY-MM)
+ */
+export async function getUltimoMesVendas(): Promise<string | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const result = await db.execute(sql`
+    SELECT DATE_FORMAT(MAX(dia), '%Y-%m') as ultimo_mes FROM vendas_diarias
+  `);
+  return ((result as any)[0] || [])[0]?.ultimo_mes || null;
+}
+
+/**
+ * GMV por canal (plataforma) no último mês disponível
+ * Substitui getGmvTotalByCanal que usava gmv_hub
+ */
+export async function getGmvTotalByCanalVendas() {
+  const db = await getDb();
+  if (!db) return { periodo: '', data: [] };
+  
+  const ultimoMes = await getUltimoMesVendas();
+  if (!ultimoMes) return { periodo: '', data: [] };
+
+  const result = await db.execute(sql`
+    SELECT plataforma as canal, SUM(gmv_total_rateado) as gmv_total
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${ultimoMes}
+    GROUP BY plataforma
+    ORDER BY gmv_total DESC
+  `);
+  
+  // Format period as "Mmm/YYYY"
+  const [y, m] = ultimoMes.split('-');
+  const mesNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const periodo = `${mesNames[parseInt(m) - 1]}/${y}`;
+
+  return {
+    periodo,
+    data: ((result as any)[0] || []).map((r: any) => ({
+      canal: r.canal || '',
+      gmvTotal: Number(r.gmv_total || 0),
+    })),
+  };
+}
+
+/**
+ * GMV por canal ao longo do tempo (mensal)
+ * Substitui getGmvByCanalTimeline que usava gmv_hub
+ */
+export async function getGmvByCanalTimelineVendas() {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT plataforma as canal, DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(gmv_total_rateado) as gmv
+    FROM vendas_diarias
+    GROUP BY plataforma, DATE_FORMAT(dia, '%Y-%m')
+    ORDER BY mes_ano, plataforma
+  `);
+  
+  const mesNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  return ((result as any)[0] || []).map((r: any) => {
+    const [y, m] = (r.mes_ano || '').split('-');
+    return {
+      canal: r.canal || '',
+      mes: mesNames[parseInt(m) - 1] || m,
+      ano: parseInt(y) || 0,
+      gmv: Number(r.gmv || 0),
+    };
+  });
+}
+
+/**
+ * % de clientes ativos que vendem em cada canal (usando vendas_diarias)
+ * Substitui getClientesAtivosByCanal que usava pedidos_hub
+ */
+export async function getClientesAtivosByCanalVendas() {
+  const db = await getDb();
+  if (!db) return { periodo: '', totalAtivos: 0, data: [] };
+
+  const ultimoMes = await getUltimoMesVendas();
+  if (!ultimoMes) return { periodo: '', totalAtivos: 0, data: [] };
+
+  // Total de tenants ativos no último mês (que tiveram vendas)
+  const totalResult = await db.execute(sql`
+    SELECT COUNT(DISTINCT tenant_id) as total
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${ultimoMes}
+    AND tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+  `);
+  const totalAtivos = Number(((totalResult as any)[0] || [])[0]?.total || 0);
+
+  // Clientes por canal
+  const result = await db.execute(sql`
+    SELECT plataforma as canal, COUNT(DISTINCT tenant_id) as clientes
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${ultimoMes}
+    AND tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+    GROUP BY plataforma
+    ORDER BY clientes DESC
+  `);
+
+  const [y, m] = ultimoMes.split('-');
+  const mesNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const periodo = `${mesNames[parseInt(m) - 1]}/${y}`;
+
+  return {
+    periodo,
+    totalAtivos,
+    data: ((result as any)[0] || []).map((r: any) => ({
+      canal: r.canal || '',
+      clientes: Number(r.clientes || 0),
+      percentual: totalAtivos > 0 ? ((Number(r.clientes || 0) / totalAtivos) * 100).toFixed(1) : '0.0',
+    })),
+  };
+}
+
+/**
+ * Pedidos por plataforma para um tenant em um mês (usando vendas_diarias)
+ * Substitui getPedidosByPlataforma que usava pedidos_hub
+ */
+export async function getPedidosByPlataformaVendas(tenantId: number, mesAno: string) {
+  const db = await getDb();
+  if (!db) return [];
+  // Pedidos são corretos quando agrupados por plataforma+fulfillment (sem categoria)
+  const result = await db.execute(sql`
+    SELECT plataforma, is_fulfillment, plataforma_label,
+      SUM(pedidos) as quantidade
+    FROM (
+      SELECT dia, plataforma, is_fulfillment, plataforma_label, MAX(pedidos) as pedidos
+      FROM vendas_diarias
+      WHERE tenant_id = ${tenantId} AND DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
+      GROUP BY dia, plataforma, is_fulfillment, plataforma_label
+    ) sub
+    GROUP BY plataforma, is_fulfillment, plataforma_label
+    ORDER BY quantidade DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    plataforma: r.plataforma || '',
+    isFulfillment: Boolean(r.is_fulfillment),
+    plataformaLabel: r.plataforma_label || r.plataforma || '',
+    quantidade: Number(r.quantidade || 0),
+  }));
+}
+
+/**
+ * GMV por plataforma para um tenant em um mês (usando vendas_diarias)
+ * Substitui getGmvByPlataforma que usava gmv_hub
+ */
+export async function getGmvByPlataformaVendas(tenantId: number, mesAno: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql`
+    SELECT plataforma, is_fulfillment, plataforma_label,
+      SUM(gmv_total_rateado) as valor
+    FROM vendas_diarias
+    WHERE tenant_id = ${tenantId} AND DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
+    GROUP BY plataforma, is_fulfillment, plataforma_label
+    ORDER BY valor DESC
+  `);
+  return ((result as any)[0] || []).map((r: any) => ({
+    plataforma: r.plataforma || '',
+    isFulfillment: Boolean(r.is_fulfillment),
+    plataformaLabel: r.plataforma_label || r.plataforma || '',
+    valor: Number(r.valor || 0),
+  }));
+}
+
+/**
+ * Contagem de registros e meses na tabela vendas_diarias
+ */
+export async function getVendasDiariasStats() {
+  const db = await getDb();
+  if (!db) return { totalRegistros: 0, meses: [], tenants: 0 };
+  const result = await db.execute(sql`
+    SELECT 
+      COUNT(*) as total,
+      COUNT(DISTINCT tenant_id) as tenants,
+      COUNT(DISTINCT DATE_FORMAT(dia, '%Y-%m')) as meses_count
+    FROM vendas_diarias
+  `);
+  const stats = ((result as any)[0] || [])[0] || {};
+  const meses = await getVendasDiariasMesesDisponiveis();
+  return {
+    totalRegistros: Number(stats.total || 0),
+    meses,
+    tenants: Number(stats.tenants || 0),
+  };
+}
+
+/**
+ * Deleta todos os registros de um mês específico (para reimportação)
+ */
+export async function deleteVendasDiariasMes(mesAno: string) {
+  const db = await getDb();
+  if (!db) return { deleted: 0 };
+  const result = await db.execute(sql`
+    DELETE FROM vendas_diarias WHERE DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
+  `);
+  return { deleted: (result as any)[0]?.affectedRows || 0 };
+}

@@ -90,6 +90,15 @@ import {
   upsertCategoriasOrganizacao,
   getDistribuicaoCategoriasPrincipais,
   getCategoriasTopByTenant,
+  upsertVendasDiarias,
+  getVendasDiariasStats,
+  deleteVendasDiariasMes,
+  getGmvTotalByCanalVendas,
+  getGmvByCanalTimelineVendas,
+  getClientesAtivosByCanalVendas,
+  getPedidosByPlataformaVendas,
+  getGmvByPlataformaVendas,
+  getUltimoMesVendas,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -326,6 +335,60 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         return upsertCategoriasOrganizacao(input.rows);
       }),
+
+    vendasDiarias: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          dia: z.string(),
+          categoriaRaiz: z.string().nullable(),
+          plataforma: z.string(),
+          isFulfillment: z.number(),
+          plataformaLabel: z.string(),
+          itens: z.number(),
+          pedidos: z.number(),
+          unidades: z.number(),
+          gmvTotalRateado: z.number(),
+        })),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertVendasDiarias(input.rows);
+      }),
+
+    deleteVendasMes: adminProcedure
+      .input(z.object({ mesAno: z.string() }))
+      .mutation(async ({ input }) => {
+        return deleteVendasDiariasMes(input.mesAno);
+      }),
+  }),
+
+  // ========== Vendas Diárias Data ==========
+  vendasDiarias: router({
+    stats: protectedProcedure.query(async () => {
+      return getVendasDiariasStats();
+    }),
+    ultimoMes: protectedProcedure.query(async () => {
+      return getUltimoMesVendas();
+    }),
+    gmvByCanal: protectedProcedure.query(async () => {
+      return getGmvTotalByCanalVendas();
+    }),
+    gmvByCanalTimeline: protectedProcedure.query(async () => {
+      return getGmvByCanalTimelineVendas();
+    }),
+    clientesByCanal: protectedProcedure.query(async () => {
+      return getClientesAtivosByCanalVendas();
+    }),
+    pedidosByPlataforma: protectedProcedure
+      .input(z.object({ tenantId: z.number(), mesAno: z.string() }))
+      .query(async ({ input }) => {
+        return getPedidosByPlataformaVendas(input.tenantId, input.mesAno);
+      }),
+    gmvByPlataforma: protectedProcedure
+      .input(z.object({ tenantId: z.number(), mesAno: z.string() }))
+      .query(async ({ input }) => {
+        return getGmvByPlataformaVendas(input.tenantId, input.mesAno);
+      }),
   }),
 
   // ========== GMV Hub Data ==========
@@ -542,14 +605,21 @@ export const appRouter = router({
       }),
     hubGmvByCanal: protectedProcedure
       .query(async () => {
+        // Prefer vendas_diarias, fallback to gmv_hub
+        const vendas = await getGmvTotalByCanalVendas();
+        if (vendas.data.length > 0) return vendas;
         return getGmvTotalByCanal();
       }),
     hubGmvByCanalTimeline: protectedProcedure
       .query(async () => {
+        const vendas = await getGmvByCanalTimelineVendas();
+        if (vendas.length > 0) return vendas;
         return getGmvByCanalTimeline();
       }),
     hubClientesByCanal: protectedProcedure
       .query(async () => {
+        const vendas = await getClientesAtivosByCanalVendas();
+        if (vendas.data.length > 0) return vendas;
         return getClientesAtivosByCanal();
       }),
     hubClientesAtivosPorMes: protectedProcedure

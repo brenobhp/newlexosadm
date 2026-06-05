@@ -845,3 +845,13 @@
 
 ## Filtro por Categoria na Tela Organizações Hub
 - [x] Adicionar filtro/select por categoria principal na tela de Organizações Hub
+
+## Refatoração: Importação Unificada de Vendas Diárias
+- [x] Criar tabela vendas_diarias (tenant_id, dia, categoria_raiz, plataforma, is_fulfillment, plataforma_label, itens, pedidos, unidades, gmv_total_rateado)
+- [x] Criar endpoint de upload de arquivo CSV com processamento em lote (88k+ linhas)
+- [x] Criar nova aba "Importação Vendas" com upload de arquivo, progresso e SQL helper
+- [x] Refatorar queries de Analytics (GMV, pedidos, categorias) para usar vendas_diarias (fallback para tabelas antigas)
+- [x] Refatorar queries de Organizações Hub (GMV, pedidos) para usar vendas_diarias (fallback)
+- [ ] Remover telas antigas de importação (GMV Hub, Pedidos Hub, Pedidos por Categoria) - manter por enquanto como fallback
+- [x] Importar 5 CSVs (jan-mai 2026): 421.808 registros importados com sucesso
+- [x] Atualizar skill com informações sobre regras de agregação

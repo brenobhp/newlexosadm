@@ -106,7 +106,7 @@ export default function ContratosPage() {
 function ContratosContent() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes" | "importacao_categorias">("contratos");
+  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes" | "importacao_categorias" | "importacao_vendas">("contratos");
 
   return (
     <div className="space-y-6">
@@ -166,12 +166,25 @@ function ContratosContent() {
             Importação Categorias
           </button>
         )}
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab("importacao_vendas")}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === "importacao_vendas"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Importação Vendas
+          </button>
+        )}
       </div>
 
       {activeTab === "contratos" && <ContratosTab />}
       {activeTab === "importacao" && isAdmin && <ImportacaoContratosTab />}
       {activeTab === "importacao_clientes" && isAdmin && <ImportacaoClientesTab />}
       {activeTab === "importacao_categorias" && isAdmin && <ImportacaoCategoriasTab />}
+      {activeTab === "importacao_vendas" && isAdmin && <ImportacaoVendasTab />}
     </div>
   );
 }
@@ -2191,6 +2204,466 @@ function ImportacaoCategoriasTab() {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+// ========== IMPORTAÇÃO VENDAS TAB ==========
+
+const SQL_HELPER_VENDAS = `DECLARE @DataInicio DATE = '2025-01-01';
+DECLARE @DataFim DATE = '2025-01-31';
+
+SELECT
+    pr.TenantId,
+    CAST(p.Data AS DATE) AS Dia,
+    CASE
+        WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
+            THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
+        ELSE pr.CategoriaMercadoLivre
+    END AS CategoriaRaiz,
+    p.Plataforma,
+    CASE WHEN p.IsFulfillment = 1 THEN 1 ELSE 0 END AS IsFulfillment,
+    p.PlataformaLabel,
+    COUNT(*) AS Itens,
+    COUNT(DISTINCT p.PedidoId) AS Pedidos,
+    SUM(pi.Quantidade) AS Unidades,
+    SUM(pi.GmvTotalRateado) AS GmvTotalRateado
+FROM Pedido p WITH (NOLOCK)
+INNER JOIN PedidoItem pi WITH (NOLOCK) ON pi.PedidoId = p.PedidoId
+INNER JOIN Produto pr WITH (NOLOCK) ON pr.ProdutoId = pi.ProdutoId
+WHERE p.Data >= @DataInicio AND p.Data <= @DataFim
+GROUP BY
+    pr.TenantId,
+    CAST(p.Data AS DATE),
+    CASE
+        WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
+            THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
+        ELSE pr.CategoriaMercadoLivre
+    END,
+    p.Plataforma,
+    CASE WHEN p.IsFulfillment = 1 THEN 1 ELSE 0 END,
+    p.PlataformaLabel
+ORDER BY pr.TenantId, CAST(p.Data AS DATE);`;
+
+const EXPECTED_COLUMNS_VENDAS = [
+  { key: "tenantId", label: "TenantId", type: "number" as const },
+  { key: "dia", label: "Dia", type: "date" as const },
+  { key: "categoriaRaiz", label: "CategoriaRaiz", type: "string" as const },
+  { key: "plataforma", label: "Plataforma", type: "string" as const },
+  { key: "isFulfillment", label: "IsFulfillment", type: "number" as const },
+  { key: "plataformaLabel", label: "PlataformaLabel", type: "string" as const },
+  { key: "itens", label: "Itens", type: "number" as const },
+  { key: "pedidos", label: "Pedidos", type: "number" as const },
+  { key: "unidades", label: "Unidades", type: "number" as const },
+  { key: "gmvTotalRateado", label: "GmvTotalRateado", type: "number" as const },
+];
+
+function ImportacaoVendasTab() {
+  const [file, setFile] = useState<File | null>(null);
+  const [rawText, setRawText] = useState("");
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [previewRows, setPreviewRows] = useState<string[][]>([]);
+  const [totalRows, setTotalRows] = useState(0);
+  const [columnMapping, setColumnMapping] = useState<Record<string, number>>({});
+  const [step, setStep] = useState<"upload" | "mapping" | "importing" | "done">("upload");
+  const [progress, setProgress] = useState({ processed: 0, total: 0, errors: 0 });
+  const [importErrors, setImportErrors] = useState<{ line: number; error: string }[]>([]);
+  const [showSqlHelper, setShowSqlHelper] = useState(false);
+  const [allParsedRows, setAllParsedRows] = useState<string[][]>([]);
+  const [startTime, setStartTime] = useState<number | null>(null);
+
+  const stats = trpc.vendasDiarias.stats.useQuery();
+  const importMutation = trpc.importacao.vendasDiarias.useMutation();
+  const deleteMesMutation = trpc.importacao.deleteVendasMes.useMutation();
+  const utils = trpc.useUtils();
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFile(f);
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      setRawText(text);
+      parseCSV(text);
+    };
+    reader.readAsText(f);
+  };
+
+  const handlePaste = () => {
+    if (!rawText.trim()) return;
+    parseCSV(rawText);
+  };
+
+  const parseCSV = (text: string) => {
+    const lines = text.trim().split(/\r?\n/);
+    if (lines.length < 2) {
+      toast.error("Arquivo deve ter pelo menos 2 linhas (cabeçalho + dados)");
+      return;
+    }
+
+    // Detect separator (tab or comma or semicolon)
+    const firstLine = lines[0];
+    let separator = "\t";
+    if (firstLine.includes("\t")) separator = "\t";
+    else if (firstLine.split(";").length > firstLine.split(",").length) separator = ";";
+    else separator = ",";
+
+    const headerRow = firstLine.split(separator).map((h) => h.trim().replace(/^"|"$/g, ""));
+    setHeaders(headerRow);
+
+    const dataRows = lines.slice(1).map((line) =>
+      line.split(separator).map((cell) => cell.trim().replace(/^"|"$/g, ""))
+    );
+    setAllParsedRows(dataRows);
+    setTotalRows(dataRows.length);
+    setPreviewRows(dataRows.slice(0, 5));
+
+    // Auto-map columns
+    const mapping: Record<string, number> = {};
+    for (const col of EXPECTED_COLUMNS_VENDAS) {
+      const idx = headerRow.findIndex(
+        (h) => h.toLowerCase().replace(/[_\s]/g, "") === col.label.toLowerCase().replace(/[_\s]/g, "")
+      );
+      if (idx >= 0) mapping[col.key] = idx;
+    }
+    setColumnMapping(mapping);
+    setStep("mapping");
+  };
+
+  const allMapped = EXPECTED_COLUMNS_VENDAS.every((col) => columnMapping[col.key] !== undefined);
+
+  const handleImport = async () => {
+    if (!allMapped) {
+      toast.error("Mapeie todas as colunas antes de importar");
+      return;
+    }
+
+    setStep("importing");
+    setStartTime(Date.now());
+    setProgress({ processed: 0, total: allParsedRows.length, errors: 0 });
+    setImportErrors([]);
+
+    const BATCH_SIZE = 2000;
+    let totalProcessed = 0;
+    let totalErrors = 0;
+    const allErrors: { line: number; error: string }[] = [];
+
+    for (let i = 0; i < allParsedRows.length; i += BATCH_SIZE) {
+      const batch = allParsedRows.slice(i, i + BATCH_SIZE);
+      const rows = batch.map((row) => {
+        const tenantId = parseInt(row[columnMapping["tenantId"]] || "0");
+        const diaRaw = row[columnMapping["dia"]] || "";
+        // Parse date: could be "2025-01-01", "01/01/2025", "Jan 1 2025", etc.
+        let dia = diaRaw;
+        if (/^\d{2}\/\d{2}\/\d{4}$/.test(diaRaw)) {
+          const [d, m, y] = diaRaw.split("/");
+          dia = `${y}-${m}-${d}`;
+        } else if (/^\d{4}-\d{2}-\d{2}/.test(diaRaw)) {
+          dia = diaRaw.substring(0, 10);
+        }
+        const categoriaRaiz = row[columnMapping["categoriaRaiz"]] || null;
+        const plataforma = row[columnMapping["plataforma"]] || "";
+        const isFulfillment = parseInt(row[columnMapping["isFulfillment"]] || "0") || 0;
+        const plataformaLabel = row[columnMapping["plataformaLabel"]] || plataforma;
+        const itens = parseInt(row[columnMapping["itens"]] || "0") || 0;
+        const pedidos = parseInt(row[columnMapping["pedidos"]] || "0") || 0;
+        const unidades = parseInt(row[columnMapping["unidades"]] || "0") || 0;
+        const gmvRaw = row[columnMapping["gmvTotalRateado"]] || "0";
+        const gmvTotalRateado = parseFloat(gmvRaw.replace(",", ".")) || 0;
+
+        return { tenantId, dia, categoriaRaiz, plataforma, isFulfillment, plataformaLabel, itens, pedidos, unidades, gmvTotalRateado };
+      }).filter((r) => r.tenantId > 0 && r.dia);
+
+      try {
+        const result = await importMutation.mutateAsync({ rows });
+        totalProcessed += batch.length;
+        if (result.errors?.length) {
+          totalErrors += result.errors.length;
+          allErrors.push(...result.errors);
+        }
+      } catch (err: any) {
+        totalErrors += batch.length;
+        allErrors.push({ line: i + 1, error: err.message || String(err) });
+      }
+
+      setProgress({ processed: totalProcessed, total: allParsedRows.length, errors: totalErrors });
+    }
+
+    setImportErrors(allErrors);
+    setStep("done");
+    utils.vendasDiarias.stats.invalidate();
+  };
+
+  const handleReset = () => {
+    setFile(null);
+    setRawText("");
+    setHeaders([]);
+    setPreviewRows([]);
+    setTotalRows(0);
+    setColumnMapping({});
+    setStep("upload");
+    setProgress({ processed: 0, total: 0, errors: 0 });
+    setImportErrors([]);
+    setAllParsedRows([]);
+    setStartTime(null);
+  };
+
+  const handleDeleteMes = async (mesAno: string) => {
+    if (!confirm(`Deseja deletar todos os registros de ${mesAno}?`)) return;
+    try {
+      const result = await deleteMesMutation.mutateAsync({ mesAno });
+      toast.success(`${result.deleted} registros deletados`);
+      utils.vendasDiarias.stats.invalidate();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao deletar");
+    }
+  };
+
+  const elapsed = startTime ? Date.now() - startTime : 0;
+  const rate = progress.processed > 0 ? elapsed / progress.processed : 0;
+  const remaining = rate * (progress.total - progress.processed);
+  const progressPct = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
+
+  return (
+    <div className="space-y-4">
+      {/* SQL Helper */}
+      <Card className="p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <FileText className="h-5 w-5 text-muted-foreground" />
+            <span className="font-medium">Importação de Vendas Diárias</span>
+          </div>
+          <div className="flex gap-2">
+            <Dialog open={showSqlHelper} onOpenChange={setShowSqlHelper}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                  <FileText className="h-4 w-4 mr-1" /> SQL Helper
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-3xl max-h-[80vh] overflow-auto">
+                <DialogHeader>
+                  <DialogTitle>Consulta SQL - Vendas Diárias</DialogTitle>
+                  <DialogDescription>Execute no Management Studio e cole/importe o resultado aqui</DialogDescription>
+                </DialogHeader>
+                <pre className="bg-muted p-4 rounded text-xs overflow-auto max-h-[50vh] whitespace-pre-wrap">{SQL_HELPER_VENDAS}</pre>
+                <DialogFooter>
+                  <Button onClick={() => { navigator.clipboard.writeText(SQL_HELPER_VENDAS); toast.success("SQL copiado!"); }}>
+                    <Copy className="h-4 w-4 mr-1" /> Copiar SQL
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+        <p className="text-sm text-muted-foreground mt-2">
+          Importa dados de vendas por dia/tenant/categoria/plataforma. Suporta arquivos CSV, TSV ou dados colados do Management Studio.
+          Colunas: TenantId, Dia, CategoriaRaiz, Plataforma, IsFulfillment, PlataformaLabel, Itens, Pedidos, Unidades, GmvTotalRateado.
+        </p>
+      </Card>
+
+      {/* Stats */}
+      {stats.data && stats.data.totalRegistros > 0 && (
+        <Card className="p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <Package className="h-4 w-4 text-muted-foreground" />
+            <span className="font-medium text-sm">Dados Importados</span>
+          </div>
+          <div className="grid grid-cols-3 gap-4 text-sm">
+            <div>
+              <span className="text-muted-foreground">Total registros:</span>{" "}
+              <span className="font-medium">{stats.data.totalRegistros.toLocaleString("pt-BR")}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Tenants:</span>{" "}
+              <span className="font-medium">{stats.data.tenants}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Meses:</span>{" "}
+              <span className="font-medium">{stats.data.meses.length}</span>
+            </div>
+          </div>
+          {stats.data.meses.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {stats.data.meses.map((m: string) => (
+                <Badge key={m} variant="outline" className="flex items-center gap-1">
+                  {m}
+                  <button
+                    onClick={() => handleDeleteMes(m)}
+                    className="ml-1 text-destructive hover:text-destructive/80"
+                    title="Deletar mês"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Upload Step */}
+      {step === "upload" && (
+        <Card className="p-6">
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium mb-2">Upload de arquivo (CSV/TSV)</label>
+              <Input type="file" accept=".csv,.tsv,.txt" onChange={handleFileSelect} />
+            </div>
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center"><span className="w-full border-t" /></div>
+              <div className="relative flex justify-center text-xs uppercase"><span className="bg-background px-2 text-muted-foreground">ou cole os dados</span></div>
+            </div>
+            <div>
+              <textarea
+                className="w-full h-40 p-3 border rounded-md text-xs font-mono resize-none"
+                placeholder="Cole aqui o resultado do Management Studio (com cabeçalho)..."
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+              />
+              <Button onClick={handlePaste} className="mt-2" disabled={!rawText.trim()}>
+                Processar dados colados
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Mapping Step */}
+      {step === "mapping" && (
+        <Card className="p-6">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-medium">Mapeamento de Colunas</h3>
+              <Badge variant="outline">{totalRows.toLocaleString("pt-BR")} linhas detectadas</Badge>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {EXPECTED_COLUMNS_VENDAS.map((col) => (
+                <div key={col.key} className="flex items-center gap-2">
+                  <span className="text-sm min-w-[130px]">{col.label}:</span>
+                  <Select
+                    value={columnMapping[col.key]?.toString() ?? ""}
+                    onValueChange={(v) => setColumnMapping((prev) => ({ ...prev, [col.key]: parseInt(v) }))}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue placeholder="Selecione..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {headers.map((h, idx) => (
+                        <SelectItem key={idx} value={idx.toString()}>
+                          {h}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {columnMapping[col.key] !== undefined && (
+                    <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Preview */}
+            {previewRows.length > 0 && (
+              <div className="mt-4">
+                <h4 className="text-sm font-medium mb-2">Preview (5 primeiras linhas)</h4>
+                <div className="overflow-auto max-h-48 border rounded">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        {headers.map((h, i) => (
+                          <TableHead key={i} className="text-xs whitespace-nowrap">{h}</TableHead>
+                        ))}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {previewRows.map((row, ri) => (
+                        <TableRow key={ri}>
+                          {row.map((cell, ci) => (
+                            <TableCell key={ci} className="text-xs whitespace-nowrap">{cell}</TableCell>
+                          ))}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <Button onClick={handleImport} disabled={!allMapped}>
+                <Play className="h-4 w-4 mr-1" /> Importar {totalRows.toLocaleString("pt-BR")} linhas
+              </Button>
+              <Button variant="outline" onClick={handleReset}>Cancelar</Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Importing Step */}
+      {step === "importing" && (
+        <Card className="p-6">
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              <span className="font-medium">Importando vendas...</span>
+            </div>
+            <Progress value={progressPct} className="h-3" />
+            <div className="flex justify-between text-sm text-muted-foreground">
+              <span>{progress.processed.toLocaleString("pt-BR")} / {progress.total.toLocaleString("pt-BR")} linhas</span>
+              <span>{progressPct.toFixed(1)}%</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span>Tempo decorrido: {formatDuration(elapsed)}</span>
+              <span>Estimativa restante: {formatDuration(remaining)}</span>
+            </div>
+            {progress.errors > 0 && (
+              <div className="text-sm text-destructive">{progress.errors} erros encontrados</div>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* Done Step */}
+      {step === "done" && (
+        <Card className="p-6">
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-green-500" />
+              <span className="font-medium">Importação concluída!</span>
+            </div>
+            <div className="grid grid-cols-3 gap-4 text-sm">
+              <div>
+                <span className="text-muted-foreground">Processados:</span>{" "}
+                <span className="font-medium">{progress.processed.toLocaleString("pt-BR")}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Erros:</span>{" "}
+                <span className={`font-medium ${progress.errors > 0 ? "text-destructive" : ""}`}>{progress.errors}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Tempo total:</span>{" "}
+                <span className="font-medium">{formatDuration(elapsed)}</span>
+              </div>
+            </div>
+            {importErrors.length > 0 && (
+              <div className="max-h-40 overflow-auto border rounded p-2">
+                {importErrors.slice(0, 20).map((err, i) => (
+                  <div key={i} className="text-xs text-destructive">Linha {err.line}: {err.error}</div>
+                ))}
+                {importErrors.length > 20 && (
+                  <div className="text-xs text-muted-foreground mt-1">...e mais {importErrors.length - 20} erros</div>
+                )}
+              </div>
+            )}
+            <Button variant="outline" onClick={handleReset}>
+              Nova importação
+            </Button>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }
