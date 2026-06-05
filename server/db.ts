@@ -369,17 +369,16 @@ export async function getClientesList(params: ClienteListParams) {
         WHERE o_psr.codigo_t = c.codigo_t AND o_psr.tenant_id IS NOT NULL
       ) AND EXISTS (
         SELECT 1 FROM organizacoes o_psr2
-        JOIN pedidos_hub ph_psr ON ph_psr.tenant_id = o_psr2.tenant_id
+        JOIN vendas_diarias vd_psr ON vd_psr.tenant_id = o_psr2.tenant_id
         CROSS JOIN (
-          SELECT mes, ano,
-            LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+          SELECT LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
           FROM receita_contabil
           ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
           LIMIT 1
         ) ult_psr
         WHERE o_psr2.codigo_t = c.codigo_t
-        AND CONCAT(ph_psr.ano, '-', LPAD(FIELD(ph_psr.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ult_psr.ultimo_dia), '-', LPAD(MONTH(ult_psr.ultimo_dia), 2, '0'))
-        AND ph_psr.quantidade > 0
+        AND DATE_FORMAT(vd_psr.dia, '%Y-%m') >= DATE_FORMAT(ult_psr.ultimo_dia, '%Y-%m')
+        AND vd_psr.pedidos > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_psr
         INNER JOIN (
@@ -906,25 +905,33 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
   let gmvHub: { mes: string; ano: number; valor: number }[] = [];
   const orgData = org[0] || null;
   if (orgData && orgData.tenantId) {
+    const mesNamesDetail = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     const pedidosResult = await db.execute(sql`
-      SELECT mes, ano, SUM(quantidade) as quantidade FROM pedidos_hub
-      WHERE tenant_id = ${orgData.tenantId}
-      GROUP BY mes, ano
-      ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+      SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(pedidos_corretos) as quantidade
+      FROM (
+        SELECT dia, MAX(pedidos) as pedidos_corretos
+        FROM vendas_diarias
+        WHERE tenant_id = ${orgData.tenantId}
+        GROUP BY dia, plataforma, is_fulfillment
+      ) sub
+      GROUP BY DATE_FORMAT(dia, '%Y-%m')
+      ORDER BY mes_ano ASC
     `);
-    pedidosHub = ((pedidosResult as any)[0] || []).map((r: any) => ({
-      mes: r.mes, ano: r.ano, quantidade: Number(r.quantidade || 0),
-    }));
-
+    pedidosHub = ((pedidosResult as any)[0] || []).map((r: any) => {
+      const [y, m] = (r.mes_ano || '').split('-');
+      return { mes: mesNamesDetail[parseInt(m) - 1] || m, ano: parseInt(y) || 0, quantidade: Number(r.quantidade || 0) };
+    });
     const gmvResult = await db.execute(sql`
-      SELECT mes, ano, SUM(CAST(valor AS DECIMAL(14,2))) as valor FROM gmv_hub
+      SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(gmv_total_rateado) as valor
+      FROM vendas_diarias
       WHERE tenant_id = ${orgData.tenantId}
-      GROUP BY mes, ano
-      ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+      GROUP BY DATE_FORMAT(dia, '%Y-%m')
+      ORDER BY mes_ano ASC
     `);
-    gmvHub = ((gmvResult as any)[0] || []).map((r: any) => ({
-      mes: r.mes, ano: r.ano, valor: Number(r.valor || 0),
-    }));
+    gmvHub = ((gmvResult as any)[0] || []).map((r: any) => {
+      const [y, m] = (r.mes_ano || '').split('-');
+      return { mes: mesNamesDetail[parseInt(m) - 1] || m, ano: parseInt(y) || 0, valor: Number(r.valor || 0) };
+    });
   }
 
   return {
@@ -1280,10 +1287,10 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     )
     AND EXISTS (
       SELECT 1 FROM organizacoes o2
-      JOIN pedidos_hub ph ON ph.tenant_id = o2.tenant_id
+      JOIN vendas_diarias vd ON vd.tenant_id = o2.tenant_id
       WHERE o2.codigo_t = c.codigo_t
-      AND CONCAT(ph.ano, '-', LPAD(FIELD(ph.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ultimo.ultimo_dia), '-', LPAD(MONTH(ultimo.ultimo_dia), 2, '0'))
-      AND ph.quantidade > 0
+      AND DATE_FORMAT(vd.dia, '%Y-%m') >= DATE_FORMAT(ultimo.ultimo_dia, '%Y-%m')
+      AND vd.pedidos > 0
     )
     AND NOT EXISTS (
       SELECT 1 FROM receita_contabil rc
@@ -1660,10 +1667,10 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       )
       AND EXISTS (
         SELECT 1 FROM organizacoes o2
-        JOIN pedidos_hub ph ON ph.tenant_id = o2.tenant_id
+        Join vendas_diarias vd ON vd.tenant_id = o2.tenant_id
         WHERE o2.codigo_t = c.codigo_t
-        AND CONCAT(ph.ano, '-', LPAD(FIELD(ph.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ultimo.ultimo_dia), '-', LPAD(MONTH(ultimo.ultimo_dia), 2, '0'))
-        AND ph.quantidade > 0
+        AND DATE_FORMAT(vd.dia, '%Y-%m') >= DATE_FORMAT(ultimo.ultimo_dia, '%Y-%m')
+        AND vd.pedidos > 0
       )
       AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc
@@ -3046,17 +3053,16 @@ export async function getClientesExport(params: ClienteListParams) {
         WHERE o_psr.codigo_t = c.codigo_t AND o_psr.tenant_id IS NOT NULL
       ) AND EXISTS (
         SELECT 1 FROM organizacoes o_psr2
-        JOIN pedidos_hub ph_psr ON ph_psr.tenant_id = o_psr2.tenant_id
+        Join vendas_diarias vd_psr ON vd_psr.tenant_id = o_psr2.tenant_id
         CROSS JOIN (
-          SELECT mes, ano,
-            LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
+          SELECT LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
           FROM receita_contabil
           ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
           LIMIT 1
         ) ult_psr
         WHERE o_psr2.codigo_t = c.codigo_t
-        AND CONCAT(ph_psr.ano, '-', LPAD(FIELD(ph_psr.mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), 2, '0')) >= CONCAT(YEAR(ult_psr.ultimo_dia), '-', LPAD(MONTH(ult_psr.ultimo_dia), 2, '0'))
-        AND ph_psr.quantidade > 0
+        AND DATE_FORMAT(vd_psr.dia, '%Y-%m') >= DATE_FORMAT(ult_psr.ultimo_dia, '%Y-%m')
+        AND vd_psr.pedidos > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_psr
         INNER JOIN (
@@ -3607,15 +3613,13 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
   const fatorLiqOrg = await getFatorLiquido();
   const fatColOrg = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqOrg})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
-  // First, find the latest month/year available in gmv_hub globally
+  // Find the latest month available in vendas_diarias globally
   const latestGmvResult = await db.execute(sql`
-    SELECT mes, ano FROM gmv_hub
-    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
-    LIMIT 1
+    SELECT DATE_FORMAT(MAX(dia), '%Y-%m') as ultimo_mes FROM vendas_diarias
   `);
-  const latestGmv = (latestGmvResult as any)[0]?.[0];
-  const latestGmvMes = latestGmv?.mes || null;
-  const latestGmvAno = latestGmv?.ano || null;
+  const latestGmvMesAno = ((latestGmvResult as any)[0]?.[0])?.ultimo_mes || null;
+  const latestGmvMes = latestGmvMesAno ? latestGmvMesAno : null;
+  const latestGmvAno = latestGmvMesAno ? latestGmvMesAno.split('-')[0] : null;
 
   // Find the latest compet available in totvs_faturamento (using competência efetiva)
   const excecoesSetOrg = await getExcecoesCompetenciaSet();
@@ -3632,16 +3636,8 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
   
   const latestFatCompet = fatCompet || availableFatMonths[0] || null;
 
-  // Find the latest pedidos month
-  const latestPedidoResult = await db.execute(sql`
-    SELECT mes, ano FROM pedidos_hub
-    WHERE quantidade > 0
-    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
-    LIMIT 1
-  `);
-  const latestPedido = (latestPedidoResult as any)[0]?.[0];
-  const latestPedidoMes = latestPedido?.mes || null;
-  const latestPedidoAno = latestPedido?.ano || null;
+  // Find the latest pedidos month (same as GMV since both come from vendas_diarias)
+  const latestPedidoMesAno = latestGmvMesAno;
 
   // Optimized: use pre-aggregated CTEs/subqueries joined once instead of correlated subqueries per row
   const result = await db.execute(sql`
@@ -3702,20 +3698,20 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       GROUP BY o.organizacao_id
       UNION ALL
       SELECT 
-        CONCAT('pedidos-only-', ph2.tenant_id) as organizacao_id,
-        CONCAT('Tenant ', ph2.tenant_id, ' (sem cliente)') as nome,
-        ph2.tenant_id as tenant_id,
+        CONCAT('pedidos-only-', vd2.tenant_id) as organizacao_id,
+        CONCAT('Tenant ', vd2.tenant_id, ' (sem cliente)') as nome,
+        vd2.tenant_id as tenant_id,
         0 as total_clientes,
         '' as codigos_clientes
-      FROM pedidos_hub ph2
-      WHERE ph2.quantidade > 0
-      AND ph2.tenant_id NOT IN (SELECT DISTINCT tenant_id FROM organizacoes WHERE tenant_id IS NOT NULL)
-      AND CAST(ph2.tenant_id AS CHAR) NOT IN (SELECT tenant_id FROM test_tenants)
+      FROM vendas_diarias vd2
+      WHERE vd2.pedidos > 0
+      AND vd2.tenant_id NOT IN (SELECT DISTINCT tenant_id FROM organizacoes WHERE tenant_id IS NOT NULL)
+      AND CAST(vd2.tenant_id AS CHAR) NOT IN (SELECT tenant_id FROM test_tenants)
       ${search ? (() => {
         const searchPattern = `%${search}%`;
-        return sql`AND CAST(ph2.tenant_id AS CHAR) LIKE ${searchPattern}`;
+        return sql`AND CAST(vd2.tenant_id AS CHAR) LIKE ${searchPattern}`;
       })() : sql``}
-      GROUP BY ph2.tenant_id
+      GROUP BY vd2.tenant_id
     ) base
     LEFT JOIN (
       SELECT 
@@ -3740,9 +3736,9 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       ) ranked WHERE rn = 1
     ) plano_agg ON plano_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
-      SELECT tenant_id, SUM(CAST(valor AS DECIMAL(14,2))) as valor
-      FROM gmv_hub
-      WHERE mes = ${latestGmvMes} AND ano = ${latestGmvAno}
+      SELECT tenant_id, SUM(gmv_total_rateado) as valor
+      FROM vendas_diarias
+      WHERE DATE_FORMAT(dia, '%Y-%m') = ${latestGmvMesAno}
       GROUP BY tenant_id
     ) gmv_agg ON gmv_agg.tenant_id = base.tenant_id
     LEFT JOIN (
@@ -3770,10 +3766,11 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     LEFT JOIN (
       SELECT DISTINCT o.organizacao_id, 1 as tem_pedidos
       FROM organizacoes o
-      JOIN pedidos_hub ph ON ph.tenant_id = o.tenant_id
+      JOIN vendas_diarias vd ON vd.tenant_id = o.tenant_id
       WHERE o.tenant_id IS NOT NULL
-      AND ph.mes = ${latestPedidoMes} AND ph.ano = ${latestPedidoAno}
-      AND ph.quantidade > 0
+      AND DATE_FORMAT(vd.dia, '%Y-%m') = ${latestPedidoMesAno}
+      AND vd.pedidos > 0
+      GROUP BY o.organizacao_id
     ) pedidos_agg ON pedidos_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT DISTINCT o.organizacao_id, 1 as tem_fat_qualquer
@@ -4005,27 +4002,36 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     .map(([agrupador, total]) => ({ agrupador, total }))
     .sort((a, b) => b.total - a.total);
 
-  // Get pedidos (aggregated across platforms)
+  // Get pedidos (aggregated across platforms) from vendas_diarias
   const pedidosResult = await db.execute(sql`
-    SELECT mes, ano, SUM(quantidade) as quantidade FROM pedidos_hub
-    WHERE tenant_id = ${org.tenant_id}
-    GROUP BY mes, ano
-    ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(pedidos_corretos) as quantidade
+    FROM (
+      SELECT dia, MAX(pedidos) as pedidos_corretos
+      FROM vendas_diarias
+      WHERE tenant_id = ${org.tenant_id}
+      GROUP BY dia, plataforma, is_fulfillment
+    ) sub
+    GROUP BY DATE_FORMAT(dia, '%Y-%m')
+    ORDER BY mes_ano ASC
   `);
-  const pedidos = ((pedidosResult as any)[0] || []).map((r: any) => ({
-    mes: r.mes, ano: r.ano, quantidade: Number(r.quantidade || 0),
-  }));
+  const mesNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const pedidos = ((pedidosResult as any)[0] || []).map((r: any) => {
+    const [y, m] = (r.mes_ano || '').split('-');
+    return { mes: mesNames[parseInt(m) - 1] || m, ano: parseInt(y) || 0, quantidade: Number(r.quantidade || 0) };
+  });
 
-  // Get GMV (aggregated across platforms)
+  // Get GMV (aggregated across platforms) from vendas_diarias
   const gmvResult = await db.execute(sql`
-    SELECT mes, ano, SUM(CAST(valor AS DECIMAL(14,2))) as valor FROM gmv_hub
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(gmv_total_rateado) as valor
+    FROM vendas_diarias
     WHERE tenant_id = ${org.tenant_id}
-    GROUP BY mes, ano
-    ORDER BY ano ASC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') ASC
+    GROUP BY DATE_FORMAT(dia, '%Y-%m')
+    ORDER BY mes_ano ASC
   `);
-  const gmv = ((gmvResult as any)[0] || []).map((r: any) => ({
-    mes: r.mes, ano: r.ano, valor: Number(r.valor || 0),
-  }));
+  const gmv = ((gmvResult as any)[0] || []).map((r: any) => {
+    const [y, m] = (r.mes_ano || '').split('-');
+    return { mes: mesNames[parseInt(m) - 1] || m, ano: parseInt(y) || 0, valor: Number(r.valor || 0) };
+  });
 
   // Get faturamento from totvs_faturamento
   // Join with planos to only include products with tipo_contrato registered
@@ -4129,39 +4135,36 @@ export interface GmvRangeItem {
 export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges: GmvRangeItem[]; meReferencia: string | null }> {
   const db = await getDb();
   if (!db) return { ranges: [], meReferencia: null };
-
-  // Find the latest month/year available in gmv_hub
+  // Find the latest month available in vendas_diarias
   const latestResult = await db.execute(sql`
-    SELECT mes, ano FROM gmv_hub
-    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
-    LIMIT 1
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
+    ORDER BY dia DESC LIMIT 1
   `);
   const latest = (latestResult as any)[0]?.[0];
   if (!latest) return { ranges: [], meReferencia: null };
-
-  const { mes, ano } = latest;
-  const meReferencia = `${mes}/${ano}`;
-
+  const mesAno = latest.mes_ano;
+  const mesNamesGmv = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const [yStr, mStr] = mesAno.split('-');
+  const meReferencia = `${mesNamesGmv[parseInt(mStr) - 1]}/${yStr}`;
   // Get all GMV values for the latest month, optionally filtered by ERP
   let gmvResult;
   if (erpFilter && erpFilter.length > 0) {
-    // Filter: only tenants that have at least one of the selected ERPs
     gmvResult = await db.execute(sql`
-      SELECT g.tenant_id, SUM(CAST(g.valor AS DECIMAL(14,2))) as valor
-      FROM gmv_hub g
-      INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
-      INNER JOIN erp_integracoes e ON e.tenant_id = g.tenant_id
-      WHERE g.mes = ${mes} AND g.ano = ${ano} AND CAST(g.valor AS DECIMAL(14,2)) > 0
-        AND e.nome IN (${sql.join(erpFilter.map(e => sql`${e}`), sql`, `)})
-      GROUP BY g.tenant_id
+      SELECT vd.tenant_id, SUM(vd.gmv_total_rateado) as valor
+      FROM vendas_diarias vd
+      INNER JOIN organizacoes o ON o.tenant_id = vd.tenant_id
+      INNER JOIN erp_integracoes e ON e.tenant_id = vd.tenant_id
+      WHERE DATE_FORMAT(vd.dia, '%Y-%m') = ${mesAno} AND vd.gmv_total_rateado > 0
+        AND e.nome IN (${sql.join(erpFilter.map((e: string) => sql`${e}`), sql`, `)})
+      GROUP BY vd.tenant_id
     `);
   } else {
     gmvResult = await db.execute(sql`
-      SELECT g.tenant_id, SUM(CAST(g.valor AS DECIMAL(14,2))) as valor
-      FROM gmv_hub g
-      INNER JOIN organizacoes o ON o.tenant_id = g.tenant_id
-      WHERE g.mes = ${mes} AND g.ano = ${ano} AND CAST(g.valor AS DECIMAL(14,2)) > 0
-      GROUP BY g.tenant_id
+      SELECT vd.tenant_id, SUM(vd.gmv_total_rateado) as valor
+      FROM vendas_diarias vd
+      INNER JOIN organizacoes o ON o.tenant_id = vd.tenant_id
+      WHERE DATE_FORMAT(vd.dia, '%Y-%m') = ${mesAno} AND vd.gmv_total_rateado > 0
+      GROUP BY vd.tenant_id
     `);
   }
   const rows = (gmvResult as any)[0] || [];
@@ -4319,44 +4322,36 @@ export async function getOrganizacoesHubInconsistencies() {
     GROUP BY o.organizacao_id
   `);
   const semPlanoPrincipalIds = ((semPlanoPrincipalResult as any)[0] || []).map((r: any) => r.organizacao_id);
-
-  // 2. Pedidos sem Faturamento: find the latest month in pedidos_hub globally, then find orgs with pedidos but no faturamento
-  // First get the latest pedidos month
+  // 2. Pedidos sem Faturamento: find the latest month in vendas_diarias globally, then find orgs with pedidos but no faturamento
   const latestPedidoResult = await db.execute(sql`
-    SELECT mes, ano FROM pedidos_hub
-    WHERE quantidade > 0
-    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
-    LIMIT 1
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
+    WHERE pedidos > 0
+    ORDER BY dia DESC LIMIT 1
   `);
   const latestPedido = (latestPedidoResult as any)[0]?.[0];
-  
   let pedidosSemFaturamentoIds: string[] = [];
   let latestPedidoMes = '';
   let latestPedidoAno = 0;
-
   if (latestPedido) {
-    latestPedidoMes = latestPedido.mes;
-    latestPedidoAno = latestPedido.ano;
-    
-    // Convert pedido month (Jan/Fev/Mar...) to compet format (MM/YYYY)
-    const mesMap: Record<string, string> = {
-      'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
-      'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12'
-    };
-    const competMes = mesMap[latestPedidoMes] || '01';
-    const competStr = `${competMes}/${latestPedidoAno}`;
-
+    const [yP, mP] = latestPedido.mes_ano.split('-');
+    const mesNamesIncon = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    latestPedidoMes = mesNamesIncon[parseInt(mP) - 1] || 'Jan';
+    latestPedidoAno = parseInt(yP) || 0;
+    const competStr = `${mP}/${yP}`;
     const excecoesSetIncon = await getExcecoesCompetenciaSet();
     const competEfetivaIncon = buildCompetenciaEfetivaSQL(excecoesSetIncon);
     const pedidosSemFatResult = await db.execute(sql.raw(`
       SELECT DISTINCT o.organizacao_id
       FROM organizacoes o
-      JOIN pedidos_hub ph ON ph.tenant_id = o.tenant_id
+      JOIN (
+        SELECT tenant_id, SUM(pedidos) as total_pedidos
+        FROM vendas_diarias
+        WHERE DATE_FORMAT(dia, '%Y-%m') = '${latestPedido.mes_ano}'
+        GROUP BY tenant_id
+        HAVING total_pedidos > 0
+      ) vd ON vd.tenant_id = o.tenant_id
       WHERE o.tenant_id IS NOT NULL
       AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-      AND ph.mes = '${latestPedidoMes}'
-      AND ph.ano = ${latestPedidoAno}
-      AND ph.quantidade > 0
       AND NOT EXISTS (
         SELECT 1 FROM organizacoes o2
         JOIN totvs_faturamento tf ON tf.cliente_fatu = o2.codigo_t
@@ -5941,130 +5936,133 @@ function buildDecilTable(values: number[], total: number) {
 }
 
 // ===== Pedidos por Plataforma (drill-down) =====
-
 export async function getPedidosByPlataforma(tenantId: number, mes: string, ano: number) {
   const db = await getDb();
   if (!db) return [];
-
+  // Convert mes (Jan/Fev/Mar...) + ano to YYYY-MM format
+  const mesMap: Record<string, string> = {
+    'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
+    'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12'
+  };
+  const mesNum = mesMap[mes] || '01';
+  const mesAno = `${ano}-${mesNum}`;
   const result = await db.execute(sql`
-    SELECT plataforma, is_fulfillment, plataforma_label, quantidade
-    FROM pedidos_hub
-    WHERE tenant_id = ${tenantId} AND mes = ${mes} AND ano = ${ano} AND quantidade > 0
+    SELECT plataforma_label, is_fulfillment, SUM(pedidos) as quantidade
+    FROM vendas_diarias
+    WHERE tenant_id = ${tenantId} AND DATE_FORMAT(dia, '%Y-%m') = ${mesAno} AND pedidos > 0
+    GROUP BY plataforma_label, is_fulfillment
     ORDER BY quantidade DESC
   `);
-
   return ((result as any)[0] || []).map((r: any) => ({
-    plataforma: r.plataforma || '',
+    plataforma: r.plataforma_label || '',
     isFulfillment: Boolean(r.is_fulfillment),
-    plataformaLabel: r.plataforma_label || r.plataforma || '',
+    plataformaLabel: r.plataforma_label || '',
     quantidade: Number(r.quantidade || 0),
   }));
 }
-
 export async function getGmvByPlataforma(tenantId: number, mes: string, ano: number) {
   const db = await getDb();
   if (!db) return [];
+  const mesMap2: Record<string, string> = {
+    'Jan': '01', 'Fev': '02', 'Mar': '03', 'Abr': '04', 'Mai': '05', 'Jun': '06',
+    'Jul': '07', 'Ago': '08', 'Set': '09', 'Out': '10', 'Nov': '11', 'Dez': '12'
+  };
+  const mesNum2 = mesMap2[mes] || '01';
+  const mesAno2 = `${ano}-${mesNum2}`;
   const result = await db.execute(sql`
-    SELECT plataforma, is_fulfillment, plataforma_label, valor
-    FROM gmv_hub
-    WHERE tenant_id = ${tenantId} AND mes = ${mes} AND ano = ${ano} AND valor > 0
+    SELECT plataforma_label, is_fulfillment, SUM(gmv_total_rateado) as valor
+    FROM vendas_diarias
+    WHERE tenant_id = ${tenantId} AND DATE_FORMAT(dia, '%Y-%m') = ${mesAno2} AND gmv_total_rateado > 0
+    GROUP BY plataforma_label, is_fulfillment
     ORDER BY valor DESC
   `);
   return ((result as any)[0] || []).map((r: any) => ({
-    plataforma: r.plataforma || '',
+    plataforma: r.plataforma_label || '',
     isFulfillment: Boolean(r.is_fulfillment),
-    plataformaLabel: r.plataforma_label || r.plataforma || '',
+    plataformaLabel: r.plataforma_label || '',
     valor: Number(r.valor || 0),
   }));
 }
-
 // ========== ANALYTICS HUB - GRÁFICOS POR CANAL ==========
-
 /**
  * GMV total por canal (agregado sem separação fulfillment/coleta)
- * Retorna: [{ canal: string, gmvTotal: number }]
+ * Usa vendas_diarias
  */
 export async function getGmvTotalByCanal() {
   const db = await getDb();
   if (!db) return [];
-  // Encontrar o último mês disponível no gmv_hub
   const latestResult = await db.execute(sql`
-    SELECT mes, ano FROM gmv_hub
-    WHERE plataforma != '' AND CAST(valor AS DECIMAL(14,2)) > 0
-    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
-    LIMIT 1
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
+    WHERE gmv_total_rateado > 0 AND plataforma != ''
+    ORDER BY dia DESC LIMIT 1
   `);
   const latest = (latestResult as any)[0]?.[0];
   if (!latest) return [];
-  const latestMes = latest.mes;
-  const latestAno = latest.ano;
-
+  const mesAnoCanal = latest.mes_ano;
+  const [yC, mC] = mesAnoCanal.split('-');
+  const mesNamesCanal = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const periodoLabel = `${mesNamesCanal[parseInt(mC) - 1]}/${yC}`;
   const result = await db.execute(sql`
-    SELECT plataforma AS canal, SUM(CAST(valor AS DECIMAL(14,2))) AS gmv_total
-    FROM gmv_hub
-    WHERE mes = ${latestMes} AND ano = ${latestAno} AND plataforma != ''
+    SELECT plataforma AS canal, SUM(gmv_total_rateado) AS gmv_total
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${mesAnoCanal} AND plataforma != ''
     GROUP BY plataforma
     ORDER BY gmv_total DESC
   `);
   return {
-    periodo: `${latestMes}/${latestAno}`,
+    periodo: periodoLabel,
     data: ((result as any)[0] || []).map((r: any) => ({
       canal: r.canal || '',
       gmvTotal: Number(r.gmv_total || 0),
     })),
   };
 }
-
 /**
- * GMV por canal ao longo do tempo (mensal, desde 2025)
- * Retorna: [{ canal: string, mes: string, ano: number, gmv: number }]
+ * GMV por canal ao longo do tempo (mensal)
+ * Usa vendas_diarias
  */
 export async function getGmvByCanalTimeline() {
   const db = await getDb();
   if (!db) return [];
   const result = await db.execute(sql`
-    SELECT plataforma AS canal, mes, ano, SUM(valor) AS gmv
-    FROM gmv_hub
-    WHERE ano >= 2025 AND plataforma != ''
-    GROUP BY plataforma, mes, ano
-    ORDER BY ano, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'), plataforma
+    SELECT plataforma AS canal, DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(gmv_total_rateado) AS gmv
+    FROM vendas_diarias
+    WHERE plataforma != '' AND gmv_total_rateado > 0
+    GROUP BY plataforma, DATE_FORMAT(dia, '%Y-%m')
+    ORDER BY mes_ano, plataforma
   `);
-  return ((result as any)[0] || []).map((r: any) => ({
-    canal: r.canal || '',
-    mes: r.mes || '',
-    ano: Number(r.ano || 0),
-    gmv: Number(r.gmv || 0),
-  }));
+  const mesNamesTimeline = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  return ((result as any)[0] || []).map((r: any) => {
+    const [y, m] = (r.mes_ano || '').split('-');
+    return {
+      canal: r.canal || '',
+      mes: mesNamesTimeline[parseInt(m) - 1] || m,
+      ano: parseInt(y) || 0,
+      gmv: Number(r.gmv || 0),
+    };
+  });
 }
-
 /**
  * % de clientes ativos que vendem em cada canal
- * Definição padronizada de "ativo HOJE":
- * - Última atividade nos últimos 30 dias (relativo à data mais recente de atividade global)
- * - OU faturamento na competência mais recente
- * - OU contrato pai ativo
- * Retorna: { periodo: string, totalAtivos: number, data: [{ canal, clientes, percentual }] }
+ * Usa vendas_diarias
  */
 export async function getClientesAtivosByCanal() {
   const db = await getDb();
   if (!db) return { periodo: '', totalAtivos: 0, data: [] };
-
-  // Competência efetiva para faturamento
   const excecoesSetCanal = await getExcecoesCompetenciaSet();
   const competEfetivaCanal = buildCompetenciaEfetivaSQL(excecoesSetCanal);
-
-  // Encontrar o último mês de pedidos disponível (para saber quais canais mostrar)
-  const latestPedResult = await db.execute(sql`
-    SELECT mes, ano FROM pedidos_hub
-    WHERE quantidade > 0 AND plataforma != ''
-    ORDER BY ano DESC, FIELD(mes, 'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC
-    LIMIT 1
+  // Encontrar o último mês de vendas
+  const latestVdResult = await db.execute(sql`
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
+    WHERE pedidos > 0 AND plataforma != ''
+    ORDER BY dia DESC LIMIT 1
   `);
-  const latestPed = (latestPedResult as any)[0]?.[0];
-  if (!latestPed) return { periodo: '', totalAtivos: 0, data: [] };
-  const pedMes = latestPed.mes;
-  const pedAno = latestPed.ano;
-
+  const latestVd = (latestVdResult as any)[0]?.[0];
+  if (!latestVd) return { periodo: '', totalAtivos: 0, data: [] };
+  const vdMesAno = latestVd.mes_ano;
+  const [yVd, mVd] = vdMesAno.split('-');
+  const mesNamesCA = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const periodoCA = `${mesNamesCA[parseInt(mVd) - 1]}/${yVd}`;
   // Encontrar a última competência efetiva disponível
   const latestCompetResult = await db.execute(sql.raw(`
     SELECT (${competEfetivaCanal}) as compet_efetiva FROM totvs_faturamento tf
@@ -6074,15 +6072,8 @@ export async function getClientesAtivosByCanal() {
     LIMIT 1
   `));
   const latestCompetCanal = (latestCompetResult as any)[0]?.[0]?.compet_efetiva || '';
-
-  // Clientes ativos HOJE (definição padronizada):
-  // 1. Última atividade >= (max_ultima_atividade - 30 dias)
-  // 2. OU faturamento de contrato pai na competência efetiva mais recente
-  // 3. OU contrato pai ativo
-  // Usamos tenant_id como proxy de "cliente" pois estamos no contexto HUB
   const totalAtivosResult = await db.execute(sql.raw(`
     SELECT COUNT(DISTINCT active_tenants.tenant_id) AS total FROM (
-      -- Critério 1: Última atividade nos últimos 30 dias
       SELECT DISTINCT tuh.tenant_id
       FROM tenant_usage_history tuh
       WHERE tuh.ultima_atividade >= (
@@ -6091,7 +6082,6 @@ export async function getClientesAtivosByCanal() {
       )
       AND tuh.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       UNION
-      -- Critério 2: Faturamento de contrato pai na competência efetiva mais recente
       SELECT DISTINCT o.tenant_id
       FROM organizacoes o
       JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
@@ -6102,7 +6092,6 @@ export async function getClientesAtivosByCanal() {
       AND ${buildDuplicateExclusionSQL('tf')}
       AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       UNION
-      -- Critério 3: Contrato pai ativo
       SELECT DISTINCT o.tenant_id
       FROM organizacoes o
       JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
@@ -6112,19 +6101,18 @@ export async function getClientesAtivosByCanal() {
     ) active_tenants
   `));
   const totalAtivos = Number((totalAtivosResult as any)[0]?.[0]?.total || 0);
-  if (totalAtivos === 0) return { periodo: `${pedMes}/${pedAno}`, totalAtivos: 0, data: [] };
-
-  // Clientes ativos por canal no último mês de pedidos
+  if (totalAtivos === 0) return { periodo: periodoCA, totalAtivos: 0, data: [] };
+  // Clientes ativos por canal no último mês de vendas
   const result = await db.execute(sql`
     SELECT plataforma AS canal, COUNT(DISTINCT tenant_id) AS clientes
-    FROM pedidos_hub
-    WHERE mes = ${pedMes} AND ano = ${pedAno} AND quantidade > 0 AND plataforma != ''
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${vdMesAno} AND pedidos > 0 AND plataforma != ''
     AND tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
     GROUP BY plataforma
     ORDER BY clientes DESC
   `);
   return {
-    periodo: `${pedMes}/${pedAno}`,
+    periodo: periodoCA,
     totalAtivos,
     data: ((result as any)[0] || []).map((r: any) => ({
       canal: r.canal || '',
@@ -6137,7 +6125,7 @@ export async function getClientesAtivosByCanal() {
 /**
  * Clientes ativos Hub por mês (a partir de Jan/2026)
  * Definição padronizada de "ativo no mês M":
- * - Pedidos no mês M (pedidos_hub)
+ * - Pedidos no mês M (vendas_diarias)
  * - OU faturamento no mês M ou meses subsequentes (totvs_faturamento com plano vinculado)
  * - OU contrato pai ativo no mês M (data_assinatura_item <= fim do mês M e status ativo ou cancelado após o mês M)
  * Considera apenas clientes do produto Hub (tenants com organizacao vinculada)
@@ -6182,11 +6170,11 @@ export async function getClientesAtivosHubPorMes() {
     const competMes = `${String(mesNum).padStart(2, '0')}/${ano}`;
 
     const countResult = await db.execute(sql.raw(`
-      SELECT COUNT(DISTINCT active_tenants.tenant_id) AS total FROM (
-        -- Critério 1: Teve pedidos no mês
-        SELECT DISTINCT ph.tenant_id
-        FROM pedidos_hub ph
-        WHERE ph.mes = '${mes}' AND ph.ano = ${ano} AND ph.quantidade > 0
+        -- Critério 1: Teve pedidos no mês (vendas_diarias)
+        SELECT DISTINCT vd.tenant_id
+        FROM vendas_diarias vd
+        WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mesNum).padStart(2, '0')}' AND vd.pedidos > 0
+        AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
         -- Critério 2: Teve faturamento de contrato pai no mês OU em meses subsequentes (competência efetiva)
@@ -6282,10 +6270,11 @@ export async function getVariacaoAtivosHubMensal(mesRef: string, anoRef: number)
 
     return `
       SELECT DISTINCT active_t.tenant_id FROM (
-        -- Critério 1: Pedidos no mês
-        SELECT DISTINCT ph.tenant_id
-        FROM pedidos_hub ph
-        WHERE ph.mes = '${mes}' AND ph.ano = ${ano} AND ph.quantidade > 0
+        -- Critério 1: Pedidos no mês (vendas_diarias)
+        SELECT DISTINCT vd.tenant_id
+        FROM vendas_diarias vd
+        WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mNum).padStart(2, '0')}' AND vd.pedidos > 0
+        AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         AND ph.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
         -- Critério 2: Faturamento contrato pai >= mês (com validação)
@@ -6398,14 +6387,12 @@ export async function getVariacaoAtivosHubMensal(mesRef: string, anoRef: number)
 export async function getStatusAtualizacaoCounts() {
   const db = await getDb();
   if (!db) return { tenantsSemOrganizacao: 0 };
-
-  // Tenant IDs que existem em pedidos_hub, gmv_hub ou tenant_usage_history mas NÃO têm organização cadastrada
+  // Tenant IDs que existem em vendas_diarias ou tenant_usage_history mas NÃO têm organização cadastrada
+  // Tenant IDs que existem em vendas_diarias ou tenant_usage_history mas NÃO têm organização cadastrada
   const [result] = await db.execute(sql.raw(`
     SELECT COUNT(DISTINCT t.tenant_id) as total
     FROM (
-      SELECT DISTINCT tenant_id FROM pedidos_hub
-      UNION
-      SELECT DISTINCT tenant_id FROM gmv_hub
+      SELECT DISTINCT tenant_id FROM vendas_diarias
       UNION
       SELECT DISTINCT tenant_id FROM tenant_usage_history
     ) t
@@ -6462,33 +6449,16 @@ export async function getStatusAtualizacaoCounts() {
 export async function getTenantsSemOrganizacao() {
   const db = await getDb();
   if (!db) return [];
-
   const [result] = await db.execute(sql.raw(`
     SELECT 
       t.tenant_id,
-      MAX(CASE WHEN t.fonte = 'pedidos_hub' THEN 1 ELSE 0 END) as tem_pedidos,
-      MAX(CASE WHEN t.fonte = 'gmv_hub' THEN 1 ELSE 0 END) as tem_gmv,
+      MAX(CASE WHEN t.fonte = 'vendas' THEN 1 ELSE 0 END) as tem_pedidos,
+      MAX(CASE WHEN t.fonte = 'vendas' THEN 1 ELSE 0 END) as tem_gmv,
       MAX(CASE WHEN t.fonte = 'tenant_usage_history' THEN 1 ELSE 0 END) as tem_usage,
       MAX(t.ultimo_registro) as ultimo_registro
     FROM (
-      SELECT tenant_id, 'pedidos_hub' as fonte, MAX(CONCAT(ano, '-', LPAD(
-        CASE mes
-          WHEN 'Jan' THEN 1 WHEN 'Fev' THEN 2 WHEN 'Mar' THEN 3
-          WHEN 'Abr' THEN 4 WHEN 'Mai' THEN 5 WHEN 'Jun' THEN 6
-          WHEN 'Jul' THEN 7 WHEN 'Ago' THEN 8 WHEN 'Set' THEN 9
-          WHEN 'Out' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dez' THEN 12
-        END, 2, '0'), '-01')) as ultimo_registro
-      FROM pedidos_hub
-      GROUP BY tenant_id
-      UNION ALL
-      SELECT tenant_id, 'gmv_hub' as fonte, MAX(CONCAT(ano, '-', LPAD(
-        CASE mes
-          WHEN 'Jan' THEN 1 WHEN 'Fev' THEN 2 WHEN 'Mar' THEN 3
-          WHEN 'Abr' THEN 4 WHEN 'Mai' THEN 5 WHEN 'Jun' THEN 6
-          WHEN 'Jul' THEN 7 WHEN 'Ago' THEN 8 WHEN 'Set' THEN 9
-          WHEN 'Out' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dez' THEN 12
-        END, 2, '0'), '-01')) as ultimo_registro
-      FROM gmv_hub
+      SELECT tenant_id, 'vendas' as fonte, MAX(DATE_FORMAT(dia, '%Y-%m-01')) as ultimo_registro
+      FROM vendas_diarias
       GROUP BY tenant_id
       UNION ALL
       SELECT tenant_id, 'tenant_usage_history' as fonte, MAX(CONCAT(ano, '-', LPAD(mes, 2, '0'), '-01')) as ultimo_registro
@@ -6527,13 +6497,9 @@ export async function getUltimasImportacoes() {
     UNION ALL
     SELECT 'Planos (Tipo Contrato)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros, NULL as ultimo_mes FROM planos
     UNION ALL
-    SELECT 'Pedidos Hub' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
-      (SELECT CONCAT(mes, '/', ano) FROM pedidos_hub ORDER BY ano DESC, FIELD(mes,'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC LIMIT 1) as ultimo_mes
-    FROM pedidos_hub
-    UNION ALL
-    SELECT 'GMV Hub' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
-      (SELECT CONCAT(mes, '/', ano) FROM gmv_hub ORDER BY ano DESC, FIELD(mes,'Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez') DESC LIMIT 1) as ultimo_mes
-    FROM gmv_hub
+    SELECT 'Vendas Diárias' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
+      (SELECT DATE_FORMAT(MAX(dia), '%m/%Y') FROM vendas_diarias) as ultimo_mes
+    FROM vendas_diarias
     UNION ALL
     SELECT 'Anúncios/Produtos (Usage)' as tipo, MAX(updated_at) as ultima_atualizacao, COUNT(*) as total_registros,
       (SELECT CONCAT(LPAD(mes, 2, '0'), '/', ano) FROM tenant_usage_history ORDER BY ano DESC, mes DESC LIMIT 1) as ultimo_mes
@@ -6735,16 +6701,53 @@ export async function getDistribuicaoCategoriasPrincipais() {
   const db = await getDb();
   if (!db) return { total: 0, categorias: [] };
 
-  // Buscar a categoria principal (posicao = 1) de cada tenant
-  // e contar quantos tenants têm cada categoria como principal
+  // Primeiro tenta usar categorias_organizacao (importação manual)
+  // Se vazio, calcula a partir de vendas_diarias (últimos 30 dias)
+  const catOrgResult = await db.execute(sql`
+    SELECT COUNT(*) as cnt FROM categorias_organizacao LIMIT 1
+  `);
+  const hasCatOrg = Number(((catOrgResult as any)[0] || [])[0]?.cnt || 0) > 0;
+
+  if (hasCatOrg) {
+    const result = await db.execute(sql`
+      SELECT 
+        co.categoria_raiz,
+        COUNT(DISTINCT co.tenant_id) AS clientes
+      FROM categorias_organizacao co
+      WHERE co.posicao = 1
+      AND co.tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+      GROUP BY co.categoria_raiz
+      ORDER BY clientes DESC
+    `);
+    const rows = ((result as any)[0] || []) as any[];
+    const total = rows.reduce((sum: number, r: any) => sum + Number(r.clientes || 0), 0);
+    return {
+      total,
+      categorias: rows.map((r: any) => ({
+        categoriaRaiz: r.categoria_raiz,
+        clientes: Number(r.clientes || 0),
+        percentual: total > 0 ? Number(((Number(r.clientes || 0) / total) * 100).toFixed(1)) : 0,
+      })),
+    };
+  }
+
+  // Fallback: calcular a partir de vendas_diarias
+  // Para cada tenant, a categoria com mais vendas (GMV) é a principal
   const result = await db.execute(sql`
-    SELECT 
-      co.categoria_raiz,
-      COUNT(DISTINCT co.tenant_id) AS clientes
-    FROM categorias_organizacao co
-    WHERE co.posicao = 1
-    AND co.tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
-    GROUP BY co.categoria_raiz
+    SELECT categoria_principal, COUNT(*) as clientes
+    FROM (
+      SELECT tenant_id, categoria_raiz as categoria_principal
+      FROM (
+        SELECT tenant_id, categoria_raiz, SUM(gmv_total_rateado) as total_gmv,
+          ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY SUM(gmv_total_rateado) DESC) as rn
+        FROM vendas_diarias
+        WHERE categoria_raiz IS NOT NULL AND categoria_raiz != '' AND categoria_raiz != 'NULL'
+        AND tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+        GROUP BY tenant_id, categoria_raiz
+      ) ranked
+      WHERE rn = 1
+    ) top_cats
+    GROUP BY categoria_principal
     ORDER BY clientes DESC
   `);
 
@@ -6754,7 +6757,7 @@ export async function getDistribuicaoCategoriasPrincipais() {
   return {
     total,
     categorias: rows.map((r: any) => ({
-      categoriaRaiz: r.categoria_raiz,
+      categoriaRaiz: r.categoria_principal,
       clientes: Number(r.clientes || 0),
       percentual: total > 0 ? Number(((Number(r.clientes || 0) / total) * 100).toFixed(1)) : 0,
     })),

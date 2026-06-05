@@ -855,3 +855,15 @@
 - [ ] Remover telas antigas de importação (GMV Hub, Pedidos Hub, Pedidos por Categoria) - manter por enquanto como fallback
 - [x] Importar 5 CSVs (jan-mai 2026): 421.808 registros importados com sucesso
 - [x] Atualizar skill com informações sobre regras de agregação
+
+## Migração Completa: gmv_hub/pedidos_hub → vendas_diarias
+- [x] Migrar getOrganizacoesHub (último GMV, pedidos) para usar vendas_diarias
+- [x] Migrar getOrganizacaoDetail (pedidos/GMV por mês expandido) para usar vendas_diarias
+- [x] Migrar inconsistência "Pedidos sem receita contábil" para usar vendas_diarias
+- [x] Migrar "Clientes ativos Hub por mês" para usar vendas_diarias
+- [x] Migrar queries de canais (getGmvTotalByCanal, getGmvByCanalTimeline, getClientesAtivosByCanal) - já com fallback
+- [x] Migrar getPedidosByPlataforma e getGmvByPlataforma para usar vendas_diarias
+- [x] Migrar tenantsSemOrganizacao para usar vendas_diarias
+- [x] Migrar getStatusAtualizacaoCounts para incluir vendas_diarias
+- [x] Remover funções antigas de upsertGmvHub e upsertPedidosHub (manter tabelas por segurança)
+- [x] Limpar registros das tabelas pedidos_hub e gmv_hub após migração completa
