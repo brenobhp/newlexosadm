@@ -192,7 +192,7 @@ export const contratosRouter = router({
   getAllClientCodes: adminProcedure.query(async () => {
     const db = await getDb();
     if (!db) return [];
-    const result = await db.execute(sql`SELECT DISTINCT codigo_t FROM contratos ORDER BY codigo_t`);
+    const result = await db.execute(sql`SELECT codigo_t FROM clientes ORDER BY codigo_t`);
     return ((result as any)[0] as any[]).map((r: any) => r.codigo_t as string);
   }),
 

@@ -827,3 +827,6 @@
 - [x] Frontend: importação automática de todos os clientes (paginação completa)
 - [x] Frontend: barra de progresso com ETA e contagem de processados/erros
 - [x] Frontend: histórico de jobs de importação de clientes
+
+## Fix: "Todos os clientes" na importação de contratos
+- [x] Corrigido: query getAllClientCodes agora busca da tabela `clientes` (3281) em vez de `contratos` (1474 distintos)
