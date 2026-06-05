@@ -873,3 +873,6 @@
 
 ## Bug: Status Atualização - "Nenhuma importação encontrada"
 - [x] Corrigido: tabela vendas_diarias não tem updated_at (só created_at), causava erro SQL na query getUltimasImportacoes
+
+## Mover aba Importação Vendas para tela de Importação
+- [x] Mover aba "Importação Vendas" da tela Contratos para a tela Admin > Importação (agora é a aba "Vendas Diárias" na tela de Importação)

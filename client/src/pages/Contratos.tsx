@@ -106,7 +106,7 @@ export default function ContratosPage() {
 function ContratosContent() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes" | "importacao_categorias" | "importacao_vendas">("contratos");
+  const [activeTab, setActiveTab] = useState<"contratos" | "importacao" | "importacao_clientes" | "importacao_categorias">("contratos");
 
   return (
     <div className="space-y-6">
@@ -166,25 +166,14 @@ function ContratosContent() {
             Importação Categorias
           </button>
         )}
-        {isAdmin && (
-          <button
-            onClick={() => setActiveTab("importacao_vendas")}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              activeTab === "importacao_vendas"
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Importação Vendas
-          </button>
-        )}
+
       </div>
 
       {activeTab === "contratos" && <ContratosTab />}
       {activeTab === "importacao" && isAdmin && <ImportacaoContratosTab />}
       {activeTab === "importacao_clientes" && isAdmin && <ImportacaoClientesTab />}
       {activeTab === "importacao_categorias" && isAdmin && <ImportacaoCategoriasTab />}
-      {activeTab === "importacao_vendas" && isAdmin && <ImportacaoVendasTab />}
+
     </div>
   );
 }
