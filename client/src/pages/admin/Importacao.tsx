@@ -1593,7 +1593,7 @@ function ImportacaoVendasTab() {
     setProgress({ processed: 0, total: allParsedRows.length, errors: 0 });
     setImportErrors([]);
 
-    const BATCH_SIZE = 2000;
+    const BATCH_SIZE = 500;
     let totalProcessed = 0;
     let totalErrors = 0;
     const allErrors: { line: number; error: string }[] = [];
@@ -1624,16 +1624,28 @@ function ImportacaoVendasTab() {
         return { tenantId, dia, categoriaRaiz, plataforma, isFulfillment, plataformaLabel, itens, pedidos, unidades, gmvTotalRateado };
       }).filter((r) => r.tenantId > 0 && r.dia);
 
-      try {
-        const result = await importMutation.mutateAsync({ rows });
-        totalProcessed += batch.length;
-        if (result.errors?.length) {
-          totalErrors += result.errors.length;
-          allErrors.push(...result.errors);
+      let retries = 0;
+      const maxRetries = 2;
+      let success = false;
+      while (!success && retries <= maxRetries) {
+        try {
+          const result = await importMutation.mutateAsync({ rows });
+          totalProcessed += batch.length;
+          if (result.errors?.length) {
+            totalErrors += result.errors.length;
+            allErrors.push(...result.errors);
+          }
+          success = true;
+        } catch (err: any) {
+          retries++;
+          if (retries > maxRetries) {
+            totalErrors += batch.length;
+            allErrors.push({ line: i + 1, error: err.message || String(err) });
+          } else {
+            // Esperar antes de tentar novamente (backoff exponencial)
+            await new Promise(r => setTimeout(r, 2000 * retries));
+          }
         }
-      } catch (err: any) {
-        totalErrors += batch.length;
-        allErrors.push({ line: i + 1, error: err.message || String(err) });
       }
 
       setProgress({ processed: totalProcessed, total: allParsedRows.length, errors: totalErrors });
