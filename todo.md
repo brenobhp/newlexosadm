@@ -876,3 +876,6 @@
 
 ## Mover aba Importação Vendas para tela de Importação
 - [x] Mover aba "Importação Vendas" da tela Contratos para a tela Admin > Importação (agora é a aba "Vendas Diárias" na tela de Importação)
+
+## Feature: Link de convite na tela de Usuários
+- [x] Adicionar botão "Copiar link de convite" na tela de Usuários para usuários pendentes

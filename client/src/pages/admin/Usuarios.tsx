@@ -26,7 +26,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, Shield, User, Plus, Trash2 } from "lucide-react";
+import { Users, Shield, User, Plus, Trash2, Link2, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
 
@@ -205,6 +205,29 @@ export default function AdminUsuarios() {
                             <SelectItem value="user">Usuário</SelectItem>
                           </SelectContent>
                         </Select>
+                        {isPending && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-blue-600 hover:text-blue-700"
+                            title="Copiar link de convite"
+                            onClick={() => {
+                              const oauthPortalUrl = import.meta.env.VITE_OAUTH_PORTAL_URL;
+                              const appId = import.meta.env.VITE_APP_ID;
+                              const redirectUri = `${window.location.origin}/api/oauth/callback`;
+                              const state = btoa(redirectUri);
+                              const url = new URL(`${oauthPortalUrl}/app-auth`);
+                              url.searchParams.set("appId", appId);
+                              url.searchParams.set("redirectUri", redirectUri);
+                              url.searchParams.set("state", state);
+                              url.searchParams.set("type", "signIn");
+                              navigator.clipboard.writeText(url.toString());
+                              toast.success("Link de convite copiado! Envie ao usuário para que ele faça login.");
+                            }}
+                          >
+                            <Link2 className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -265,8 +288,8 @@ export default function AdminUsuarios() {
               </Select>
             </div>
             <p className="text-xs text-muted-foreground">
-              O usuário será pré-cadastrado. Quando ele fizer login pela primeira vez com este email, 
-              o perfil já estará configurado.
+              O usuário será pré-cadastrado. Após cadastrar, copie o link de convite (botão <Link2 className="inline h-3 w-3" />) e envie ao usuário.
+              Quando ele fizer login com este email, o perfil já estará configurado automaticamente.
             </p>
           </div>
           <DialogFooter>
