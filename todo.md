@@ -886,3 +886,7 @@
 
 ## Bug: Query de pedidos usava MAX ao invés de SUM (subestimava pedidos)
 - [x] Corrigir todas as queries que usavam MAX(pedidos) GROUP BY dia/plataforma/fulfillment para usar SUM(pedidos) direto - cada linha em vendas_diarias tem pedidos distintos por categoria
+
+## Feature: Auto-detecção de colunas na importação de vendas diárias (CSV sem header)
+- [x] Detectar automaticamente se o CSV tem ou não header
+- [x] Quando não tem header, validar formato dos campos (numérico, data, texto) e fazer match por posição/formato
