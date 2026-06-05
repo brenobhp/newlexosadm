@@ -907,13 +907,9 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
   if (orgData && orgData.tenantId) {
     const mesNamesDetail = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     const pedidosResult = await db.execute(sql`
-      SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(pedidos_corretos) as quantidade
-      FROM (
-        SELECT dia, MAX(pedidos) as pedidos_corretos
-        FROM vendas_diarias
-        WHERE tenant_id = ${orgData.tenantId}
-        GROUP BY dia, plataforma, is_fulfillment
-      ) sub
+      SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(pedidos) as quantidade
+      FROM vendas_diarias
+      WHERE tenant_id = ${orgData.tenantId}
       GROUP BY DATE_FORMAT(dia, '%Y-%m')
       ORDER BY mes_ano ASC
     `);
@@ -4004,13 +4000,9 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
 
   // Get pedidos (aggregated across platforms) from vendas_diarias
   const pedidosResult = await db.execute(sql`
-    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(pedidos_corretos) as quantidade
-    FROM (
-      SELECT dia, MAX(pedidos) as pedidos_corretos
-      FROM vendas_diarias
-      WHERE tenant_id = ${org.tenant_id}
-      GROUP BY dia, plataforma, is_fulfillment
-    ) sub
+    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(pedidos) as quantidade
+    FROM vendas_diarias
+    WHERE tenant_id = ${org.tenant_id}
     GROUP BY DATE_FORMAT(dia, '%Y-%m')
     ORDER BY mes_ano ASC
   `);
@@ -6865,17 +6857,11 @@ export async function getPedidosPorTenantMes(mesAno: string) {
   if (!db) return [];
   // Para obter pedidos corretos, precisamos somar sem agrupar por categoria
   // Cada combinação tenant+dia+plataforma+fulfillment tem pedidos corretos
-  // Mas ao somar por tenant apenas, precisamos usar MAX por dia+plataforma para evitar duplicação
-  // Na verdade, como cada linha já é agregada por categoria, somar pedidos diretamente infla.
-  // A solução correta: somar pedidos agrupando por tenant+dia+plataforma+fulfillment (sem categoria), pegando o MAX de pedidos
+  // Cada linha em vendas_diarias tem pedidos distintos por categoria, somar diretamente
   const result = await db.execute(sql`
-    SELECT tenant_id, SUM(pedidos_corretos) as total_pedidos
-    FROM (
-      SELECT tenant_id, dia, plataforma, is_fulfillment, MAX(pedidos) as pedidos_corretos
-      FROM vendas_diarias
-      WHERE DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
-      GROUP BY tenant_id, dia, plataforma, is_fulfillment
-    ) sub
+    SELECT tenant_id, SUM(pedidos) as total_pedidos
+    FROM vendas_diarias
+    WHERE DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
     GROUP BY tenant_id
   `);
   return ((result as any)[0] || []).map((r: any) => ({
@@ -7007,16 +6993,11 @@ export async function getClientesAtivosByCanalVendas() {
 export async function getPedidosByPlataformaVendas(tenantId: number, mesAno: string) {
   const db = await getDb();
   if (!db) return [];
-  // Pedidos são corretos quando agrupados por plataforma+fulfillment (sem categoria)
+  // Cada linha em vendas_diarias tem pedidos distintos por categoria, somar diretamente por plataforma
   const result = await db.execute(sql`
-    SELECT plataforma, is_fulfillment, plataforma_label,
-      SUM(pedidos) as quantidade
-    FROM (
-      SELECT dia, plataforma, is_fulfillment, plataforma_label, MAX(pedidos) as pedidos
-      FROM vendas_diarias
-      WHERE tenant_id = ${tenantId} AND DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
-      GROUP BY dia, plataforma, is_fulfillment, plataforma_label
-    ) sub
+    SELECT plataforma, is_fulfillment, plataforma_label, SUM(pedidos) as quantidade
+    FROM vendas_diarias
+    WHERE tenant_id = ${tenantId} AND DATE_FORMAT(dia, '%Y-%m') = ${mesAno}
     GROUP BY plataforma, is_fulfillment, plataforma_label
     ORDER BY quantidade DESC
   `);
