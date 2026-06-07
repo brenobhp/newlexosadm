@@ -42,6 +42,7 @@ import {
   LineChart,
   Line,
   ReferenceLine,
+  ComposedChart,
 } from "recharts";
 import { toast } from "sonner";
 import { ClipboardCopy } from "lucide-react";
@@ -204,6 +205,7 @@ export default function Analytics() {
   );
 
   const { data: distribuicaoCategorias, isLoading: loadingDistCategorias } = trpc.analytics.hubDistribuicaoCategorias.useQuery();
+  const { data: gmvSegmentado, isLoading: loadingGmvSegmentado } = trpc.analytics.hubGmvMensalSegmentado.useQuery();
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -1083,6 +1085,121 @@ export default function Analytics() {
 
         {/* ==================== ABA HUB ==================== */}
         <TabsContent value="hub" className="space-y-6 mt-4">
+          {/* ===== GMV POR MÊS - BARRAS EMPILHADAS + YoY SSS ===== */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">GMV por Mês (Maturidade de Contrato)</CardTitle>
+              <p className="text-xs text-muted-foreground">Barras empilhadas por faixa de maturidade + linha de crescimento YoY Same Store Sales</p>
+            </CardHeader>
+            <CardContent>
+              {loadingGmvSegmentado ? (
+                <Skeleton className="h-[400px] w-full" />
+              ) : (() => {
+                if (!gmvSegmentado || gmvSegmentado.barras.length === 0) {
+                  return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+                }
+                // Pivot barras data into chart format
+                const mesesSet = new Set<string>();
+                gmvSegmentado.barras.forEach((b: any) => mesesSet.add(b.mes));
+                const meses = Array.from(mesesSet).sort();
+                const chartData = meses.map(mes => {
+                  const maduro = gmvSegmentado.barras.find((b: any) => b.mes === mes && b.faixa === 'maduro');
+                  const medio = gmvSegmentado.barras.find((b: any) => b.mes === mes && b.faixa === 'medio');
+                  const novo = gmvSegmentado.barras.find((b: any) => b.mes === mes && b.faixa === 'novo');
+                  const yoyItem = gmvSegmentado.yoy.find((y: any) => y.mes === mes);
+                  const gmvMaduro = maduro?.gmv || 0;
+                  const gmvMedio = medio?.gmv || 0;
+                  const gmvNovo = novo?.gmv || 0;
+                  const total = gmvMaduro + gmvMedio + gmvNovo;
+                  return {
+                    label: formatMonthLabel(mes),
+                    mes,
+                    'SSS (12+ meses)': gmvMaduro / 1000000,
+                    '3 a 11 meses': gmvMedio / 1000000,
+                    'Novos (< 3 meses)': gmvNovo / 1000000,
+                    total: total / 1000000,
+                    yoyPct: yoyItem?.yoyPct || null,
+                  };
+                });
+                const hasYoy = chartData.some(d => d.yoyPct !== null);
+                return (
+                  <div>
+                    <ResponsiveContainer width="100%" height={400}>
+                      <ComposedChart data={chartData} margin={{ top: 20, right: 60, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis
+                          yAxisId="left"
+                          tickFormatter={(v) => `R$ ${v.toFixed(0)}M`}
+                          tick={{ fontSize: 11 }}
+                          width={80}
+                        />
+                        {hasYoy && (
+                          <YAxis
+                            yAxisId="right"
+                            orientation="right"
+                            tickFormatter={(v) => `${v}%`}
+                            tick={{ fontSize: 11 }}
+                            width={50}
+                          />
+                        )}
+                        <Tooltip
+                          content={({ active, payload, label }: any) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const d = payload[0]?.payload;
+                            return (
+                              <div className="bg-background border border-border rounded-lg p-3 shadow-lg min-w-[200px]">
+                                <p className="font-medium text-sm mb-2">{label}</p>
+                                <p className="text-sm" style={{ color: '#00994D' }}>
+                                  SSS (12+ meses): R$ {((d?.['SSS (12+ meses)'] || 0)).toFixed(1)}M
+                                </p>
+                                <p className="text-sm" style={{ color: '#0066CC' }}>
+                                  3 a 11 meses: R$ {((d?.['3 a 11 meses'] || 0)).toFixed(1)}M
+                                </p>
+                                <p className="text-sm" style={{ color: '#FF9933' }}>
+                                  Novos ({'<'} 3 meses): R$ {((d?.['Novos (< 3 meses)'] || 0)).toFixed(1)}M
+                                </p>
+                                <p className="text-sm font-semibold mt-1 border-t pt-1">
+                                  Total: R$ {(d?.total || 0).toFixed(1)}M
+                                </p>
+                                {d?.yoyPct !== null && d?.yoyPct !== undefined && (
+                                  <p className={`text-sm font-semibold mt-1 ${d.yoyPct >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                    YoY SSS: {d.yoyPct >= 0 ? '+' : ''}{d.yoyPct}%
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend />
+                        <Bar yAxisId="left" dataKey="SSS (12+ meses)" stackId="gmv" fill="#00994D" radius={[0, 0, 0, 0]} />
+                        <Bar yAxisId="left" dataKey="3 a 11 meses" stackId="gmv" fill="#0066CC" radius={[0, 0, 0, 0]} />
+                        <Bar yAxisId="left" dataKey="Novos (< 3 meses)" stackId="gmv" fill="#FF9933" radius={[4, 4, 0, 0]} />
+                        {hasYoy && (
+                          <Line
+                            yAxisId="right"
+                            type="monotone"
+                            dataKey="yoyPct"
+                            stroke="#111"
+                            strokeWidth={2}
+                            dot={{ r: 4, fill: '#111' }}
+                            name="YoY Growth SSS"
+                            connectNulls={false}
+                          />
+                        )}
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                    {!hasYoy && (
+                      <p className="text-xs text-muted-foreground text-center mt-2">
+                        A linha YoY Same Store Sales aparecerá quando houver dados do mesmo mês no ano anterior para comparação.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+            </CardContent>
+          </Card>
+
           {/* Filtro por período de contratação */}
           <Card>
             <CardHeader className="pb-3">

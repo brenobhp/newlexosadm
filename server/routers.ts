@@ -99,6 +99,7 @@ import {
   getPedidosByPlataformaVendas,
   getGmvByPlataformaVendas,
   getUltimoMesVendas,
+  getGmvMensalSegmentado,
 } from "./db";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -639,6 +640,9 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return getCategoriasTopByTenant(input.tenantId, input.limit || 3);
       }),
+    hubGmvMensalSegmentado: protectedProcedure.query(async () => {
+      return getGmvMensalSegmentado();
+    }),
   }),
 
   // ========== ADMIN - USERS ==========

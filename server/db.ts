@@ -7065,3 +7065,81 @@ export async function deleteVendasDiariasMes(mesAno: string) {
   `);
   return { deleted: (result as any)[0]?.affectedRows || 0 };
 }
+
+
+/**
+ * GMV mensal segmentado por maturidade de contrato + YoY Same Store Sales
+ * Faixas: novo (<3 meses), médio (3-11 meses), maduro (12+ meses)
+ * YoY SSS: crescimento % dos tenants que faturaram no mesmo mês do ano anterior
+ */
+export async function getGmvMensalSegmentado() {
+  const db = await getDb();
+  if (!db) return { barras: [], yoy: [] };
+
+  // 1. GMV por mês segmentado por maturidade de contrato
+  const [barrasResult] = await db.execute(sql.raw(`
+    SELECT 
+      sub.mes,
+      CASE 
+        WHEN tc.primeiro_contrato IS NULL THEN 'novo'
+        WHEN TIMESTAMPDIFF(MONTH, tc.primeiro_contrato, CONCAT(sub.mes, '-01')) < 3 THEN 'novo'
+        WHEN TIMESTAMPDIFF(MONTH, tc.primeiro_contrato, CONCAT(sub.mes, '-01')) < 12 THEN 'medio'
+        ELSE 'maduro'
+      END as faixa,
+      SUM(sub.gmv) as gmv
+    FROM (
+      SELECT 
+        DATE_FORMAT(vd.dia, '%Y-%m') as mes,
+        vd.tenant_id,
+        SUM(vd.gmv_total_rateado) as gmv
+      FROM vendas_diarias vd
+      GROUP BY DATE_FORMAT(vd.dia, '%Y-%m'), vd.tenant_id
+    ) sub
+    LEFT JOIN (
+      SELECT o.tenant_id, MIN(c.data_assinatura_item) as primeiro_contrato
+      FROM organizacoes o
+      JOIN contratos c ON c.codigo_t = o.codigo_t
+      WHERE o.tenant_id IS NOT NULL AND c.data_assinatura_item IS NOT NULL
+      GROUP BY o.tenant_id
+    ) tc ON tc.tenant_id = sub.tenant_id
+    GROUP BY sub.mes, faixa
+    ORDER BY sub.mes, faixa
+  `));
+
+  // 2. YoY Same Store Sales: tenants que faturaram no mesmo mês do ano anterior
+  const [yoyResult] = await db.execute(sql.raw(`
+    SELECT 
+      curr.mes as mes,
+      SUM(curr.gmv) as gmv_atual,
+      SUM(prev.gmv) as gmv_anterior,
+      ROUND((SUM(curr.gmv) - SUM(prev.gmv)) / NULLIF(SUM(prev.gmv), 0) * 100, 1) as yoy_pct
+    FROM (
+      SELECT DATE_FORMAT(dia, '%Y-%m') as mes, tenant_id, SUM(gmv_total_rateado) as gmv
+      FROM vendas_diarias
+      GROUP BY DATE_FORMAT(dia, '%Y-%m'), tenant_id
+    ) curr
+    INNER JOIN (
+      SELECT DATE_FORMAT(dia, '%Y-%m') as mes, tenant_id, SUM(gmv_total_rateado) as gmv
+      FROM vendas_diarias
+      GROUP BY DATE_FORMAT(dia, '%Y-%m'), tenant_id
+    ) prev ON prev.tenant_id = curr.tenant_id
+      AND prev.mes = DATE_FORMAT(DATE_SUB(CONCAT(curr.mes, '-01'), INTERVAL 12 MONTH), '%Y-%m')
+    GROUP BY curr.mes
+    ORDER BY curr.mes
+  `));
+
+  const barras = (barrasResult as unknown as any[]).map((r: any) => ({
+    mes: r.mes,
+    faixa: r.faixa as 'novo' | 'medio' | 'maduro',
+    gmv: Number(r.gmv) || 0,
+  }));
+
+  const yoy = (yoyResult as unknown as any[]).map((r: any) => ({
+    mes: r.mes,
+    gmvAtual: Number(r.gmv_atual) || 0,
+    gmvAnterior: Number(r.gmv_anterior) || 0,
+    yoyPct: Number(r.yoy_pct) || 0,
+  }));
+
+  return { barras, yoy };
+}

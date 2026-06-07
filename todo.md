@@ -890,3 +890,8 @@
 ## Feature: Auto-detecção de colunas na importação de vendas diárias (CSV sem header)
 - [x] Detectar automaticamente se o CSV tem ou não header
 - [x] Quando não tem header, validar formato dos campos (numérico, data, texto) e fazer match por posição/formato
+
+## Feature: Gráfico GMV por Mês com Maturidade + YoY SSS
+- [x] Query backend: GMV por mês agrupado por faixa de maturidade de contrato (<3m, 3-11m, 12+m)
+- [x] Query backend: YoY Same Store Sales (crescimento % dos tenants que faturaram no mesmo mês do ano anterior)
+- [x] Gráfico frontend: barras empilhadas (3 faixas) + linha YoY SSS no eixo secundário
