@@ -21,6 +21,38 @@ interface VendasRow {
 // In-memory store for active import data
 const activeImports: Map<number, { rows: VendasRow[]; aborted: boolean }> = new Map();
 
+// In-memory store for chunked uploads (accumulating rows before processing)
+const pendingChunks: Map<number, VendasRow[]> = new Map();
+
+/**
+ * Initialize chunk accumulator for a new job
+ */
+export function initJobChunks(jobId: number): void {
+  pendingChunks.set(jobId, []);
+}
+
+/**
+ * Add a chunk of rows to a pending job. Returns false if job not found or already started.
+ */
+export function addJobChunk(jobId: number, rows: VendasRow[]): boolean {
+  const existing = pendingChunks.get(jobId);
+  if (!existing && !pendingChunks.has(jobId)) return false;
+  const current = existing || [];
+  current.push(...rows);
+  pendingChunks.set(jobId, current);
+  return true;
+}
+
+/**
+ * Finalize chunks and return all accumulated rows. Removes from pendingChunks.
+ */
+export function finalizeJobChunks(jobId: number): VendasRow[] | null {
+  const rows = pendingChunks.get(jobId);
+  if (!rows) return null;
+  pendingChunks.delete(jobId);
+  return rows;
+}
+
 /**
  * Start processing an import job in background.
  * The function returns immediately; processing happens asynchronously.

@@ -912,3 +912,7 @@
 - [x] Refatorar frontend para enviar dados ao servidor e fazer polling
 - [x] Endpoint de cancelamento (importJobs.abort)
 - [x] Auto-reattach ao job ativo ao navegar de volta para a tela
+
+## Bug: Importação server-side falha com payload grande (176k linhas)
+- [x] Erro "Unexpected token '<'" ao enviar 176k rows de uma vez (payload too large / timeout do proxy)
+- [x] Implementar chunked upload: dividir dados em partes menores (10k linhas) e enviar sequencialmente ao servidor

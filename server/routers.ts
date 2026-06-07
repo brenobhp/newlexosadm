@@ -105,7 +105,7 @@ import {
   getActiveImportJob,
   getLatestImportJob,
 } from "./db";
-import { startImportJob, abortImportJob, isJobActive } from "./importWorker";
+import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
 
@@ -361,7 +361,66 @@ export const appRouter = router({
         return upsertVendasDiarias(input.rows);
       }),
 
-    // Start a background import job
+    // Create a job and upload data in chunks
+    vendasDiariasJobCreate: adminProcedure
+      .input(z.object({
+        totalRows: z.number(),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        // Check if there's already an active job
+        const active = await getActiveImportJob('vendas_diarias');
+        if (active && isJobActive(active.id)) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'J\u00e1 existe uma importa\u00e7\u00e3o em andamento' });
+        }
+
+        // Create job record in 'pending' state (waiting for chunks)
+        const jobId = await createImportJob('vendas_diarias', input.totalRows, ctx.user.id);
+        if (!jobId) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Erro ao criar job de importa\u00e7\u00e3o' });
+        }
+
+        // Initialize chunk accumulator
+        initJobChunks(jobId);
+
+        return { jobId };
+      }),
+
+    // Upload a chunk of rows for a pending job
+    vendasDiariasJobChunk: adminProcedure
+      .input(z.object({
+        jobId: z.number(),
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          dia: z.string(),
+          categoriaRaiz: z.string().nullable(),
+          plataforma: z.string(),
+          isFulfillment: z.number(),
+          plataformaLabel: z.string(),
+          itens: z.number(),
+          pedidos: z.number(),
+          unidades: z.number(),
+          gmvTotalRateado: z.number(),
+        })),
+        isLast: z.boolean().optional(),
+      }))
+      .mutation(async ({ input }) => {
+        const added = addJobChunk(input.jobId, input.rows);
+        if (!added) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Job n\u00e3o encontrado ou j\u00e1 iniciado' });
+        }
+
+        // If this is the last chunk, start processing
+        if (input.isLast) {
+          const allRows = finalizeJobChunks(input.jobId);
+          if (allRows) {
+            startImportJob(input.jobId, allRows);
+          }
+        }
+
+        return { ok: true };
+      }),
+
+    // Legacy: Start a background import job (small payloads)
     vendasDiariasJob: adminProcedure
       .input(z.object({
         rows: z.array(z.object({

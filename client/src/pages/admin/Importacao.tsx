@@ -1335,7 +1335,8 @@ function ImportacaoVendasTab() {
   const [isImporting, setIsImporting] = useState(false);
 
   const stats = trpc.vendasDiarias.stats.useQuery();
-  const startJobMutation = trpc.importacao.vendasDiariasJob.useMutation();
+  const createJobMutation = trpc.importacao.vendasDiariasJobCreate.useMutation();
+  const chunkMutation = trpc.importacao.vendasDiariasJobChunk.useMutation();
   const deleteMesMutation = trpc.importacao.deleteVendasMes.useMutation();
   const abortMutation = trpc.importJobs.abort.useMutation();
   const utils = trpc.useUtils();
@@ -1632,7 +1633,7 @@ function ImportacaoVendasTab() {
       return;
     }
 
-    // Parse all rows on the client side, then send to server as a job
+    // Parse all rows on the client side
     const rows = allParsedRows.map((row) => {
       const tenantId = parseInt(row[columnMapping["tenantId"]] || "0");
       const diaRaw = row[columnMapping["dia"]] || "";
@@ -1658,11 +1659,22 @@ function ImportacaoVendasTab() {
     }).filter((r) => r.tenantId > 0 && r.dia);
 
     try {
-      const result = await startJobMutation.mutateAsync({ rows });
-      setCurrentJobId(result.jobId);
-      setIsImporting(true);
+      // Step 1: Create the job
+      const { jobId } = await createJobMutation.mutateAsync({ totalRows: rows.length });
+      setCurrentJobId(jobId);
       setStep("importing");
-      toast.info(`Job iniciado com ${rows.length.toLocaleString("pt-BR")} registros. Processando no servidor...`);
+      toast.info(`Enviando ${rows.length.toLocaleString("pt-BR")} registros ao servidor...`);
+
+      // Step 2: Send data in chunks of 10,000 rows
+      const CHUNK_SIZE = 10000;
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        const chunk = rows.slice(i, i + CHUNK_SIZE);
+        const isLast = i + CHUNK_SIZE >= rows.length;
+        await chunkMutation.mutateAsync({ jobId, rows: chunk, isLast });
+      }
+
+      setIsImporting(true);
+      toast.success("Dados enviados! Processamento iniciado no servidor.");
     } catch (err: any) {
       toast.error(err.message || "Erro ao iniciar importa\u00e7\u00e3o");
     }
