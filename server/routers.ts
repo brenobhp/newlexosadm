@@ -86,6 +86,7 @@ import {
   getTenantsSemOrganizacao,
   getUltimasImportacoes,
   getClientesHubSemOrganizacao,
+  getClientesErpSemOrganizacao,
   getProdutosNaoCadastradosLexosMkpt,
   upsertCategoriasOrganizacao,
   getDistribuicaoCategoriasPrincipais,
@@ -910,6 +911,9 @@ export const appRouter = router({
       }),
       clientesHubSemOrganizacao: adminProcedure.query(async () => {
         return getClientesHubSemOrganizacao();
+      }),
+      clientesErpSemOrganizacao: adminProcedure.query(async () => {
+        return getClientesErpSemOrganizacao();
       }),
       produtosNaoCadastradosLexosMkpt: adminProcedure.query(async () => {
         return getProdutosNaoCadastradosLexosMkpt();

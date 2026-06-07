@@ -72,6 +72,7 @@ function getStatusBadge(dateStr: string | null) {
 export default function StatusAtualizacao() {
   const [showTenantsSemOrg, setShowTenantsSemOrg] = useState(false);
   const [showClientesHubSemOrg, setShowClientesHubSemOrg] = useState(false);
+  const [showClientesErpSemOrg, setShowClientesErpSemOrg] = useState(false);
   const [showProdutosNaoCadastrados, setShowProdutosNaoCadastrados] = useState(false);
 
   const { data: counts, isLoading: loadingCounts } = trpc.admin.statusAtualizacao.counts.useQuery();
@@ -82,6 +83,10 @@ export default function StatusAtualizacao() {
   const { data: clientesHubSemOrg, isLoading: loadingClientesHub } = trpc.admin.statusAtualizacao.clientesHubSemOrganizacao.useQuery(
     undefined,
     { enabled: showClientesHubSemOrg }
+  );
+  const { data: clientesErpSemOrg, isLoading: loadingClientesErp } = trpc.admin.statusAtualizacao.clientesErpSemOrganizacao.useQuery(
+    undefined,
+    { enabled: showClientesErpSemOrg }
   );
   const { data: produtosNaoCadastrados, isLoading: loadingProdutos } = trpc.admin.statusAtualizacao.produtosNaoCadastradosLexosMkpt.useQuery(
     undefined,
@@ -214,6 +219,36 @@ export default function StatusAtualizacao() {
                     <p className="text-3xl font-bold">{counts?.clientesHubSemOrganizacao || 0}</p>
                     <p className="text-xs text-muted-foreground mt-1">
                       Clientes com produto Hub sem organização vinculada
+                    </p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Card: Clientes ERP sem Organização */}
+          <Card
+            className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50 active:scale-[0.98]"
+            onClick={() => setShowClientesErpSemOrg(true)}
+          >
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Clientes ERP sem Organização
+                </CardTitle>
+                <Database className="w-4 h-4 text-amber-500" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loadingCounts ? (
+                <Skeleton className="h-10 w-20" />
+              ) : (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-3xl font-bold">{counts?.clientesErpSemOrganizacao || 0}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Clientes com produto ERP sem organização vinculada
                     </p>
                   </div>
                   <ChevronRight className="w-5 h-5 text-muted-foreground" />
@@ -470,6 +505,122 @@ export default function StatusAtualizacao() {
             ) : (
               <p className="text-muted-foreground text-center py-8">
                 Nenhum cliente Hub sem organização encontrado. Todos os dados estão consistentes.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Clientes ERP sem Organização */}
+      <Dialog open={showClientesErpSemOrg} onOpenChange={setShowClientesErpSemOrg}>
+        <DialogContent className="max-w-4xl sm:max-w-none w-[85vw]" style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Database className="w-5 h-5 text-amber-500" />
+              Clientes ERP sem Organização
+              {clientesErpSemOrg && (
+                <Badge variant="secondary" className="ml-2">{clientesErpSemOrg.length} clientes</Badge>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          {clientesErpSemOrg && clientesErpSemOrg.length > 0 && (
+            <div className="flex justify-end px-4 pb-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  const headers = ['Código T', 'Nome', 'Nome Fantasia', 'CNPJ', 'Contrato ERP', 'Faturamento ERP'];
+                  const rows = clientesErpSemOrg.map((item: any) => [
+                    item.codigo_t,
+                    item.nome,
+                    item.nome_fantasia || '',
+                    item.cnpj || '',
+                    item.tem_contrato_erp ? 'Sim' : 'Não',
+                    item.tem_faturamento_erp ? 'Sim' : 'Não',
+                  ]);
+                  copyTableToClipboard(headers, rows);
+                }}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Copiar para área de transferência
+              </Button>
+            </div>
+          )}
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            {loadingClientesErp ? (
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+              </div>
+            ) : clientesErpSemOrg && clientesErpSemOrg.length > 0 ? (
+              <div className="border rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-[100px]">Código T</TableHead>
+                      <TableHead>Nome</TableHead>
+                      <TableHead className="w-[160px]">CNPJ</TableHead>
+                      <TableHead className="text-center w-[100px]">Contrato</TableHead>
+                      <TableHead className="text-center w-[110px]">Faturamento</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {clientesErpSemOrg.map((item: any) => (
+                      <TableRow key={item.codigo_t}>
+                        <TableCell className="font-mono font-medium">{item.codigo_t}</TableCell>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{item.nome}</p>
+                            {item.nome_fantasia && item.nome_fantasia !== item.nome && (
+                              <p className="text-xs text-muted-foreground">{item.nome_fantasia}</p>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {item.cnpj ? (
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono text-xs">{item.cnpj}</span>
+                              <button
+                                className="p-0.5 rounded hover:bg-muted transition-colors"
+                                title="Copiar CNPJ"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigator.clipboard.writeText(item.cnpj);
+                                  toast.success(`CNPJ ${item.cnpj} copiado!`);
+                                }}
+                              >
+                                <ClipboardCopy className="w-3 h-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs italic">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {item.tem_contrato_erp ? (
+                            <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">Sim</Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {item.tem_faturamento_erp ? (
+                            <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Sim</Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">
+                Nenhum cliente ERP sem organização encontrado. Todos os dados estão consistentes.
               </p>
             )}
           </div>

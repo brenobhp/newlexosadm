@@ -6458,7 +6458,23 @@ export async function getStatusAtualizacaoCounts() {
   `));
   const produtosNaoCadastradosLexosMkpt = Number((resultProdutos as any)[0]?.total || 0);
 
-  return { tenantsSemOrganizacao, clientesHubSemOrganizacao, produtosNaoCadastradosLexosMkpt };
+  // Clientes com contrato/faturamento ERP que não estão associados a organização
+  const [resultErp] = await db.execute(sql.raw(`
+    SELECT COUNT(DISTINCT c.codigo_t) as total
+    FROM clientes c
+    LEFT JOIN organizacoes o ON c.codigo_t = o.codigo_t
+    INNER JOIN (
+      SELECT DISTINCT ct.codigo_t FROM contratos ct
+      JOIN planos p ON ct.codigo_produto = p.codigo_produto WHERE p.produto = 'ERP'
+      UNION
+      SELECT DISTINCT tf.cliente_fatu FROM totvs_faturamento tf
+      JOIN planos p ON tf.produto = p.codigo_produto WHERE p.produto = 'ERP'
+    ) src ON c.codigo_t = src.codigo_t
+    WHERE o.id IS NULL
+  `));
+  const clientesErpSemOrganizacao = Number((resultErp as any)[0]?.total || 0);
+
+  return { tenantsSemOrganizacao, clientesHubSemOrganizacao, clientesErpSemOrganizacao, produtosNaoCadastradosLexosMkpt };
 }
 
 /**
@@ -6588,6 +6604,50 @@ export async function getClientesHubSemOrganizacao() {
     tem_contrato_hub: Number(r.tem_contrato_hub) === 1,
     tem_faturamento_hub: Number(r.tem_faturamento_hub) === 1,
     tem_receita_hub: Number(r.tem_receita_hub) === 1,
+  }));
+}
+
+/**
+ * Retorna lista detalhada de clientes com produto ERP (contrato ou faturamento)
+ * que não têm organização vinculada.
+ */
+export async function getClientesErpSemOrganizacao() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const [result] = await db.execute(sql.raw(`
+    SELECT 
+      c.codigo_t,
+      c.nome,
+      c.nome_fantasia,
+      c.cnpj,
+      MAX(CASE WHEN src.fonte = 'contrato' THEN 1 ELSE 0 END) as tem_contrato_erp,
+      MAX(CASE WHEN src.fonte = 'faturamento' THEN 1 ELSE 0 END) as tem_faturamento_erp
+    FROM clientes c
+    LEFT JOIN organizacoes o ON c.codigo_t = o.codigo_t
+    INNER JOIN (
+      SELECT DISTINCT ct.codigo_t, 'contrato' as fonte
+      FROM contratos ct
+      JOIN planos p ON ct.codigo_produto = p.codigo_produto
+      WHERE p.produto = 'ERP'
+      UNION ALL
+      SELECT DISTINCT tf.cliente_fatu as codigo_t, 'faturamento' as fonte
+      FROM totvs_faturamento tf
+      JOIN planos p ON tf.produto = p.codigo_produto
+      WHERE p.produto = 'ERP'
+    ) src ON c.codigo_t = src.codigo_t
+    WHERE o.id IS NULL
+    GROUP BY c.codigo_t, c.nome, c.nome_fantasia, c.cnpj
+    ORDER BY c.nome
+  `));
+
+  return ((result as any) || []).map((r: any) => ({
+    codigo_t: r.codigo_t as string,
+    nome: (r.nome || r.nome_fantasia || r.codigo_t) as string,
+    nome_fantasia: r.nome_fantasia as string | null,
+    cnpj: (r.cnpj || null) as string | null,
+    tem_contrato_erp: Number(r.tem_contrato_erp) === 1,
+    tem_faturamento_erp: Number(r.tem_faturamento_erp) === 1,
   }));
 }
 

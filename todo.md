@@ -925,3 +925,11 @@
 - [x] Mostrar CNPJ do cliente na tabela do dialog (coluna com font-mono)
 - [x] Botão para copiar CNPJ individual para área de transferência (icone ClipboardCopy)
 - [x] Incluir CNPJ no export geral "Copiar para área de transferência"
+
+## Feature: Card "Clientes ERP sem Organização" na tela Status
+- [x] Criar query getClientesErpSemOrganizacao no db.ts (clientes com produto ERP sem org vinculada)
+- [x] Adicionar contagem clientesErpSemOrganizacao no getStatusAtualizacaoCounts
+- [x] Criar endpoint clientesErpSemOrganizacao no router statusAtualizacao
+- [x] Criar card na seção Pendências de Dados (ícone Database, contagem, descrição)
+- [x] Dialog com tabela (Código T, Nome, CNPJ com copiar, Contrato ERP, Faturamento ERP)
+- [x] Botão "Copiar para área de transferência" no dialog
