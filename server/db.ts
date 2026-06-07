@@ -7171,3 +7171,76 @@ export async function getGmvMensalSegmentado() {
 
   return { barras, yoy };
 }
+
+
+// ========== Import Jobs ==========
+
+export async function createImportJob(type: string, totalRows: number, createdBy?: number): Promise<number | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const result = await db.execute(sql`
+    INSERT INTO import_jobs (type, status, total_rows, created_by, started_at)
+    VALUES (${type}, 'processing', ${totalRows}, ${createdBy || null}, NOW())
+  `);
+  return (result as any)[0]?.insertId || null;
+}
+
+export async function updateImportJobProgress(jobId: number, processedRows: number, errorCount: number): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.execute(sql`
+    UPDATE import_jobs SET processed_rows = ${processedRows}, error_count = ${errorCount}
+    WHERE id = ${jobId}
+  `);
+}
+
+export async function completeImportJob(jobId: number, processedRows: number, errorCount: number, errors: { line: number; error: string }[]): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  const errorsJson = errors.length > 0 ? JSON.stringify(errors.slice(0, 50)) : null;
+  await db.execute(sql`
+    UPDATE import_jobs SET status = 'completed', processed_rows = ${processedRows}, error_count = ${errorCount}, errors = ${errorsJson}, completed_at = NOW()
+    WHERE id = ${jobId}
+  `);
+}
+
+export async function failImportJob(jobId: number, error: string): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.execute(sql`
+    UPDATE import_jobs SET status = 'failed', errors = ${JSON.stringify([{ line: 0, error }])}, completed_at = NOW()
+    WHERE id = ${jobId}
+  `);
+}
+
+export async function getImportJob(jobId: number): Promise<any | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const result = await db.execute(sql`
+    SELECT * FROM import_jobs WHERE id = ${jobId}
+  `);
+  const rows = (result as any)[0] || [];
+  return rows[0] || null;
+}
+
+export async function getActiveImportJob(type: string): Promise<any | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const result = await db.execute(sql`
+    SELECT * FROM import_jobs WHERE type = ${type} AND status IN ('pending', 'processing')
+    ORDER BY created_at DESC LIMIT 1
+  `);
+  const rows = (result as any)[0] || [];
+  return rows[0] || null;
+}
+
+export async function getLatestImportJob(type: string): Promise<any | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const result = await db.execute(sql`
+    SELECT * FROM import_jobs WHERE type = ${type}
+    ORDER BY created_at DESC LIMIT 1
+  `);
+  const rows = (result as any)[0] || [];
+  return rows[0] || null;
+}

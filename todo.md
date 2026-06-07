@@ -903,3 +903,12 @@
 ## Feature: Persistir estado de importação de Vendas Diárias ao navegar
 - [x] Salvar progresso da importação no sessionStorage para que ao voltar à tela o usuário veja o status atual
 - [x] Mostrar indicador visual de importação em andamento mesmo ao navegar para outra tela e voltar
+
+## Feature: Importação de Vendas Diárias server-side (background)
+- [x] Criar tabela import_jobs para rastrear progresso de importações
+- [x] Criar endpoint de upload que inicia o job no servidor (importacao.vendasDiariasJob)
+- [x] Implementar worker em memória que processa batches em background (importWorker.ts)
+- [x] Criar endpoint de polling para consultar progresso do job (importJobs.status, importJobs.active)
+- [x] Refatorar frontend para enviar dados ao servidor e fazer polling
+- [x] Endpoint de cancelamento (importJobs.abort)
+- [x] Auto-reattach ao job ativo ao navegar de volta para a tela

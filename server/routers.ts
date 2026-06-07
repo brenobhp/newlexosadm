@@ -100,7 +100,12 @@ import {
   getGmvByPlataformaVendas,
   getUltimoMesVendas,
   getGmvMensalSegmentado,
+  createImportJob,
+  getImportJob,
+  getActiveImportJob,
+  getLatestImportJob,
 } from "./db";
+import { startImportJob, abortImportJob, isJobActive } from "./importWorker";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
 
@@ -356,10 +361,109 @@ export const appRouter = router({
         return upsertVendasDiarias(input.rows);
       }),
 
+    // Start a background import job
+    vendasDiariasJob: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          tenantId: z.number(),
+          dia: z.string(),
+          categoriaRaiz: z.string().nullable(),
+          plataforma: z.string(),
+          isFulfillment: z.number(),
+          plataformaLabel: z.string(),
+          itens: z.number(),
+          pedidos: z.number(),
+          unidades: z.number(),
+          gmvTotalRateado: z.number(),
+        })),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        // Check if there's already an active job
+        const active = await getActiveImportJob('vendas_diarias');
+        if (active && isJobActive(active.id)) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'J\u00e1 existe uma importa\u00e7\u00e3o em andamento' });
+        }
+
+        // Create job record
+        const jobId = await createImportJob('vendas_diarias', input.rows.length, ctx.user.id);
+        if (!jobId) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Erro ao criar job de importa\u00e7\u00e3o' });
+        }
+
+        // Start processing in background
+        startImportJob(jobId, input.rows);
+
+        return { jobId };
+      }),
+
     deleteVendasMes: adminProcedure
       .input(z.object({ mesAno: z.string() }))
       .mutation(async ({ input }) => {
         return deleteVendasDiariasMes(input.mesAno);
+      }),
+  }),
+
+  // ========== Import Jobs ==========
+  importJobs: router({
+    status: protectedProcedure
+      .input(z.object({ jobId: z.number() }))
+      .query(async ({ input }) => {
+        const job = await getImportJob(input.jobId);
+        if (!job) return null;
+        return {
+          id: job.id,
+          type: job.type,
+          status: job.status as string,
+          totalRows: job.total_rows,
+          processedRows: job.processed_rows,
+          errorCount: job.error_count,
+          errors: job.errors ? JSON.parse(job.errors) : [],
+          startedAt: job.started_at,
+          completedAt: job.completed_at,
+          isActive: isJobActive(job.id),
+        };
+      }),
+
+    active: protectedProcedure
+      .input(z.object({ type: z.string() }))
+      .query(async ({ input }) => {
+        const job = await getActiveImportJob(input.type);
+        if (!job) {
+          // Check latest completed/failed job
+          const latest = await getLatestImportJob(input.type);
+          if (!latest) return null;
+          return {
+            id: latest.id,
+            type: latest.type,
+            status: latest.status as string,
+            totalRows: latest.total_rows,
+            processedRows: latest.processed_rows,
+            errorCount: latest.error_count,
+            errors: latest.errors ? JSON.parse(latest.errors) : [],
+            startedAt: latest.started_at,
+            completedAt: latest.completed_at,
+            isActive: false,
+          };
+        }
+        return {
+          id: job.id,
+          type: job.type,
+          status: job.status as string,
+          totalRows: job.total_rows,
+          processedRows: job.processed_rows,
+          errorCount: job.error_count,
+          errors: job.errors ? JSON.parse(job.errors) : [],
+          startedAt: job.started_at,
+          completedAt: job.completed_at,
+          isActive: isJobActive(job.id),
+        };
+      }),
+
+    abort: adminProcedure
+      .input(z.object({ jobId: z.number() }))
+      .mutation(async ({ input }) => {
+        const aborted = abortImportJob(input.jobId);
+        return { success: aborted };
       }),
   }),
 

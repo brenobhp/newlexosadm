@@ -24,6 +24,7 @@ import {
   Eye,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Loader2,
   Check,
   X,
@@ -1320,66 +1321,67 @@ function parseDecimalBR(raw: string, precision: number): number {
   return parseFloat(trimmed) || 0;
 }
 
-const VENDAS_IMPORT_STORAGE_KEY = "ba360_vendas_import_state";
-
-interface VendasImportState {
-  step: "upload" | "mapping" | "importing" | "done";
-  progress: { processed: number; total: number; errors: number };
-  importErrors: { line: number; error: string }[];
-  startTime: number | null;
-  elapsed: number | null;
-}
-
-function saveVendasImportState(state: VendasImportState) {
-  try {
-    sessionStorage.setItem(VENDAS_IMPORT_STORAGE_KEY, JSON.stringify(state));
-  } catch {}
-}
-
-function loadVendasImportState(): VendasImportState | null {
-  try {
-    const raw = sessionStorage.getItem(VENDAS_IMPORT_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as VendasImportState;
-  } catch {
-    return null;
-  }
-}
-
-function clearVendasImportState() {
-  sessionStorage.removeItem(VENDAS_IMPORT_STORAGE_KEY);
-}
-
 function ImportacaoVendasTab() {
-  // Restore state from sessionStorage if available
-  const savedState = loadVendasImportState();
-
   const [file, setFile] = useState<File | null>(null);
   const [rawText, setRawText] = useState("");
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<string[][]>([]);
   const [totalRows, setTotalRows] = useState(0);
   const [columnMapping, setColumnMapping] = useState<Record<string, number>>({});
-  const [step, setStep] = useState<"upload" | "mapping" | "importing" | "done">(savedState?.step === "importing" || savedState?.step === "done" ? savedState.step : "upload");
-  const [progress, setProgress] = useState(savedState?.progress || { processed: 0, total: 0, errors: 0 });
-  const [importErrors, setImportErrors] = useState<{ line: number; error: string }[]>(savedState?.importErrors || []);
+  const [step, setStep] = useState<"upload" | "mapping" | "importing" | "done">("upload");
   const [showSqlHelper, setShowSqlHelper] = useState(false);
   const [allParsedRows, setAllParsedRows] = useState<string[][]>([]);
-  const [startTime, setStartTime] = useState<number | null>(savedState?.startTime || null);
-  const [savedElapsed] = useState<number | null>(savedState?.elapsed || null);
-
-  // Persist import state to sessionStorage whenever step/progress changes
-  useEffect(() => {
-    if (step === "importing" || step === "done") {
-      const elapsed = startTime ? Date.now() - startTime : null;
-      saveVendasImportState({ step, progress, importErrors, startTime, elapsed });
-    }
-  }, [step, progress, importErrors, startTime]);
+  const [currentJobId, setCurrentJobId] = useState<number | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
 
   const stats = trpc.vendasDiarias.stats.useQuery();
-  const importMutation = trpc.importacao.vendasDiarias.useMutation();
+  const startJobMutation = trpc.importacao.vendasDiariasJob.useMutation();
   const deleteMesMutation = trpc.importacao.deleteVendasMes.useMutation();
+  const abortMutation = trpc.importJobs.abort.useMutation();
   const utils = trpc.useUtils();
+
+  // Check for active job on mount (reattach)
+  const activeJobQuery = trpc.importJobs.active.useQuery(
+    { type: "vendas_diarias" },
+    { enabled: !currentJobId, refetchOnWindowFocus: false }
+  );
+
+  // Reattach to active job
+  useEffect(() => {
+    if (activeJobQuery.data && !currentJobId) {
+      if (activeJobQuery.data.status === "processing" || activeJobQuery.data.status === "pending") {
+        setCurrentJobId(activeJobQuery.data.id);
+        setIsImporting(true);
+        setStep("importing");
+      } else if (activeJobQuery.data.status === "completed" || activeJobQuery.data.status === "failed") {
+        // Show last completed job result
+        setCurrentJobId(activeJobQuery.data.id);
+        setStep("done");
+      }
+    }
+  }, [activeJobQuery.data]);
+
+  // Job progress polling
+  const jobProgress = trpc.importJobs.status.useQuery(
+    { jobId: currentJobId || 0 },
+    { enabled: !!currentJobId, refetchInterval: isImporting ? 2000 : false, refetchIntervalInBackground: true }
+  );
+
+  // React to job completion
+  useEffect(() => {
+    if (!jobProgress.data) return;
+    if (jobProgress.data.status === "completed" && isImporting) {
+      setIsImporting(false);
+      setStep("done");
+      toast.success(`Importa\u00e7\u00e3o conclu\u00edda! ${jobProgress.data.processedRows.toLocaleString("pt-BR")} registros processados.`);
+      utils.vendasDiarias.stats.invalidate();
+    }
+    if (jobProgress.data.status === "failed" && isImporting) {
+      setIsImporting(false);
+      setStep("done");
+      toast.error("Importa\u00e7\u00e3o falhou.");
+    }
+  }, [jobProgress.data?.status]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -1630,72 +1632,40 @@ function ImportacaoVendasTab() {
       return;
     }
 
-    setStep("importing");
-    setStartTime(Date.now());
-    setProgress({ processed: 0, total: allParsedRows.length, errors: 0 });
-    setImportErrors([]);
-
-    const BATCH_SIZE = 500;
-    let totalProcessed = 0;
-    let totalErrors = 0;
-    const allErrors: { line: number; error: string }[] = [];
-
-    for (let i = 0; i < allParsedRows.length; i += BATCH_SIZE) {
-      const batch = allParsedRows.slice(i, i + BATCH_SIZE);
-      const rows = batch.map((row) => {
-        const tenantId = parseInt(row[columnMapping["tenantId"]] || "0");
-        const diaRaw = row[columnMapping["dia"]] || "";
-        let dia = diaRaw;
-        if (/^\d{2}\/\d{2}\/\d{4}$/.test(diaRaw)) {
-          const [d, m, y] = diaRaw.split("/");
-          dia = `${y}-${m}-${d}`;
-        } else if (/^\d{4}-\d{2}-\d{2}/.test(diaRaw)) {
-          dia = diaRaw.substring(0, 10);
-        }
-        const categoriaRaiz = row[columnMapping["categoriaRaiz"]] || null;
-        const plataforma = row[columnMapping["plataforma"]] || "";
-        const isFulfillment = parseInt(row[columnMapping["isFulfillment"]] || "0") || 0;
-        const plataformaLabel = row[columnMapping["plataformaLabel"]] || plataforma;
-        const itens = parseInt((row[columnMapping["itens"]] || "0").replace(/\./g, "")) || 0;
-        const pedidos = parseInt((row[columnMapping["pedidos"]] || "0").replace(/\./g, "")) || 0;
-        const unidadesRaw = row[columnMapping["unidades"]] || "0";
-        const unidades = parseDecimalBR(unidadesRaw, 3);
-        const gmvRaw = row[columnMapping["gmvTotalRateado"]] || "0";
-        const gmvTotalRateado = parseDecimalBR(gmvRaw, 6);
-
-        return { tenantId, dia, categoriaRaiz, plataforma, isFulfillment, plataformaLabel, itens, pedidos, unidades, gmvTotalRateado };
-      }).filter((r) => r.tenantId > 0 && r.dia);
-
-      let retries = 0;
-      const maxRetries = 2;
-      let success = false;
-      while (!success && retries <= maxRetries) {
-        try {
-          const result = await importMutation.mutateAsync({ rows });
-          totalProcessed += batch.length;
-          if (result.errors?.length) {
-            totalErrors += result.errors.length;
-            allErrors.push(...result.errors);
-          }
-          success = true;
-        } catch (err: any) {
-          retries++;
-          if (retries > maxRetries) {
-            totalErrors += batch.length;
-            allErrors.push({ line: i + 1, error: err.message || String(err) });
-          } else {
-            // Esperar antes de tentar novamente (backoff exponencial)
-            await new Promise(r => setTimeout(r, 2000 * retries));
-          }
-        }
+    // Parse all rows on the client side, then send to server as a job
+    const rows = allParsedRows.map((row) => {
+      const tenantId = parseInt(row[columnMapping["tenantId"]] || "0");
+      const diaRaw = row[columnMapping["dia"]] || "";
+      let dia = diaRaw;
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(diaRaw)) {
+        const [d, m, y] = diaRaw.split("/");
+        dia = `${y}-${m}-${d}`;
+      } else if (/^\d{4}-\d{2}-\d{2}/.test(diaRaw)) {
+        dia = diaRaw.substring(0, 10);
       }
+      const categoriaRaiz = row[columnMapping["categoriaRaiz"]] || null;
+      const plataforma = row[columnMapping["plataforma"]] || "";
+      const isFulfillment = parseInt(row[columnMapping["isFulfillment"]] || "0") || 0;
+      const plataformaLabel = row[columnMapping["plataformaLabel"]] || plataforma;
+      const itens = parseInt((row[columnMapping["itens"]] || "0").replace(/\./g, "")) || 0;
+      const pedidos = parseInt((row[columnMapping["pedidos"]] || "0").replace(/\./g, "")) || 0;
+      const unidadesRaw = row[columnMapping["unidades"]] || "0";
+      const unidades = parseDecimalBR(unidadesRaw, 3);
+      const gmvRaw = row[columnMapping["gmvTotalRateado"]] || "0";
+      const gmvTotalRateado = parseDecimalBR(gmvRaw, 6);
 
-      setProgress({ processed: totalProcessed, total: allParsedRows.length, errors: totalErrors });
+      return { tenantId, dia, categoriaRaiz, plataforma, isFulfillment, plataformaLabel, itens, pedidos, unidades, gmvTotalRateado };
+    }).filter((r) => r.tenantId > 0 && r.dia);
+
+    try {
+      const result = await startJobMutation.mutateAsync({ rows });
+      setCurrentJobId(result.jobId);
+      setIsImporting(true);
+      setStep("importing");
+      toast.info(`Job iniciado com ${rows.length.toLocaleString("pt-BR")} registros. Processando no servidor...`);
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao iniciar importa\u00e7\u00e3o");
     }
-
-    setImportErrors(allErrors);
-    setStep("done");
-    utils.vendasDiarias.stats.invalidate();
   };
 
   const handleReset = () => {
@@ -1706,11 +1676,21 @@ function ImportacaoVendasTab() {
     setTotalRows(0);
     setColumnMapping({});
     setStep("upload");
-    setProgress({ processed: 0, total: 0, errors: 0 });
-    setImportErrors([]);
     setAllParsedRows([]);
-    setStartTime(null);
-    clearVendasImportState();
+    setCurrentJobId(null);
+    setIsImporting(false);
+  };
+
+  const handleAbort = async () => {
+    if (!currentJobId) return;
+    if (!confirm("Deseja cancelar a importa\u00e7\u00e3o em andamento?")) return;
+    try {
+      await abortMutation.mutateAsync({ jobId: currentJobId });
+      setIsImporting(false);
+      toast.info("Importa\u00e7\u00e3o cancelada.");
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao cancelar");
+    }
   };
 
   const handleDeleteMes = async (mesAno: string) => {
@@ -1724,10 +1704,13 @@ function ImportacaoVendasTab() {
     }
   };
 
-  const elapsed = startTime ? Date.now() - startTime : (savedElapsed || 0);
-  const rate = progress.processed > 0 ? elapsed / progress.processed : 0;
-  const remaining = rate * (progress.total - progress.processed);
-  const progressPct = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
+  // Derive progress from job polling data
+  const jp = jobProgress.data;
+  const progressPct = jp && jp.totalRows > 0 ? (jp.processedRows / jp.totalRows) * 100 : 0;
+  const jobStartedAt = jp?.startedAt ? new Date(jp.startedAt).getTime() : null;
+  const elapsed = jobStartedAt ? Date.now() - jobStartedAt : 0;
+  const rate = jp && jp.processedRows > 0 ? elapsed / jp.processedRows : 0;
+  const remaining = jp ? rate * (jp.totalRows - jp.processedRows) : 0;
 
   return (
     <div className="space-y-4">
@@ -1911,30 +1894,26 @@ function ImportacaoVendasTab() {
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              <span className="font-medium">Importando vendas...</span>
+              <span className="font-medium">Importando vendas no servidor...</span>
             </div>
-            {savedState?.step === "importing" && allParsedRows.length === 0 && (
-              <div className="text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded p-2">
-                Importação em andamento em outra aba. Progresso até o momento:
-              </div>
-            )}
+            <div className="text-sm text-muted-foreground bg-blue-50 border border-blue-200 rounded p-2">
+              A importa\u00e7\u00e3o est\u00e1 sendo processada no servidor. Voc\u00ea pode navegar para outras telas e voltar aqui a qualquer momento para acompanhar o progresso.
+            </div>
             <Progress value={progressPct} className="h-3" />
             <div className="flex justify-between text-sm text-muted-foreground">
-              <span>{progress.processed.toLocaleString("pt-BR")} / {progress.total.toLocaleString("pt-BR")} linhas</span>
+              <span>{(jp?.processedRows || 0).toLocaleString("pt-BR")} / {(jp?.totalRows || 0).toLocaleString("pt-BR")} linhas</span>
               <span>{progressPct.toFixed(1)}%</span>
             </div>
             <div className="flex justify-between text-sm">
               <span>Tempo decorrido: ~{formatDuration(elapsed)}</span>
               {remaining > 0 && <span>Estimativa restante: ~{formatDuration(remaining)}</span>}
             </div>
-            {progress.errors > 0 && (
-              <div className="text-sm text-destructive">{progress.errors} erros encontrados</div>
+            {jp && jp.errorCount > 0 && (
+              <div className="text-sm text-destructive">{jp.errorCount} erros encontrados</div>
             )}
-            {savedState?.step === "importing" && allParsedRows.length === 0 && (
-              <Button variant="outline" size="sm" onClick={handleReset}>
-                Descartar e iniciar nova importação
-              </Button>
-            )}
+            <Button variant="outline" size="sm" onClick={handleAbort}>
+              Cancelar importa\u00e7\u00e3o
+            </Button>
           </div>
         </Card>
       )}
@@ -1944,35 +1923,38 @@ function ImportacaoVendasTab() {
         <Card className="p-6">
           <div className="space-y-4">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-green-500" />
-              <span className="font-medium">Importação concluída!</span>
+              {jp?.status === "failed" ? (
+                <><AlertTriangle className="h-5 w-5 text-destructive" /><span className="font-medium">Importa\u00e7\u00e3o falhou</span></>
+              ) : (
+                <><CheckCircle2 className="h-5 w-5 text-green-500" /><span className="font-medium">Importa\u00e7\u00e3o conclu\u00edda!</span></>
+              )}
             </div>
             <div className="grid grid-cols-3 gap-4 text-sm">
               <div>
                 <span className="text-muted-foreground">Processados:</span>{" "}
-                <span className="font-medium">{progress.processed.toLocaleString("pt-BR")}</span>
+                <span className="font-medium">{(jp?.processedRows || 0).toLocaleString("pt-BR")}</span>
               </div>
               <div>
                 <span className="text-muted-foreground">Erros:</span>{" "}
-                <span className={`font-medium ${progress.errors > 0 ? "text-destructive" : ""}`}>{progress.errors}</span>
+                <span className={`font-medium ${(jp?.errorCount || 0) > 0 ? "text-destructive" : ""}`}>{jp?.errorCount || 0}</span>
               </div>
               <div>
                 <span className="text-muted-foreground">Tempo total:</span>{" "}
                 <span className="font-medium">{formatDuration(elapsed)}</span>
               </div>
             </div>
-            {importErrors.length > 0 && (
+            {jp?.errors && Array.isArray(jp.errors) && jp.errors.length > 0 && (
               <div className="max-h-40 overflow-auto border rounded p-2">
-                {importErrors.slice(0, 20).map((err, i) => (
+                {(jp.errors as { line: number; error: string }[]).slice(0, 20).map((err: { line: number; error: string }, i: number) => (
                   <div key={i} className="text-xs text-destructive">Linha {err.line}: {err.error}</div>
                 ))}
-                {importErrors.length > 20 && (
-                  <div className="text-xs text-muted-foreground mt-1">...e mais {importErrors.length - 20} erros</div>
+                {jp.errors.length > 20 && (
+                  <div className="text-xs text-muted-foreground mt-1">...e mais {jp.errors.length - 20} erros</div>
                 )}
               </div>
             )}
             <Button variant="outline" onClick={handleReset}>
-              Nova importação
+              Nova importa\u00e7\u00e3o
             </Button>
           </div>
         </Card>

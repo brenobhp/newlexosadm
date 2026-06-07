@@ -465,3 +465,24 @@ export const tenantUsageHistory = mysqlTable(
 
 export type TenantUsageHistory = typeof tenantUsageHistory.$inferSelect;
 export type InsertTenantUsageHistory = typeof tenantUsageHistory.$inferInsert;
+
+
+/**
+ * Import jobs - tracks background import processing
+ */
+export const importJobs = mysqlTable("import_jobs", {
+  id: int("id").autoincrement().primaryKey(),
+  type: varchar("type", { length: 50 }).notNull(), // 'vendas_diarias'
+  status: mysqlEnum("status", ["pending", "processing", "completed", "failed"]).default("pending").notNull(),
+  totalRows: int("total_rows").default(0).notNull(),
+  processedRows: int("processed_rows").default(0).notNull(),
+  errorCount: int("error_count").default(0).notNull(),
+  errors: text("errors"), // JSON array of errors
+  startedAt: timestamp("started_at"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdBy: int("created_by"),
+});
+
+export type ImportJob = typeof importJobs.$inferSelect;
+export type InsertImportJob = typeof importJobs.$inferInsert;
