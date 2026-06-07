@@ -6555,6 +6555,7 @@ export async function getClientesHubSemOrganizacao() {
       c.codigo_t,
       c.nome,
       c.nome_fantasia,
+      c.cnpj,
       MAX(CASE WHEN src.fonte = 'contrato' THEN 1 ELSE 0 END) as tem_contrato_hub,
       MAX(CASE WHEN src.fonte = 'faturamento' THEN 1 ELSE 0 END) as tem_faturamento_hub,
       MAX(CASE WHEN src.fonte = 'receita' THEN 1 ELSE 0 END) as tem_receita_hub
@@ -6575,7 +6576,7 @@ export async function getClientesHubSemOrganizacao() {
       FROM receita_contabil rc
     ) src ON c.codigo_t = src.codigo_t
     WHERE o.id IS NULL
-    GROUP BY c.codigo_t, c.nome, c.nome_fantasia
+    GROUP BY c.codigo_t, c.nome, c.nome_fantasia, c.cnpj
     ORDER BY c.nome
   `));
 
@@ -6583,6 +6584,7 @@ export async function getClientesHubSemOrganizacao() {
     codigo_t: r.codigo_t as string,
     nome: (r.nome || r.nome_fantasia || r.codigo_t) as string,
     nome_fantasia: r.nome_fantasia as string | null,
+    cnpj: (r.cnpj || null) as string | null,
     tem_contrato_hub: Number(r.tem_contrato_hub) === 1,
     tem_faturamento_hub: Number(r.tem_faturamento_hub) === 1,
     tem_receita_hub: Number(r.tem_receita_hub) === 1,

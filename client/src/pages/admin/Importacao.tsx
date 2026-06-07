@@ -1663,20 +1663,22 @@ function ImportacaoVendasTab() {
       const { jobId } = await createJobMutation.mutateAsync({ totalRows: rows.length });
       setCurrentJobId(jobId);
       setStep("importing");
-      toast.info(`Enviando ${rows.length.toLocaleString("pt-BR")} registros ao servidor...`);
 
-      // Step 2: Send data in chunks of 10,000 rows
-      const CHUNK_SIZE = 10000;
+      // Step 2: Send data in chunks of 2,000 rows (smaller to avoid proxy limits)
+      const CHUNK_SIZE = 2000;
+      const totalChunks = Math.ceil(rows.length / CHUNK_SIZE);
       for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        const chunkIndex = Math.floor(i / CHUNK_SIZE) + 1;
+        toast.info(`Enviando lote ${chunkIndex}/${totalChunks}...`, { id: "upload-progress" });
         const chunk = rows.slice(i, i + CHUNK_SIZE);
         const isLast = i + CHUNK_SIZE >= rows.length;
         await chunkMutation.mutateAsync({ jobId, rows: chunk, isLast });
       }
 
       setIsImporting(true);
-      toast.success("Dados enviados! Processamento iniciado no servidor.");
+      toast.success("Dados enviados! Processamento iniciado no servidor.", { id: "upload-progress" });
     } catch (err: any) {
-      toast.error(err.message || "Erro ao iniciar importa\u00e7\u00e3o");
+      toast.error(err.message || "Erro ao iniciar importa\u00e7\u00e3o", { id: "upload-progress" });
     }
   };
 

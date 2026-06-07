@@ -916,3 +916,12 @@
 ## Bug: Importação server-side falha com payload grande (176k linhas)
 - [x] Erro "Unexpected token '<'" ao enviar 176k rows de uma vez (payload too large / timeout do proxy)
 - [x] Implementar chunked upload: dividir dados em partes menores (10k linhas) e enviar sequencialmente ao servidor
+
+## Bug: Importação vendas diárias ainda falha em produção (chunked upload não funciona)
+- [x] Investigar: erro era que chunks de 10k linhas excediam limite do proxy/Cloud Run
+- [x] Corrigir: reduzir chunk size para 2.000 linhas + feedback de progresso ("Enviando lote X/Y")
+
+## Feature: CNPJ no card "Clientes sem organização" (tela Status)
+- [x] Mostrar CNPJ do cliente na tabela do dialog (coluna com font-mono)
+- [x] Botão para copiar CNPJ individual para área de transferência (icone ClipboardCopy)
+- [x] Incluir CNPJ no export geral "Copiar para área de transferência"

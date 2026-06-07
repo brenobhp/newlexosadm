@@ -370,11 +370,12 @@ export default function StatusAtualizacao() {
                 size="sm"
                 className="gap-1.5 text-xs"
                 onClick={() => {
-                  const headers = ['Código T', 'Nome', 'Nome Fantasia', 'Contrato Hub', 'Faturamento Hub', 'Receita Hub'];
+                  const headers = ['Código T', 'Nome', 'Nome Fantasia', 'CNPJ', 'Contrato Hub', 'Faturamento Hub', 'Receita Hub'];
                   const rows = clientesHubSemOrg.map((item: any) => [
                     item.codigo_t,
                     item.nome,
                     item.nome_fantasia || '',
+                    item.cnpj || '',
                     item.tem_contrato_hub ? 'Sim' : 'Não',
                     item.tem_faturamento_hub ? 'Sim' : 'Não',
                     item.tem_receita_hub ? 'Sim' : 'Não',
@@ -402,6 +403,7 @@ export default function StatusAtualizacao() {
                     <TableRow>
                       <TableHead className="w-[100px]">Código T</TableHead>
                       <TableHead>Nome</TableHead>
+                      <TableHead className="w-[160px]">CNPJ</TableHead>
                       <TableHead className="text-center w-[100px]">Contrato</TableHead>
                       <TableHead className="text-center w-[110px]">Faturamento</TableHead>
                       <TableHead className="text-center w-[100px]">Receita</TableHead>
@@ -418,6 +420,26 @@ export default function StatusAtualizacao() {
                               <p className="text-xs text-muted-foreground">{item.nome_fantasia}</p>
                             )}
                           </div>
+                        </TableCell>
+                        <TableCell>
+                          {item.cnpj ? (
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono text-xs">{item.cnpj}</span>
+                              <button
+                                className="p-0.5 rounded hover:bg-muted transition-colors"
+                                title="Copiar CNPJ"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigator.clipboard.writeText(item.cnpj);
+                                  toast.success(`CNPJ ${item.cnpj} copiado!`);
+                                }}
+                              >
+                                <ClipboardCopy className="w-3 h-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs italic">—</span>
+                          )}
                         </TableCell>
                         <TableCell className="text-center">
                           {item.tem_contrato_hub ? (
