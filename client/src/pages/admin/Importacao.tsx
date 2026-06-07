@@ -1328,7 +1328,8 @@ function ImportacaoVendasTab() {
   const [previewRows, setPreviewRows] = useState<string[][]>([]);
   const [totalRows, setTotalRows] = useState(0);
   const [columnMapping, setColumnMapping] = useState<Record<string, number>>({});
-  const [step, setStep] = useState<"upload" | "mapping" | "importing" | "done">("upload");
+  const [step, setStep] = useState<"upload" | "mapping" | "uploading" | "importing" | "done">("upload");
+  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
   const [showSqlHelper, setShowSqlHelper] = useState(false);
   const [allParsedRows, setAllParsedRows] = useState<string[][]>([]);
   const [currentJobId, setCurrentJobId] = useState<number | null>(null);
@@ -1662,19 +1663,20 @@ function ImportacaoVendasTab() {
       // Step 1: Create the job
       const { jobId } = await createJobMutation.mutateAsync({ totalRows: rows.length });
       setCurrentJobId(jobId);
-      setStep("importing");
+      setStep("uploading");
 
       // Step 2: Send data in chunks of 2,000 rows (smaller to avoid proxy limits)
       const CHUNK_SIZE = 2000;
       const totalChunks = Math.ceil(rows.length / CHUNK_SIZE);
       for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
         const chunkIndex = Math.floor(i / CHUNK_SIZE) + 1;
-        toast.info(`Enviando lote ${chunkIndex}/${totalChunks}...`, { id: "upload-progress" });
+        setUploadProgress({ current: chunkIndex, total: totalChunks });
         const chunk = rows.slice(i, i + CHUNK_SIZE);
         const isLast = i + CHUNK_SIZE >= rows.length;
         await chunkMutation.mutateAsync({ jobId, rows: chunk, isLast });
       }
 
+      setStep("importing");
       setIsImporting(true);
       toast.success("Dados enviados! Processamento iniciado no servidor.", { id: "upload-progress" });
     } catch (err: any) {
@@ -1902,16 +1904,36 @@ function ImportacaoVendasTab() {
         </Card>
       )}
 
-      {/* Importing Step */}
+      {/* Uploading Step - sending chunks to server */}
+      {step === "uploading" && (
+        <Card className="p-6">
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              <span className="font-medium">Enviando dados ao servidor...</span>
+            </div>
+            <div className="text-sm text-muted-foreground bg-amber-50 border border-amber-200 rounded p-2">
+              Os dados estão sendo enviados ao servidor em lotes. Não feche esta página até o envio ser concluído.
+            </div>
+            <Progress value={uploadProgress ? (uploadProgress.current / uploadProgress.total) * 100 : 0} className="h-3" />
+            <div className="flex justify-between text-sm text-muted-foreground">
+              <span>Lote {uploadProgress?.current || 0} de {uploadProgress?.total || 0}</span>
+              <span>{uploadProgress ? ((uploadProgress.current / uploadProgress.total) * 100).toFixed(0) : 0}%</span>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Importing Step - server processing */}
       {step === "importing" && (
         <Card className="p-6">
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              <span className="font-medium">Importando vendas no servidor...</span>
+              <span className="font-medium">Processando vendas no servidor...</span>
             </div>
             <div className="text-sm text-muted-foreground bg-blue-50 border border-blue-200 rounded p-2">
-              A importação está sendo processada no servidor. Você pode navegar para outras telas e voltar aqui a qualquer momento para acompanhar o progresso.
+              Os dados já foram enviados e estão sendo processados no servidor. Você pode navegar para outras telas e voltar aqui a qualquer momento para acompanhar o progresso.
             </div>
             <Progress value={progressPct} className="h-3" />
             <div className="flex justify-between text-sm text-muted-foreground">
