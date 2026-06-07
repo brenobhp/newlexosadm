@@ -1374,13 +1374,13 @@ function ImportacaoVendasTab() {
     if (jobProgress.data.status === "completed" && isImporting) {
       setIsImporting(false);
       setStep("done");
-      toast.success(`Importa\u00e7\u00e3o conclu\u00edda! ${jobProgress.data.processedRows.toLocaleString("pt-BR")} registros processados.`);
+      toast.success(`Importação concluída! ${jobProgress.data.processedRows.toLocaleString("pt-BR")} registros processados.`);
       utils.vendasDiarias.stats.invalidate();
     }
     if (jobProgress.data.status === "failed" && isImporting) {
       setIsImporting(false);
       setStep("done");
-      toast.error("Importa\u00e7\u00e3o falhou.");
+      toast.error("Importação falhou.");
     }
   }, [jobProgress.data?.status]);
 
@@ -1678,7 +1678,7 @@ function ImportacaoVendasTab() {
       setIsImporting(true);
       toast.success("Dados enviados! Processamento iniciado no servidor.", { id: "upload-progress" });
     } catch (err: any) {
-      toast.error(err.message || "Erro ao iniciar importa\u00e7\u00e3o", { id: "upload-progress" });
+      toast.error(err.message || "Erro ao iniciar importação", { id: "upload-progress" });
     }
   };
 
@@ -1697,11 +1697,11 @@ function ImportacaoVendasTab() {
 
   const handleAbort = async () => {
     if (!currentJobId) return;
-    if (!confirm("Deseja cancelar a importa\u00e7\u00e3o em andamento?")) return;
+    if (!confirm("Deseja cancelar a importação em andamento?")) return;
     try {
       await abortMutation.mutateAsync({ jobId: currentJobId });
       setIsImporting(false);
-      toast.info("Importa\u00e7\u00e3o cancelada.");
+      toast.info("Importação cancelada.");
     } catch (err: any) {
       toast.error(err.message || "Erro ao cancelar");
     }
@@ -1911,7 +1911,7 @@ function ImportacaoVendasTab() {
               <span className="font-medium">Importando vendas no servidor...</span>
             </div>
             <div className="text-sm text-muted-foreground bg-blue-50 border border-blue-200 rounded p-2">
-              A importa\u00e7\u00e3o est\u00e1 sendo processada no servidor. Voc\u00ea pode navegar para outras telas e voltar aqui a qualquer momento para acompanhar o progresso.
+              A importação está sendo processada no servidor. Você pode navegar para outras telas e voltar aqui a qualquer momento para acompanhar o progresso.
             </div>
             <Progress value={progressPct} className="h-3" />
             <div className="flex justify-between text-sm text-muted-foreground">
@@ -1926,7 +1926,7 @@ function ImportacaoVendasTab() {
               <div className="text-sm text-destructive">{jp.errorCount} erros encontrados</div>
             )}
             <Button variant="outline" size="sm" onClick={handleAbort}>
-              Cancelar importa\u00e7\u00e3o
+              Cancelar importação
             </Button>
           </div>
         </Card>
@@ -1938,9 +1938,9 @@ function ImportacaoVendasTab() {
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               {jp?.status === "failed" ? (
-                <><AlertTriangle className="h-5 w-5 text-destructive" /><span className="font-medium">Importa\u00e7\u00e3o falhou</span></>
+                <><AlertTriangle className="h-5 w-5 text-destructive" /><span className="font-medium">Importação falhou</span></>
               ) : (
-                <><CheckCircle2 className="h-5 w-5 text-green-500" /><span className="font-medium">Importa\u00e7\u00e3o conclu\u00edda!</span></>
+                <><CheckCircle2 className="h-5 w-5 text-green-500" /><span className="font-medium">Importação concluída!</span></>
               )}
             </div>
             <div className="grid grid-cols-3 gap-4 text-sm">
@@ -1968,7 +1968,7 @@ function ImportacaoVendasTab() {
               </div>
             )}
             <Button variant="outline" onClick={handleReset}>
-              Nova importa\u00e7\u00e3o
+              Nova importação
             </Button>
           </div>
         </Card>
