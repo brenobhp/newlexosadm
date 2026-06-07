@@ -933,3 +933,6 @@
 - [x] Criar card na seção Pendências de Dados (ícone Database, contagem, descrição)
 - [x] Dialog com tabela (Código T, Nome, CNPJ com copiar, Contrato ERP, Faturamento ERP)
 - [x] Botão "Copiar para área de transferência" no dialog
+
+## Fix: Importação de organizações sem codigo_t deve atualizar tenant_id em todos os registros da org
+- [x] Quando importação traz tenant_id sem codigo_t, atualizar tenant_id em TODOS os registros com o mesmo organizacao_id (não criar duplicata)

@@ -2178,20 +2178,14 @@ export async function upsertOrganizacoes(rows: any[]) {
           }
         }
       } else {
-        // No codigo_t: try to find by organizacao_id with NULL codigo_t, otherwise insert
-        const existing = await db
+        // No codigo_t: find ANY existing record(s) with same organizacao_id
+        const existingAll = await db
           .select()
           .from(organizacoes)
-          .where(
-            and(
-              eq(organizacoes.organizacaoId, row.organizacao_id),
-              sql`${organizacoes.codigoT} IS NULL`
-            )
-          )
-          .limit(1);
+          .where(eq(organizacoes.organizacaoId, row.organizacao_id));
 
-        if (existing.length > 0) {
-          // Only update fields that have new non-empty values; never overwrite filled with empty
+        if (existingAll.length > 0) {
+          // Update tenant_id and organizacao name across ALL records of this org
           const updates: any = {};
           if (row.organizacao && row.organizacao.trim()) {
             updates.organizacao = row.organizacao.trim();
@@ -2200,7 +2194,7 @@ export async function upsertOrganizacoes(rows: any[]) {
             updates.tenantId = Number(row.tenant_id);
           }
           if (Object.keys(updates).length > 0) {
-            await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existing[0].id));
+            await db.update(organizacoes).set(updates).where(eq(organizacoes.organizacaoId, row.organizacao_id));
           }
           updated++;
         } else {
