@@ -43,6 +43,7 @@ import {
   Line,
   ReferenceLine,
   ComposedChart,
+  LabelList,
 } from "recharts";
 import { toast } from "sonner";
 import { ClipboardCopy } from "lucide-react";
@@ -1174,7 +1175,14 @@ export default function Analytics() {
                         <Legend />
                         <Bar yAxisId="left" dataKey="SSS (12+ meses)" stackId="gmv" fill="#00994D" radius={[0, 0, 0, 0]} />
                         <Bar yAxisId="left" dataKey="3 a 11 meses" stackId="gmv" fill="#0066CC" radius={[0, 0, 0, 0]} />
-                        <Bar yAxisId="left" dataKey="Novos (< 3 meses)" stackId="gmv" fill="#FF9933" radius={[4, 4, 0, 0]} />
+                        <Bar yAxisId="left" dataKey="Novos (< 3 meses)" stackId="gmv" fill="#FF9933" radius={[4, 4, 0, 0]}>
+                          <LabelList
+                            dataKey="total"
+                            position="top"
+                            formatter={(v: number) => `R$ ${v.toFixed(1)}M`}
+                            style={{ fontSize: 11, fontWeight: 600, fill: '#333' }}
+                          />
+                        </Bar>
                         {hasYoy && (
                           <Line
                             yAxisId="right"
