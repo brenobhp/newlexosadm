@@ -899,3 +899,7 @@
 ## Bug: Filtro de categorias na tela Organizações Hub
 - [x] Filtro de categoria só mostra "Sem categoria (1057)" - corrigido: query agora calcula categoria principal diretamente de vendas_diarias (ROW_NUMBER por GMV)
 - [x] Exibir categoria principal da organização ao expandir a linha (adicionado campo no OrgDetail)
+
+## Feature: Persistir estado de importação de Vendas Diárias ao navegar
+- [x] Salvar progresso da importação no sessionStorage para que ao voltar à tela o usuário veja o status atual
+- [x] Mostrar indicador visual de importação em andamento mesmo ao navegar para outra tela e voltar

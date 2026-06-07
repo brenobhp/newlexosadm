@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -1320,19 +1320,61 @@ function parseDecimalBR(raw: string, precision: number): number {
   return parseFloat(trimmed) || 0;
 }
 
+const VENDAS_IMPORT_STORAGE_KEY = "ba360_vendas_import_state";
+
+interface VendasImportState {
+  step: "upload" | "mapping" | "importing" | "done";
+  progress: { processed: number; total: number; errors: number };
+  importErrors: { line: number; error: string }[];
+  startTime: number | null;
+  elapsed: number | null;
+}
+
+function saveVendasImportState(state: VendasImportState) {
+  try {
+    sessionStorage.setItem(VENDAS_IMPORT_STORAGE_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+function loadVendasImportState(): VendasImportState | null {
+  try {
+    const raw = sessionStorage.getItem(VENDAS_IMPORT_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as VendasImportState;
+  } catch {
+    return null;
+  }
+}
+
+function clearVendasImportState() {
+  sessionStorage.removeItem(VENDAS_IMPORT_STORAGE_KEY);
+}
+
 function ImportacaoVendasTab() {
+  // Restore state from sessionStorage if available
+  const savedState = loadVendasImportState();
+
   const [file, setFile] = useState<File | null>(null);
   const [rawText, setRawText] = useState("");
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<string[][]>([]);
   const [totalRows, setTotalRows] = useState(0);
   const [columnMapping, setColumnMapping] = useState<Record<string, number>>({});
-  const [step, setStep] = useState<"upload" | "mapping" | "importing" | "done">("upload");
-  const [progress, setProgress] = useState({ processed: 0, total: 0, errors: 0 });
-  const [importErrors, setImportErrors] = useState<{ line: number; error: string }[]>([]);
+  const [step, setStep] = useState<"upload" | "mapping" | "importing" | "done">(savedState?.step === "importing" || savedState?.step === "done" ? savedState.step : "upload");
+  const [progress, setProgress] = useState(savedState?.progress || { processed: 0, total: 0, errors: 0 });
+  const [importErrors, setImportErrors] = useState<{ line: number; error: string }[]>(savedState?.importErrors || []);
   const [showSqlHelper, setShowSqlHelper] = useState(false);
   const [allParsedRows, setAllParsedRows] = useState<string[][]>([]);
-  const [startTime, setStartTime] = useState<number | null>(null);
+  const [startTime, setStartTime] = useState<number | null>(savedState?.startTime || null);
+  const [savedElapsed] = useState<number | null>(savedState?.elapsed || null);
+
+  // Persist import state to sessionStorage whenever step/progress changes
+  useEffect(() => {
+    if (step === "importing" || step === "done") {
+      const elapsed = startTime ? Date.now() - startTime : null;
+      saveVendasImportState({ step, progress, importErrors, startTime, elapsed });
+    }
+  }, [step, progress, importErrors, startTime]);
 
   const stats = trpc.vendasDiarias.stats.useQuery();
   const importMutation = trpc.importacao.vendasDiarias.useMutation();
@@ -1668,6 +1710,7 @@ function ImportacaoVendasTab() {
     setImportErrors([]);
     setAllParsedRows([]);
     setStartTime(null);
+    clearVendasImportState();
   };
 
   const handleDeleteMes = async (mesAno: string) => {
@@ -1681,7 +1724,7 @@ function ImportacaoVendasTab() {
     }
   };
 
-  const elapsed = startTime ? Date.now() - startTime : 0;
+  const elapsed = startTime ? Date.now() - startTime : (savedElapsed || 0);
   const rate = progress.processed > 0 ? elapsed / progress.processed : 0;
   const remaining = rate * (progress.total - progress.processed);
   const progressPct = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
@@ -1870,17 +1913,27 @@ function ImportacaoVendasTab() {
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
               <span className="font-medium">Importando vendas...</span>
             </div>
+            {savedState?.step === "importing" && allParsedRows.length === 0 && (
+              <div className="text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded p-2">
+                Importação em andamento em outra aba. Progresso até o momento:
+              </div>
+            )}
             <Progress value={progressPct} className="h-3" />
             <div className="flex justify-between text-sm text-muted-foreground">
               <span>{progress.processed.toLocaleString("pt-BR")} / {progress.total.toLocaleString("pt-BR")} linhas</span>
               <span>{progressPct.toFixed(1)}%</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span>Tempo decorrido: {formatDuration(elapsed)}</span>
-              <span>Estimativa restante: {formatDuration(remaining)}</span>
+              <span>Tempo decorrido: ~{formatDuration(elapsed)}</span>
+              {remaining > 0 && <span>Estimativa restante: ~{formatDuration(remaining)}</span>}
             </div>
             {progress.errors > 0 && (
               <div className="text-sm text-destructive">{progress.errors} erros encontrados</div>
+            )}
+            {savedState?.step === "importing" && allParsedRows.length === 0 && (
+              <Button variant="outline" size="sm" onClick={handleReset}>
+                Descartar e iniciar nova importação
+              </Button>
             )}
           </div>
         </Card>
