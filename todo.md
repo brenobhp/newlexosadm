@@ -936,3 +936,8 @@
 
 ## Fix: Importação de organizações sem codigo_t deve atualizar tenant_id em todos os registros da org
 - [x] Quando importação traz tenant_id sem codigo_t, atualizar tenant_id em TODOS os registros com o mesmo organizacao_id (não criar duplicata)
+
+## Fix: Gráfico GMV por Mês (Maturidade) - usar primeira venda no Hub como data de início
+- [x] Alterar query getGmvMensalSegmentado para usar MIN(dia) de vendas_diarias como primeiro_contrato
+- [x] Remover dependência de data_assinatura_item dos contratos (dados inválidos com ano 1900)
+- [x] Otimizar query com JOIN ao invés de subquery correlacionada (5s → 1.7s)

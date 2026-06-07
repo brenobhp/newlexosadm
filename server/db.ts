@@ -7160,14 +7160,13 @@ export async function getGmvMensalSegmentado() {
   const db = await getDb();
   if (!db) return { barras: [], yoy: [] };
 
-  // 1. GMV por mês segmentado por maturidade de contrato
+  // 1. GMV por mês segmentado por maturidade (usa primeira venda no Hub como data de início)
   const [barrasResult] = await db.execute(sql.raw(`
     SELECT 
       sub.mes,
       CASE 
-        WHEN tc.primeiro_contrato IS NULL THEN 'novo'
-        WHEN TIMESTAMPDIFF(MONTH, tc.primeiro_contrato, CONCAT(sub.mes, '-01')) < 3 THEN 'novo'
-        WHEN TIMESTAMPDIFF(MONTH, tc.primeiro_contrato, CONCAT(sub.mes, '-01')) < 12 THEN 'medio'
+        WHEN TIMESTAMPDIFF(MONTH, pv.primeira_venda, CONCAT(sub.mes, '-01')) < 3 THEN 'novo'
+        WHEN TIMESTAMPDIFF(MONTH, pv.primeira_venda, CONCAT(sub.mes, '-01')) < 12 THEN 'medio'
         ELSE 'maduro'
       END as faixa,
       SUM(sub.gmv) as gmv
@@ -7179,13 +7178,11 @@ export async function getGmvMensalSegmentado() {
       FROM vendas_diarias vd
       GROUP BY DATE_FORMAT(vd.dia, '%Y-%m'), vd.tenant_id
     ) sub
-    LEFT JOIN (
-      SELECT o.tenant_id, MIN(c.data_assinatura_item) as primeiro_contrato
-      FROM organizacoes o
-      JOIN contratos c ON c.codigo_t = o.codigo_t
-      WHERE o.tenant_id IS NOT NULL AND c.data_assinatura_item IS NOT NULL
-      GROUP BY o.tenant_id
-    ) tc ON tc.tenant_id = sub.tenant_id
+    JOIN (
+      SELECT tenant_id, MIN(dia) as primeira_venda
+      FROM vendas_diarias
+      GROUP BY tenant_id
+    ) pv ON pv.tenant_id = sub.tenant_id
     GROUP BY sub.mes, faixa
     ORDER BY sub.mes, faixa
   `));
