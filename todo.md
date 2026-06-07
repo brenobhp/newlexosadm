@@ -895,3 +895,7 @@
 - [x] Query backend: GMV por mês agrupado por faixa de maturidade de contrato (<3m, 3-11m, 12+m)
 - [x] Query backend: YoY Same Store Sales (crescimento % dos tenants que faturaram no mesmo mês do ano anterior)
 - [x] Gráfico frontend: barras empilhadas (3 faixas) + linha YoY SSS no eixo secundário
+
+## Bug: Filtro de categorias na tela Organizações Hub
+- [x] Filtro de categoria só mostra "Sem categoria (1057)" - corrigido: query agora calcula categoria principal diretamente de vendas_diarias (ROW_NUMBER por GMV)
+- [x] Exibir categoria principal da organização ao expandir a linha (adicionado campo no OrgDetail)

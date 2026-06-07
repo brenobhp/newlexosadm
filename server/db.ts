@@ -3902,8 +3902,14 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     ) usage_agg ON usage_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT tenant_id, categoria_raiz
-      FROM categorias_organizacao
-      WHERE posicao = 1
+      FROM (
+        SELECT tenant_id, categoria_raiz, SUM(gmv_total_rateado) as total_gmv,
+          ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY SUM(gmv_total_rateado) DESC) as rn
+        FROM vendas_diarias
+        WHERE categoria_raiz IS NOT NULL AND categoria_raiz != '' AND categoria_raiz != 'NULL' AND categoria_raiz != 'Sem categoria'
+        GROUP BY tenant_id, categoria_raiz
+      ) ranked
+      WHERE rn = 1
     ) cat_agg ON cat_agg.tenant_id = base.tenant_id
     ORDER BY gmv_agg.valor DESC, mrr_agg.mrr DESC
   `);
@@ -4076,6 +4082,27 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     }));
   }
 
+  // Get categoria principal (maior GMV) from vendas_diarias
+  let categoriaPrincipal: string | null = null;
+  if (org.tenant_id) {
+    const catResult = await db.execute(sql`
+      SELECT categoria_raiz
+      FROM (
+        SELECT categoria_raiz, SUM(gmv_total_rateado) as total_gmv,
+          ROW_NUMBER() OVER (ORDER BY SUM(gmv_total_rateado) DESC) as rn
+        FROM vendas_diarias
+        WHERE tenant_id = ${org.tenant_id}
+        AND categoria_raiz IS NOT NULL AND categoria_raiz != '' AND categoria_raiz != 'NULL' AND categoria_raiz != 'Sem categoria'
+        GROUP BY categoria_raiz
+      ) ranked
+      WHERE rn = 1
+    `);
+    const catRow = (catResult as any)[0]?.[0];
+    if (catRow) {
+      categoriaPrincipal = catRow.categoria_raiz;
+    }
+  }
+
   // Get latest tenant usage data (anúncios, produtos, última atividade)
   let usageData: { anuncios: number; produtos: number; ultimaAtividade: string | null } | null = null;
   if (org.tenant_id) {
@@ -4100,6 +4127,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     organizacaoId: org.organizacao_id,
     nome: org.organizacao,
     tenantId: org.tenant_id,
+    categoriaPrincipal,
     clientes,
     contratos,
     agrupadorTotals,

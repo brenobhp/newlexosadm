@@ -887,6 +887,10 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
               <p className="text-xs font-medium font-mono">{data.tenantId || '—'}</p>
             </div>
             <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Categoria Principal</p>
+              <p className="text-xs font-medium">{data.categoriaPrincipal || '—'}</p>
+            </div>
+            <div>
               <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Pedido Full</p>
               <p className="text-xs font-medium tabular-nums">{data.pedidoFull > 0 ? formatCurrency(data.pedidoFull) : '—'}</p>
             </div>
