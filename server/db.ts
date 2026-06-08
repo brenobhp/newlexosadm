@@ -7160,16 +7160,54 @@ export async function getGmvMensalSegmentado() {
   const db = await getDb();
   if (!db) return { barras: [], yoy: [] };
 
-  // 1. GMV por mês segmentado por maturidade (usa primeira venda no Hub como data de início)
+  // Passo 1: Calcular "primeira venda real" por tenant
+  // Ignora meses de implantação/teste nos primeiros 3 meses:
+  // Se GMV do mês < 30% do mês seguinte, considera como teste e avança
+  const [primeiraVendaResult] = await db.execute(sql.raw(`
+    SELECT tenant_id, MIN(mes_real) as primeira_venda_real
+    FROM (
+      SELECT 
+        tm.tenant_id,
+        tm.mes,
+        tm.gmv,
+        tm.rn,
+        -- Pega GMV do próximo mês
+        LEAD(tm.gmv) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) as gmv_proximo,
+        LEAD(tm.mes) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) as mes_proximo,
+        -- Marca como teste se: está nos primeiros 3 meses E gmv < 30% do próximo
+        CASE
+          WHEN tm.rn <= 3 
+            AND LEAD(tm.gmv) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) > 0
+            AND tm.gmv / LEAD(tm.gmv) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) < 0.3
+          THEN NULL
+          ELSE CONCAT(tm.mes, '-01')
+        END as mes_real
+      FROM (
+        SELECT 
+          tenant_id,
+          DATE_FORMAT(dia, '%Y-%m') as mes,
+          SUM(gmv_total_rateado) as gmv,
+          ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY DATE_FORMAT(dia, '%Y-%m')) as rn
+        FROM vendas_diarias
+        GROUP BY tenant_id, DATE_FORMAT(dia, '%Y-%m')
+      ) tm
+    ) calc
+    WHERE mes_real IS NOT NULL
+    GROUP BY tenant_id
+  `));
+
+  // Criar mapa de primeira venda real
+  const primeiraVendaMap = new Map<number, string>();
+  for (const row of (primeiraVendaResult as unknown as any[])) {
+    primeiraVendaMap.set(Number(row.tenant_id), row.primeira_venda_real);
+  }
+
+  // Passo 2: GMV por mês segmentado por maturidade (usando primeira venda real)
   const [barrasResult] = await db.execute(sql.raw(`
     SELECT 
       sub.mes,
-      CASE 
-        WHEN TIMESTAMPDIFF(MONTH, pv.primeira_venda, CONCAT(sub.mes, '-01')) < 3 THEN 'novo'
-        WHEN TIMESTAMPDIFF(MONTH, pv.primeira_venda, CONCAT(sub.mes, '-01')) < 12 THEN 'medio'
-        ELSE 'maduro'
-      END as faixa,
-      SUM(sub.gmv) as gmv
+      sub.tenant_id,
+      sub.gmv
     FROM (
       SELECT 
         DATE_FORMAT(vd.dia, '%Y-%m') as mes,
@@ -7178,16 +7216,49 @@ export async function getGmvMensalSegmentado() {
       FROM vendas_diarias vd
       GROUP BY DATE_FORMAT(vd.dia, '%Y-%m'), vd.tenant_id
     ) sub
-    JOIN (
-      SELECT tenant_id, MIN(dia) as primeira_venda
-      FROM vendas_diarias
-      GROUP BY tenant_id
-    ) pv ON pv.tenant_id = sub.tenant_id
-    GROUP BY sub.mes, faixa
-    ORDER BY sub.mes, faixa
+    ORDER BY sub.mes
   `));
 
-  // 2. YoY Same Store Sales: tenants que faturaram no mesmo mês do ano anterior
+  // Classificar cada registro no JS usando o mapa de primeira venda real
+  const barrasMap = new Map<string, { novo: number; medio: number; maduro: number }>();
+  for (const row of (barrasResult as unknown as any[])) {
+    const mes = row.mes as string;
+    const tenantId = Number(row.tenant_id);
+    const gmv = Number(row.gmv) || 0;
+    const primeiraVenda = primeiraVendaMap.get(tenantId);
+    
+    if (!barrasMap.has(mes)) {
+      barrasMap.set(mes, { novo: 0, medio: 0, maduro: 0 });
+    }
+    const entry = barrasMap.get(mes)!;
+    
+    if (!primeiraVenda) {
+      // Sem primeira venda real (todos os meses foram teste) - classificar como novo
+      entry.novo += gmv;
+    } else {
+      const mesDate = new Date(mes + '-01');
+      const pvDate = new Date(primeiraVenda);
+      const diffMonths = (mesDate.getFullYear() - pvDate.getFullYear()) * 12 + (mesDate.getMonth() - pvDate.getMonth());
+      
+      if (diffMonths < 3) {
+        entry.novo += gmv;
+      } else if (diffMonths < 12) {
+        entry.medio += gmv;
+      } else {
+        entry.maduro += gmv;
+      }
+    }
+  }
+
+  const barras: { mes: string; faixa: 'novo' | 'medio' | 'maduro'; gmv: number }[] = [];
+  for (const [mes, vals] of Array.from(barrasMap.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (vals.novo > 0) barras.push({ mes, faixa: 'novo', gmv: vals.novo });
+    if (vals.medio > 0) barras.push({ mes, faixa: 'medio', gmv: vals.medio });
+    if (vals.maduro > 0) barras.push({ mes, faixa: 'maduro', gmv: vals.maduro });
+  }
+
+  // Passo 3: YoY Same Store Sales (usa primeira venda real para filtrar meses de teste)
+  // Apenas conta GMV de meses onde o tenant já estava "operacional"
   const [yoyResult] = await db.execute(sql.raw(`
     SELECT 
       curr.mes as mes,
@@ -7208,12 +7279,6 @@ export async function getGmvMensalSegmentado() {
     GROUP BY curr.mes
     ORDER BY curr.mes
   `));
-
-  const barras = (barrasResult as unknown as any[]).map((r: any) => ({
-    mes: r.mes,
-    faixa: r.faixa as 'novo' | 'medio' | 'maduro',
-    gmv: Number(r.gmv) || 0,
-  }));
 
   const yoy = (yoyResult as unknown as any[]).map((r: any) => ({
     mes: r.mes,

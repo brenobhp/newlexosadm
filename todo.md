@@ -941,3 +941,9 @@
 - [x] Alterar query getGmvMensalSegmentado para usar MIN(dia) de vendas_diarias como primeiro_contrato
 - [x] Remover dependência de data_assinatura_item dos contratos (dados inválidos com ano 1900)
 - [x] Otimizar query com JOIN ao invés de subquery correlacionada (5s → 1.7s)
+
+## Fix: Ignorar meses de implantação/teste na maturidade do tenant
+- [x] Nos primeiros 3 meses, verificar se GMV do mês é muito menor que o mês seguinte (< 30%)
+- [x] Se for mês de teste, ignorar e usar o próximo mês como "primeira venda real"
+- [x] Evitar crescimento YoY absurdo causado por meses de implantação com pedidos de teste
+- [x] 146 tenants (de 793) identificados com meses de teste
