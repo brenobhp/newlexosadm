@@ -7167,30 +7167,31 @@ export async function getGmvMensalSegmentado() {
     SELECT tenant_id, MIN(mes_real) as primeira_venda_real
     FROM (
       SELECT 
-        tm.tenant_id,
-        tm.mes,
-        tm.gmv,
-        tm.rn,
-        -- Pega GMV do próximo mês
-        LEAD(tm.gmv) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) as gmv_proximo,
-        LEAD(tm.mes) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) as mes_proximo,
-        -- Marca como teste se: está nos primeiros 3 meses E gmv < 30% do próximo
+        wf.tenant_id,
+        wf.mes,
         CASE
-          WHEN tm.rn <= 3 
-            AND LEAD(tm.gmv) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) > 0
-            AND tm.gmv / LEAD(tm.gmv) OVER (PARTITION BY tm.tenant_id ORDER BY tm.mes) < 0.3
+          WHEN wf.rn <= 3 
+            AND wf.gmv_proximo > 0
+            AND wf.gmv / wf.gmv_proximo < 0.3
           THEN NULL
-          ELSE CONCAT(tm.mes, '-01')
+          ELSE CONCAT(wf.mes, '-01')
         END as mes_real
       FROM (
         SELECT 
           tenant_id,
-          DATE_FORMAT(dia, '%Y-%m') as mes,
-          SUM(gmv_total_rateado) as gmv,
-          ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY DATE_FORMAT(dia, '%Y-%m')) as rn
-        FROM vendas_diarias
-        GROUP BY tenant_id, DATE_FORMAT(dia, '%Y-%m')
-      ) tm
+          mes,
+          gmv,
+          ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY mes) as rn,
+          LEAD(gmv) OVER (PARTITION BY tenant_id ORDER BY mes) as gmv_proximo
+        FROM (
+          SELECT 
+            tenant_id,
+            DATE_FORMAT(dia, '%Y-%m') as mes,
+            SUM(gmv_total_rateado) as gmv
+          FROM vendas_diarias
+          GROUP BY tenant_id, DATE_FORMAT(dia, '%Y-%m')
+        ) agrupado
+      ) wf
     ) calc
     WHERE mes_real IS NOT NULL
     GROUP BY tenant_id
