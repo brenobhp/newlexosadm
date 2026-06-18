@@ -48,6 +48,7 @@ import {
 import { toast } from "sonner";
 import { ClipboardCopy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import GmvOrganizacoes from "@/pages/GmvOrganizacoes";
 
 const COLORS = [
   "#0066CC", "#00994D", "#CC6600", "#9933CC", "#CC3333",
@@ -347,6 +348,7 @@ export default function Analytics() {
           <TabsTrigger value="faturamento">Faturamento</TabsTrigger>
           <TabsTrigger value="contratos">Contratos</TabsTrigger>
           <TabsTrigger value="hub">HUB</TabsTrigger>
+          <TabsTrigger value="gmv-orgs">GMV Organizações</TabsTrigger>
         </TabsList>
 
         {/* ==================== ABA FATURAMENTO ==================== */}
@@ -1692,6 +1694,11 @@ export default function Analytics() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        {/* ==================== ABA GMV ORGANIZAÇÕES ==================== */}
+        <TabsContent value="gmv-orgs" className="space-y-6 mt-4">
+          <GmvOrganizacoes />
         </TabsContent>
       </Tabs>
 

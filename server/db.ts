@@ -7363,3 +7363,99 @@ export async function getLatestImportJob(type: string): Promise<any | null> {
   const rows = (result as any)[0] || [];
   return rows[0] || null;
 }
+
+
+/**
+ * GMV Organizações Mensal - retorna GMV e pedidos por organização/mês
+ * Agrupa por organizacao_id, traz nome da organização e meses desde Jan/25
+ */
+export async function getGmvOrganizacoesMensal(): Promise<{
+  organizacoes: Array<{
+    organizacaoId: string;
+    nome: string;
+    tenantId: number;
+    meses: Record<string, { gmv: number; pedidos: number }>;
+  }>;
+  mesesDisponiveis: string[];
+}> {
+  const db = await getDb();
+  if (!db) return { organizacoes: [], mesesDisponiveis: [] };
+
+  // Buscar GMV e pedidos por tenant/mês
+  const [rows] = await db.execute(sql.raw(`
+    SELECT 
+      vd.tenant_id,
+      DATE_FORMAT(vd.dia, '%Y-%m') as mes,
+      SUM(vd.gmv_total_rateado) as gmv,
+      SUM(vd.pedidos) as pedidos
+    FROM vendas_diarias vd
+    WHERE vd.dia >= '2025-01-01'
+    GROUP BY vd.tenant_id, DATE_FORMAT(vd.dia, '%Y-%m')
+    ORDER BY vd.tenant_id, mes
+  `));
+
+  // Buscar mapeamento tenant_id -> organização
+  const [orgRows] = await db.execute(sql.raw(`
+    SELECT 
+      o.tenant_id,
+      o.organizacao_id,
+      o.organizacao as nome
+    FROM organizacoes o
+    WHERE o.tenant_id IS NOT NULL
+    GROUP BY o.tenant_id, o.organizacao_id, o.organizacao
+  `));
+
+  // Montar mapa tenant_id -> org info
+  const tenantOrgMap = new Map<number, { organizacaoId: string; nome: string }>();
+  for (const row of (orgRows as unknown as any[])) {
+    if (!tenantOrgMap.has(row.tenant_id)) {
+      tenantOrgMap.set(row.tenant_id, {
+        organizacaoId: row.organizacao_id,
+        nome: row.nome || `Tenant ${row.tenant_id}`,
+      });
+    }
+  }
+
+  // Agrupar dados por tenant
+  const tenantData = new Map<number, Record<string, { gmv: number; pedidos: number }>>();
+  const mesesSet = new Set<string>();
+
+  for (const row of (rows as unknown as any[])) {
+    const tid = row.tenant_id as number;
+    const mes = row.mes as string;
+    const gmv = Number(row.gmv) / 100; // centavos -> reais
+    const pedidos = Number(row.pedidos);
+
+    mesesSet.add(mes);
+    if (!tenantData.has(tid)) tenantData.set(tid, {});
+    tenantData.get(tid)![mes] = { gmv, pedidos };
+  }
+
+  // Montar resultado
+  const mesesDisponiveis = Array.from(mesesSet).sort();
+  const organizacoes: Array<{
+    organizacaoId: string;
+    nome: string;
+    tenantId: number;
+    meses: Record<string, { gmv: number; pedidos: number }>;
+  }> = [];
+
+  for (const [tid, meses] of tenantData.entries()) {
+    const orgInfo = tenantOrgMap.get(tid);
+    organizacoes.push({
+      organizacaoId: orgInfo?.organizacaoId || `t-${tid}`,
+      nome: orgInfo?.nome || `Tenant ${tid}`,
+      tenantId: tid,
+      meses,
+    });
+  }
+
+  // Ordenar por GMV total desc
+  organizacoes.sort((a, b) => {
+    const totalA = Object.values(a.meses).reduce((s, m) => s + m.gmv, 0);
+    const totalB = Object.values(b.meses).reduce((s, m) => s + m.gmv, 0);
+    return totalB - totalA;
+  });
+
+  return { organizacoes, mesesDisponiveis };
+}

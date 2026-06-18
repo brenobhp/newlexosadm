@@ -947,3 +947,13 @@
 - [x] Se for mês de teste, ignorar e usar o próximo mês como "primeira venda real"
 - [x] Evitar crescimento YoY absurdo causado por meses de implantação com pedidos de teste
 - [x] 146 tenants (de 793) identificados com meses de teste
+
+## Feature: Aba "GMV Organizações" em Analytics
+- [x] Endpoint backend: GMV e pedidos por organização/mês (Jan/25 até mês atual)
+- [x] Tabela interativa com organizações nas linhas e meses nas colunas
+- [x] Mostrar setinha de crescimento MoM em cada célula
+- [x] Mostrar crescimento YoY para clientes com 12+ meses de dados
+- [x] Toggle entre visão GMV e visão Pedidos
+- [x] Filtros multi-coluna: por nome, faixa de valor, crescimento MoM/YoY
+- [x] Ordenação por qualquer coluna
+- [x] Botão copiar dados para área de transferência (formato Google Sheets)

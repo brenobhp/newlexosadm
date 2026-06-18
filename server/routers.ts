@@ -101,6 +101,7 @@ import {
   getGmvByPlataformaVendas,
   getUltimoMesVendas,
   getGmvMensalSegmentado,
+  getGmvOrganizacoesMensal,
   createImportJob,
   getImportJob,
   getActiveImportJob,
@@ -806,6 +807,9 @@ export const appRouter = router({
       }),
     hubGmvMensalSegmentado: protectedProcedure.query(async () => {
       return getGmvMensalSegmentado();
+    }),
+    gmvOrganizacoesMensal: protectedProcedure.query(async () => {
+      return getGmvOrganizacoesMensal();
     }),
   }),
 
