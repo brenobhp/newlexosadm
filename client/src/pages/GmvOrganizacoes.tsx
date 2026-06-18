@@ -5,34 +5,42 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ArrowUpDown, ArrowUp, ArrowDown, ClipboardCopy, TrendingUp, TrendingDown, Minus } from "lucide-react";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { ArrowUpDown, ArrowUp, ArrowDown, ClipboardCopy, Filter } from "lucide-react";
 import { toast } from "sonner";
 
 type ViewMode = "gmv" | "pedidos";
 type SortDir = "asc" | "desc";
-type SortField = "nome" | "total" | string; // string for month columns
+type SortMode = "valor" | "mom" | "yoy";
+
+interface ColumnSort {
+  column: string;
+  mode: SortMode;
+  dir: SortDir;
+}
 
 interface ColumnFilter {
   column: string;
-  type: "text" | "range" | "growth";
-  value: string;
+  type: "range" | "mom" | "yoy";
   min?: number;
   max?: number;
+  growth?: "positive" | "negative";
 }
 
 function formatCurrency(val: number): string {
+  if (val >= 1_000_000_000) return `R$ ${(val / 1_000_000_000).toFixed(2)}B`;
   if (val >= 1_000_000) return `R$ ${(val / 1_000_000).toFixed(2)}M`;
   if (val >= 1_000) return `R$ ${(val / 1_000).toFixed(1)}k`;
-  return `R$ ${val.toFixed(0)}`;
+  if (val > 0) return `R$ ${val.toFixed(0)}`;
+  return "-";
 }
 
 function formatNumber(val: number): string {
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
+  if (val >= 1_000) return `${(val / 1_000).toFixed(1)}k`;
   return val.toLocaleString("pt-BR");
 }
 
@@ -42,51 +50,55 @@ function formatMesLabel(mes: string): string {
   return `${meses[parseInt(m) - 1]}/${ano.slice(2)}`;
 }
 
-function calcMoM(current: number, previous: number): number | null {
-  if (previous === 0) return current > 0 ? 100 : null;
+function calcGrowth(current: number, previous: number): number | null {
+  if (previous === 0 && current === 0) return null;
+  if (previous === 0) return 100;
   return ((current - previous) / previous) * 100;
 }
 
-function calcYoY(current: number, yearAgo: number): number | null {
-  if (yearAgo === 0) return current > 0 ? 100 : null;
-  return ((current - yearAgo) / yearAgo) * 100;
+function getVal(org: any, mes: string, viewMode: ViewMode): number {
+  return viewMode === "gmv" ? (org.meses[mes]?.gmv || 0) : (org.meses[mes]?.pedidos || 0);
 }
 
-function GrowthArrow({ pct }: { pct: number | null }) {
-  if (pct === null) return null;
-  const color = pct > 0 ? "text-green-600" : pct < 0 ? "text-red-600" : "text-muted-foreground";
-  const Icon = pct > 0 ? TrendingUp : pct < 0 ? TrendingDown : Minus;
-  return (
-    <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${color}`}>
-      <Icon className="w-2.5 h-2.5" />
-      {Math.abs(pct).toFixed(0)}%
-    </span>
-  );
+function getMoM(org: any, mes: string, meses: string[], viewMode: ViewMode): number | null {
+  const idx = meses.indexOf(mes);
+  if (idx < 1) return null;
+  const curr = getVal(org, mes, viewMode);
+  const prev = getVal(org, meses[idx - 1], viewMode);
+  if (curr === 0 && prev === 0) return null;
+  return calcGrowth(curr, prev);
+}
+
+function getYoY(org: any, mes: string, meses: string[], viewMode: ViewMode): number | null {
+  const [ano, m] = mes.split("-");
+  const yoyMes = `${parseInt(ano) - 1}-${m}`;
+  if (!meses.includes(yoyMes)) return null;
+  const curr = getVal(org, mes, viewMode);
+  const prev = viewMode === "gmv" ? (org.meses[yoyMes]?.gmv || 0) : (org.meses[yoyMes]?.pedidos || 0);
+  if (!org.meses[yoyMes]) return null;
+  return calcGrowth(curr, prev);
 }
 
 export default function GmvOrganizacoes() {
   const { data, isLoading } = trpc.analytics.gmvOrganizacoesMensal.useQuery();
   const [viewMode, setViewMode] = useState<ViewMode>("gmv");
-  const [sortField, setSortField] = useState<SortField>("total");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [sort, setSort] = useState<ColumnSort>({ column: "2026-05", mode: "valor", dir: "desc" });
   const [nameFilter, setNameFilter] = useState("");
   const [filters, setFilters] = useState<ColumnFilter[]>([]);
-  const [activeFilterCol, setActiveFilterCol] = useState<string | null>(null);
-  const [filterMin, setFilterMin] = useState("");
-  const [filterMax, setFilterMax] = useState("");
-  const [growthFilter, setGrowthFilter] = useState<"all" | "positive" | "negative">("all");
-  const [growthFilterCol, setGrowthFilterCol] = useState<string | null>(null);
 
   const meses = useMemo(() => data?.mesesDisponiveis || [], [data]);
+
+  // Set initial sort to last month when data loads
+  useMemo(() => {
+    if (meses.length > 0 && sort.column === "2026-05" && !meses.includes("2026-05")) {
+      setSort({ column: meses[meses.length - 1], mode: "valor", dir: "desc" });
+    }
+  }, [meses]);
 
   const processedData = useMemo(() => {
     if (!data) return [];
 
-    let rows = data.organizacoes.map((org) => {
-      const totalGmv = Object.values(org.meses).reduce((s, m) => s + m.gmv, 0);
-      const totalPedidos = Object.values(org.meses).reduce((s, m) => s + m.pedidos, 0);
-      return { ...org, totalGmv, totalPedidos };
-    });
+    let rows = [...data.organizacoes];
 
     // Filtro por nome
     if (nameFilter) {
@@ -94,95 +106,84 @@ export default function GmvOrganizacoes() {
       rows = rows.filter((r) => r.nome.toLowerCase().includes(lower));
     }
 
-    // Filtros por coluna (faixa de valor)
+    // Aplicar filtros de coluna
     for (const f of filters) {
-      if (f.type === "range" && f.min !== undefined && f.max !== undefined) {
+      if (f.type === "range") {
         rows = rows.filter((r) => {
-          const mesData = r.meses[f.column];
-          const val = viewMode === "gmv" ? (mesData?.gmv || 0) : (mesData?.pedidos || 0);
-          return val >= (f.min || 0) && val <= (f.max || Infinity);
+          const val = getVal(r, f.column, viewMode);
+          if (f.min !== undefined && val < f.min) return false;
+          if (f.max !== undefined && val > f.max) return false;
+          return true;
         });
       }
-      if (f.type === "growth" && f.value !== "all") {
+      if (f.type === "mom" && f.growth) {
         rows = rows.filter((r) => {
-          const mesIdx = meses.indexOf(f.column);
-          if (mesIdx < 1) return true;
-          const curr = viewMode === "gmv" ? (r.meses[f.column]?.gmv || 0) : (r.meses[f.column]?.pedidos || 0);
-          const prev = viewMode === "gmv" ? (r.meses[meses[mesIdx - 1]]?.gmv || 0) : (r.meses[meses[mesIdx - 1]]?.pedidos || 0);
-          const mom = calcMoM(curr, prev);
-          if (f.value === "positive") return mom !== null && mom > 0;
-          if (f.value === "negative") return mom !== null && mom < 0;
-          return true;
+          const mom = getMoM(r, f.column, meses, viewMode);
+          if (mom === null) return false;
+          return f.growth === "positive" ? mom > 0 : mom < 0;
+        });
+      }
+      if (f.type === "yoy" && f.growth) {
+        rows = rows.filter((r) => {
+          const yoy = getYoY(r, f.column, meses, viewMode);
+          if (yoy === null) return false;
+          return f.growth === "positive" ? yoy > 0 : yoy < 0;
         });
       }
     }
 
     // Ordenação
     rows.sort((a, b) => {
-      let valA: number | string = 0;
-      let valB: number | string = 0;
+      const { column, mode, dir } = sort;
 
-      if (sortField === "nome") {
-        valA = a.nome.toLowerCase();
-        valB = b.nome.toLowerCase();
-        return sortDir === "asc" ? (valA < valB ? -1 : 1) : (valA > valB ? -1 : 1);
-      } else if (sortField === "total") {
-        valA = viewMode === "gmv" ? a.totalGmv : a.totalPedidos;
-        valB = viewMode === "gmv" ? b.totalGmv : b.totalPedidos;
-      } else {
-        // Mês específico
-        valA = viewMode === "gmv" ? (a.meses[sortField]?.gmv || 0) : (a.meses[sortField]?.pedidos || 0);
-        valB = viewMode === "gmv" ? (b.meses[sortField]?.gmv || 0) : (b.meses[sortField]?.pedidos || 0);
+      if (column === "nome") {
+        const cmp = a.nome.toLowerCase().localeCompare(b.nome.toLowerCase());
+        return dir === "asc" ? cmp : -cmp;
       }
 
-      return sortDir === "asc" ? (valA as number) - (valB as number) : (valB as number) - (valA as number);
+      let valA = 0, valB = 0;
+      if (mode === "valor") {
+        valA = getVal(a, column, viewMode);
+        valB = getVal(b, column, viewMode);
+      } else if (mode === "mom") {
+        valA = getMoM(a, column, meses, viewMode) ?? -9999;
+        valB = getMoM(b, column, meses, viewMode) ?? -9999;
+      } else if (mode === "yoy") {
+        valA = getYoY(a, column, meses, viewMode) ?? -9999;
+        valB = getYoY(b, column, meses, viewMode) ?? -9999;
+      }
+
+      return dir === "asc" ? valA - valB : valB - valA;
     });
 
     return rows;
-  }, [data, viewMode, sortField, sortDir, nameFilter, filters, meses]);
+  }, [data, viewMode, sort, nameFilter, filters, meses]);
 
-  const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortDir(sortDir === "asc" ? "desc" : "asc");
+  const handleSort = (column: string, mode: SortMode) => {
+    if (sort.column === column && sort.mode === mode) {
+      setSort({ ...sort, dir: sort.dir === "asc" ? "desc" : "asc" });
     } else {
-      setSortField(field);
-      setSortDir("desc");
+      setSort({ column, mode, dir: "desc" });
     }
   };
 
-  const addRangeFilter = (col: string) => {
-    const min = filterMin ? parseFloat(filterMin) : 0;
-    const max = filterMax ? parseFloat(filterMax) : Infinity;
-    setFilters((prev) => [...prev.filter((f) => f.column !== col), { column: col, type: "range", value: `${min}-${max}`, min, max }]);
-    setActiveFilterCol(null);
-    setFilterMin("");
-    setFilterMax("");
+  const addFilter = (f: ColumnFilter) => {
+    setFilters((prev) => [...prev.filter((x) => !(x.column === f.column && x.type === f.type)), f]);
   };
 
-  const addGrowthFilter = (col: string, value: "all" | "positive" | "negative") => {
-    if (value === "all") {
-      setFilters((prev) => prev.filter((f) => !(f.column === col && f.type === "growth")));
-    } else {
-      setFilters((prev) => [...prev.filter((f) => f.column !== col || f.type !== "growth"), { column: col, type: "growth", value }]);
-    }
-    setGrowthFilterCol(null);
-    setGrowthFilter("all");
-  };
-
-  const removeFilter = (col: string) => {
-    setFilters((prev) => prev.filter((f) => f.column !== col));
+  const removeFilter = (column: string, type: string) => {
+    setFilters((prev) => prev.filter((x) => !(x.column === column && x.type === type)));
   };
 
   const copyToClipboard = () => {
     if (!processedData.length || !meses.length) return;
-    const headers = ["Organização", "Total", ...meses.map(formatMesLabel)];
+    const headers = ["Organização", ...meses.map(formatMesLabel)];
     const rows = processedData.map((org) => {
-      const total = viewMode === "gmv" ? org.totalGmv.toFixed(2) : org.totalPedidos.toString();
       const mesCols = meses.map((m) => {
-        const val = viewMode === "gmv" ? (org.meses[m]?.gmv || 0) : (org.meses[m]?.pedidos || 0);
+        const val = getVal(org, m, viewMode);
         return viewMode === "gmv" ? val.toFixed(2) : val.toString();
       });
-      return [org.nome, total, ...mesCols];
+      return [org.nome, ...mesCols];
     });
     const tsv = [headers.join("\t"), ...rows.map((r) => r.join("\t"))].join("\n");
     navigator.clipboard.writeText(tsv).then(() => {
@@ -220,7 +221,7 @@ export default function GmvOrganizacoes() {
           <div>
             <CardTitle className="text-base">GMV por Organização</CardTitle>
             <p className="text-xs text-muted-foreground mt-1">
-              {processedData.length} organizações | {meses.length} meses ({formatMesLabel(meses[0])} a {formatMesLabel(meses[meses.length - 1])})
+              {processedData.length} organizações | {formatMesLabel(meses[0])} a {formatMesLabel(meses[meses.length - 1])}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -260,10 +261,20 @@ export default function GmvOrganizacoes() {
               key={`${f.column}-${f.type}`}
               className="inline-flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary text-xs rounded-md"
             >
-              {formatMesLabel(f.column)}: {f.type === "range" ? `${f.min?.toLocaleString()} - ${f.max === Infinity ? "∞" : f.max?.toLocaleString()}` : f.value === "positive" ? "↑ Cresceu" : "↓ Caiu"}
-              <button onClick={() => removeFilter(f.column)} className="ml-1 hover:text-destructive">×</button>
+              {formatMesLabel(f.column)}{" "}
+              {f.type === "range"
+                ? `${f.min !== undefined ? (viewMode === "gmv" ? formatCurrency(f.min) : f.min) : "0"} – ${f.max !== undefined ? (viewMode === "gmv" ? formatCurrency(f.max) : f.max) : "∞"}`
+                : f.type === "mom"
+                ? `MoM ${f.growth === "positive" ? "↑" : "↓"}`
+                : `YoY ${f.growth === "positive" ? "↑" : "↓"}`}
+              <button onClick={() => removeFilter(f.column, f.type)} className="ml-1 hover:text-destructive font-bold">×</button>
             </span>
           ))}
+          {filters.length > 0 && (
+            <button onClick={() => setFilters([])} className="text-xs text-muted-foreground hover:text-destructive underline">
+              Limpar filtros
+            </button>
+          )}
         </div>
 
         {/* Tabela */}
@@ -273,76 +284,23 @@ export default function GmvOrganizacoes() {
               <tr>
                 {/* Nome */}
                 <th className="text-left py-2 px-3 font-medium min-w-[200px] sticky left-0 bg-background z-20 border-r">
-                  <button onClick={() => handleSort("nome")} className="flex items-center gap-1 hover:text-primary">
+                  <button onClick={() => handleSort("nome", "valor")} className="flex items-center gap-1 hover:text-primary">
                     Organização
-                    {sortField === "nome" ? (sortDir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
-                  </button>
-                </th>
-                {/* Total */}
-                <th className="text-right py-2 px-2 font-medium min-w-[90px] border-r">
-                  <button onClick={() => handleSort("total")} className="flex items-center gap-1 justify-end hover:text-primary w-full">
-                    Total
-                    {sortField === "total" ? (sortDir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+                    {sort.column === "nome" ? (sort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
                   </button>
                 </th>
                 {/* Meses */}
                 {meses.map((mes, idx) => (
-                  <th key={mes} className="text-right py-2 px-2 font-medium min-w-[100px] relative group">
-                    <div className="flex flex-col items-end">
-                      <button onClick={() => handleSort(mes)} className="flex items-center gap-1 justify-end hover:text-primary">
-                        {formatMesLabel(mes)}
-                        {sortField === mes ? (sortDir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
-                      </button>
-                      {/* Filter dropdown trigger */}
-                      <div className="flex gap-0.5 mt-0.5">
-                        <button
-                          onClick={() => setActiveFilterCol(activeFilterCol === mes ? null : mes)}
-                          className="text-[9px] text-muted-foreground hover:text-primary px-1 rounded hover:bg-muted"
-                          title="Filtrar por faixa"
-                        >
-                          ⊞
-                        </button>
-                        {idx > 0 && (
-                          <button
-                            onClick={() => setGrowthFilterCol(growthFilterCol === mes ? null : mes)}
-                            className="text-[9px] text-muted-foreground hover:text-primary px-1 rounded hover:bg-muted"
-                            title="Filtrar por crescimento"
-                          >
-                            ↕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {/* Range filter popup */}
-                    {activeFilterCol === mes && (
-                      <div className="absolute top-full right-0 mt-1 bg-background border rounded-lg shadow-lg p-3 z-30 w-48">
-                        <p className="text-[10px] font-medium mb-2">Filtrar por faixa de valor</p>
-                        <div className="flex gap-1 mb-2">
-                          <Input placeholder="Min" value={filterMin} onChange={(e) => setFilterMin(e.target.value)} className="h-6 text-[10px]" />
-                          <Input placeholder="Max" value={filterMax} onChange={(e) => setFilterMax(e.target.value)} className="h-6 text-[10px]" />
-                        </div>
-                        <div className="flex gap-1">
-                          <Button size="sm" className="h-6 text-[10px] flex-1" onClick={() => addRangeFilter(mes)}>Aplicar</Button>
-                          <Button size="sm" variant="ghost" className="h-6 text-[10px]" onClick={() => setActiveFilterCol(null)}>×</Button>
-                        </div>
-                      </div>
-                    )}
-                    {/* Growth filter popup */}
-                    {growthFilterCol === mes && (
-                      <div className="absolute top-full right-0 mt-1 bg-background border rounded-lg shadow-lg p-3 z-30 w-40">
-                        <p className="text-[10px] font-medium mb-2">Filtrar por MoM</p>
-                        <Select value={growthFilter} onValueChange={(v) => { addGrowthFilter(mes, v as any); }}>
-                          <SelectTrigger className="h-6 text-[10px]">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="all">Todos</SelectItem>
-                            <SelectItem value="positive">Cresceu ↑</SelectItem>
-                            <SelectItem value="negative">Caiu ↓</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    )}
+                  <th key={mes} className="text-right py-2 px-2 font-medium min-w-[110px]">
+                    <ColumnHeader
+                      mes={mes}
+                      mesIdx={idx}
+                      meses={meses}
+                      sort={sort}
+                      onSort={handleSort}
+                      onFilter={addFilter}
+                      viewMode={viewMode}
+                    />
                   </th>
                 ))}
               </tr>
@@ -351,33 +309,28 @@ export default function GmvOrganizacoes() {
               {processedData.map((org) => (
                 <tr key={org.organizacaoId} className="border-b border-border/30 hover:bg-accent/20 transition-colors">
                   {/* Nome */}
-                  <td className="py-1.5 px-3 font-medium sticky left-0 bg-background z-10 border-r truncate max-w-[250px]" title={org.nome}>
+                  <td className="py-2 px-3 font-medium sticky left-0 bg-background z-10 border-r truncate max-w-[250px]" title={org.nome}>
                     {org.nome}
                   </td>
-                  {/* Total */}
-                  <td className="text-right py-1.5 px-2 font-mono font-semibold border-r">
-                    {viewMode === "gmv" ? formatCurrency(org.totalGmv) : formatNumber(org.totalPedidos)}
-                  </td>
                   {/* Meses */}
-                  {meses.map((mes, idx) => {
-                    const val = viewMode === "gmv" ? (org.meses[mes]?.gmv || 0) : (org.meses[mes]?.pedidos || 0);
-                    const prevMes = idx > 0 ? meses[idx - 1] : null;
-                    const prevVal = prevMes ? (viewMode === "gmv" ? (org.meses[prevMes]?.gmv || 0) : (org.meses[prevMes]?.pedidos || 0)) : 0;
-                    const mom = idx > 0 ? calcMoM(val, prevVal) : null;
-
-                    // YoY: buscar mês de 12 meses atrás
-                    const [ano, m] = mes.split("-");
-                    const yoyMes = `${parseInt(ano) - 1}-${m}`;
-                    const yoyVal = org.meses[yoyMes] ? (viewMode === "gmv" ? org.meses[yoyMes].gmv : org.meses[yoyMes].pedidos) : null;
-                    const yoy = yoyVal !== null ? calcYoY(val, yoyVal) : null;
+                  {meses.map((mes) => {
+                    const val = getVal(org, mes, viewMode);
+                    const mom = getMoM(org, mes, meses, viewMode);
+                    const yoy = getYoY(org, mes, meses, viewMode);
 
                     return (
-                      <td key={mes} className="text-right py-1.5 px-2 font-mono">
+                      <td key={mes} className="text-right py-2 px-2 font-mono">
                         {val > 0 ? (
                           <div className="flex flex-col items-end gap-0">
-                            <span className="text-xs">{viewMode === "gmv" ? formatCurrency(val) : formatNumber(val)}</span>
-                            <div className="flex items-center gap-1">
-                              {mom !== null && <GrowthArrow pct={mom} />}
+                            <span className="text-xs font-semibold">
+                              {viewMode === "gmv" ? formatCurrency(val) : formatNumber(val)}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {mom !== null && (
+                                <span className={`text-[10px] font-medium ${mom > 0 ? "text-green-600" : mom < 0 ? "text-red-600" : "text-muted-foreground"}`}>
+                                  {mom > 0 ? "↑" : mom < 0 ? "↓" : ""}{Math.abs(mom).toFixed(0)}%
+                                </span>
+                              )}
                               {yoy !== null && (
                                 <span className={`text-[9px] ${yoy > 0 ? "text-blue-600" : yoy < 0 ? "text-orange-600" : "text-muted-foreground"}`}>
                                   YoY {yoy > 0 ? "+" : ""}{yoy.toFixed(0)}%
@@ -386,7 +339,7 @@ export default function GmvOrganizacoes() {
                             </div>
                           </div>
                         ) : (
-                          <span className="text-muted-foreground/40">-</span>
+                          <span className="text-muted-foreground/40">—</span>
                         )}
                       </td>
                     );
@@ -398,5 +351,136 @@ export default function GmvOrganizacoes() {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+// ===== Column Header Component =====
+function ColumnHeader({
+  mes,
+  mesIdx,
+  meses,
+  sort,
+  onSort,
+  onFilter,
+  viewMode,
+}: {
+  mes: string;
+  mesIdx: number;
+  meses: string[];
+  sort: ColumnSort;
+  onSort: (col: string, mode: SortMode) => void;
+  onFilter: (f: ColumnFilter) => void;
+  viewMode: ViewMode;
+}) {
+  const [filterMin, setFilterMin] = useState("");
+  const [filterMax, setFilterMax] = useState("");
+  const isActive = sort.column === mes;
+  const hasMoM = mesIdx > 0;
+  const [ano, m] = mes.split("-");
+  const hasYoY = meses.includes(`${parseInt(ano) - 1}-${m}`);
+
+  return (
+    <div className="flex flex-col items-end gap-0.5">
+      {/* Nome do mês + sort por valor */}
+      <button
+        onClick={() => onSort(mes, "valor")}
+        className="flex items-center gap-1 hover:text-primary"
+      >
+        {formatMesLabel(mes)}
+        {isActive && sort.mode === "valor" ? (
+          sort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+        ) : (
+          <ArrowUpDown className="w-3 h-3 opacity-30" />
+        )}
+      </button>
+      {/* Botões de sort MoM/YoY e filtro */}
+      <div className="flex items-center gap-0.5">
+        {hasMoM && (
+          <button
+            onClick={() => onSort(mes, "mom")}
+            className={`text-[9px] px-1 rounded hover:bg-muted ${isActive && sort.mode === "mom" ? "bg-primary/10 text-primary font-bold" : "text-muted-foreground"}`}
+            title="Ordenar por MoM"
+          >
+            MoM{isActive && sort.mode === "mom" ? (sort.dir === "asc" ? "↑" : "↓") : ""}
+          </button>
+        )}
+        {hasYoY && (
+          <button
+            onClick={() => onSort(mes, "yoy")}
+            className={`text-[9px] px-1 rounded hover:bg-muted ${isActive && sort.mode === "yoy" ? "bg-primary/10 text-primary font-bold" : "text-muted-foreground"}`}
+            title="Ordenar por YoY"
+          >
+            YoY{isActive && sort.mode === "yoy" ? (sort.dir === "asc" ? "↑" : "↓") : ""}
+          </button>
+        )}
+        {/* Filter popover */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <button className="text-[9px] text-muted-foreground hover:text-primary px-0.5 rounded hover:bg-muted" title="Filtros">
+              <Filter className="w-2.5 h-2.5" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-52 p-3" align="end">
+            <div className="space-y-3">
+              <p className="text-[11px] font-semibold">{formatMesLabel(mes)} — Filtros</p>
+
+              {/* Faixa de valor */}
+              <div>
+                <p className="text-[10px] text-muted-foreground mb-1">Faixa de valor</p>
+                <div className="flex gap-1 mb-1">
+                  <Input placeholder="Min" value={filterMin} onChange={(e) => setFilterMin(e.target.value)} className="h-6 text-[10px]" />
+                  <Input placeholder="Max" value={filterMax} onChange={(e) => setFilterMax(e.target.value)} className="h-6 text-[10px]" />
+                </div>
+                <Button
+                  size="sm"
+                  className="h-6 text-[10px] w-full"
+                  onClick={() => {
+                    const min = filterMin ? parseFloat(filterMin) : undefined;
+                    const max = filterMax ? parseFloat(filterMax) : undefined;
+                    if (min !== undefined || max !== undefined) {
+                      onFilter({ column: mes, type: "range", min, max });
+                    }
+                    setFilterMin("");
+                    setFilterMax("");
+                  }}
+                >
+                  Aplicar faixa
+                </Button>
+              </div>
+
+              {/* Filtro MoM */}
+              {hasMoM && (
+                <div>
+                  <p className="text-[10px] text-muted-foreground mb-1">Crescimento MoM</p>
+                  <div className="flex gap-1">
+                    <Button size="sm" variant="outline" className="h-6 text-[10px] flex-1 text-green-600" onClick={() => onFilter({ column: mes, type: "mom", growth: "positive" })}>
+                      ↑ Cresceu
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-6 text-[10px] flex-1 text-red-600" onClick={() => onFilter({ column: mes, type: "mom", growth: "negative" })}>
+                      ↓ Caiu
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Filtro YoY */}
+              {hasYoY && (
+                <div>
+                  <p className="text-[10px] text-muted-foreground mb-1">Crescimento YoY</p>
+                  <div className="flex gap-1">
+                    <Button size="sm" variant="outline" className="h-6 text-[10px] flex-1 text-blue-600" onClick={() => onFilter({ column: mes, type: "yoy", growth: "positive" })}>
+                      ↑ Cresceu
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-6 text-[10px] flex-1 text-orange-600" onClick={() => onFilter({ column: mes, type: "yoy", growth: "negative" })}>
+                      ↓ Caiu
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
+    </div>
   );
 }

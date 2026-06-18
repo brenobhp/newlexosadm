@@ -957,3 +957,10 @@
 - [x] Filtros multi-coluna: por nome, faixa de valor, crescimento MoM/YoY
 - [x] Ordenação por qualquer coluna
 - [x] Botão copiar dados para área de transferência (formato Google Sheets)
+
+## Fix: Aba GMV Organizações - Correções
+- [x] Fix valores incorretos (eShop deveria ter ~R$ 73M em Mai/26, não R$ 739.5k)
+- [x] Remover coluna Total da tabela
+- [x] Adicionar filtro por crescimento YoY (igual ao MoM)
+- [x] Ordenação por coluna com opções: valor, crescimento MoM, crescimento YoY
+- [x] Layout visual conforme referência: MoM em verde/vermelho abaixo do valor, YoY separado

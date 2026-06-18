@@ -7423,7 +7423,7 @@ export async function getGmvOrganizacoesMensal(): Promise<{
   for (const row of (rows as unknown as any[])) {
     const tid = row.tenant_id as number;
     const mes = row.mes as string;
-    const gmv = Number(row.gmv) / 100; // centavos -> reais
+    const gmv = Number(row.gmv); // já em reais
     const pedidos = Number(row.pedidos);
 
     mesesSet.add(mes);
