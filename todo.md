@@ -964,3 +964,9 @@
 - [x] Adicionar filtro por crescimento YoY (igual ao MoM)
 - [x] Ordenação por coluna com opções: valor, crescimento MoM, crescimento YoY
 - [x] Layout visual conforme referência: MoM em verde/vermelho abaixo do valor, YoY separado
+
+## Endpoint API Sincronização Clientes Ativos
+- [x] Criar endpoint REST /api/sync/clientes protegido por API Key
+- [x] Retornar todos os dados dos clientes ativos (nome, último faturamento, status, tenantId, organizacaoId, etc)
+- [x] Configurar secret SYNC_API_KEY
+- [x] Documentar exemplo de uso (curl)

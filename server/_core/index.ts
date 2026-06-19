@@ -521,6 +521,10 @@ async function startServer() {
     }
   });
 
+  // Sync API (API Key protected)
+  const { registerSyncRoutes } = await import("../syncApi");
+  registerSyncRoutes(app);
+
   // tRPC API
   app.use(
     "/api/trpc",
