@@ -1,12 +1,13 @@
 /**
  * API de Sincronização — endpoint público protegido por API Key.
- * Retorna todos os clientes ativos com dados completos para integração externa.
- * Inclui dados da organização vinculada.
+ * Retorna dados agrupados por ORGANIZAÇÃO, mantendo os mesmos campos.
+ * - codigo_t, nome, nome_fantasia, cnpj, unidade → top 1 cliente da organização
+ * - mrr_real, ultimo_faturamento_valor, valor_total_contratos_ativos, contratos_ativos → soma de todos os clientes
  * 
  * Regra de faturamento: mesma lógica da tela Organizações Hub:
  * - JOIN com tabela planos (só produtos cadastrados)
  * - Competência efetiva (exceções de competência)
- * - Exclusão de duplicatas (registros sem compet que têm duplicata com compet)
+ * - Exclusão de duplicatas
  */
 import type { Express, Request, Response } from "express";
 import { ENV } from "./_core/env";
@@ -23,7 +24,7 @@ export function registerSyncRoutes(app: Express) {
   /**
    * GET /api/sync/clientes
    * Headers: x-api-key: <SYNC_API_KEY>
-   * Returns: JSON array of all active clients with org/tenant data
+   * Returns: JSON array of organizations (grouped) with same field names
    */
   app.get("/api/sync/clientes", async (req: Request, res: Response) => {
     if (!validateApiKey(req)) {
@@ -54,45 +55,78 @@ export function registerSyncRoutes(app: Express) {
         return res.json({ total: 0, exportedAt: new Date().toISOString(), competencia: null, clientes: [] });
       }
 
-      // Query principal: clientes ativos + organização + último faturamento (regra Org Hub) + contratos
+      // Query agrupada por organização, mesmos campos de saída
       const rows = await db.execute(sql.raw(`
         SELECT 
-          c.codigo_t,
-          c.nome,
-          c.nome_fantasia,
-          c.unidade,
-          c.cnpj,
-          c.ativo,
-          c.mrr_real,
-          c.ultima_sync_faturamento,
-          c.ultima_sync_contratos,
-          c.created_at,
-          c.updated_at,
-          o.organizacao_id,
-          o.organizacao AS organizacao_nome,
-          o.tenant_id,
+          grouped.codigo_t,
+          grouped.nome,
+          grouped.nome_fantasia,
+          grouped.unidade,
+          grouped.cnpj,
+          grouped.ativo,
+          grouped.mrr_real,
+          grouped.ultima_sync_faturamento,
+          grouped.ultima_sync_contratos,
+          grouped.created_at,
+          grouped.updated_at,
+          grouped.organizacao_id,
+          grouped.organizacao_nome,
+          grouped.tenant_id,
           '${latestCompet}' AS competencia_faturamento,
-          (
-            SELECT COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0)
-            FROM totvs_faturamento tf
-            JOIN planos p ON p.codigo_produto = tf.produto
-            WHERE tf.cliente_fatu = c.codigo_t
-            AND (${competEfetiva}) = '${latestCompet}'
-            AND ${dupExcl}
-          ) AS ultimo_faturamento_valor,
-          (
-            SELECT COUNT(*) FROM contratos ct 
-            WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato = 'ATIVO'
-          ) AS contratos_ativos,
-          (
-            SELECT COALESCE(SUM(CAST(ct2.valor_total_contrato AS DECIMAL(14,2))), 0)
-            FROM contratos ct2 
-            WHERE ct2.codigo_t = c.codigo_t AND ct2.status_contrato = 'ATIVO'
-          ) AS valor_total_contratos_ativos
-        FROM clientes c
-        LEFT JOIN organizacoes o ON c.codigo_t = o.codigo_t
-        WHERE c.ativo = 'Sim'
-        ORDER BY c.nome ASC
+          COALESCE(fat_agg.ultimo_faturamento_valor, 0) AS ultimo_faturamento_valor,
+          grouped.contratos_ativos,
+          grouped.valor_total_contratos_ativos
+        FROM (
+          SELECT
+            -- Top 1 client fields (first alphabetically by codigo_t)
+            SUBSTRING_INDEX(GROUP_CONCAT(c.codigo_t ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS codigo_t,
+            SUBSTRING_INDEX(GROUP_CONCAT(c.nome ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS nome,
+            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(c.nome_fantasia,'') ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS nome_fantasia,
+            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(c.unidade,'') ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS unidade,
+            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(c.cnpj,'') ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS cnpj,
+            'Sim' AS ativo,
+            -- Sums
+            CAST(SUM(CAST(COALESCE(c.mrr_real, '0') AS DECIMAL(14,2))) AS CHAR) AS mrr_real,
+            MAX(c.ultima_sync_faturamento) AS ultima_sync_faturamento,
+            MAX(c.ultima_sync_contratos) AS ultima_sync_contratos,
+            MIN(c.created_at) AS created_at,
+            MAX(c.updated_at) AS updated_at,
+            -- Org fields
+            o.organizacao_id,
+            MAX(o.organizacao) AS organizacao_nome,
+            MAX(o.tenant_id) AS tenant_id,
+            -- Contratos sum
+            (
+              SELECT COUNT(*) FROM contratos ct 
+              JOIN organizacoes o2 ON o2.codigo_t = ct.codigo_t AND o2.organizacao_id = o.organizacao_id
+              WHERE ct.status_contrato = 'ATIVO'
+            ) AS contratos_ativos,
+            (
+              SELECT COALESCE(SUM(CAST(ct2.valor_total_contrato AS DECIMAL(14,2))), 0)
+              FROM contratos ct2 
+              JOIN organizacoes o3 ON o3.codigo_t = ct2.codigo_t AND o3.organizacao_id = o.organizacao_id
+              WHERE ct2.status_contrato = 'ATIVO'
+            ) AS valor_total_contratos_ativos
+          FROM clientes c
+          JOIN organizacoes o ON c.codigo_t = o.codigo_t
+          WHERE c.ativo = 'Sim'
+            AND o.organizacao_id IS NOT NULL
+            AND o.tenant_id IS NOT NULL
+            AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+          GROUP BY o.organizacao_id
+        ) grouped
+        LEFT JOIN (
+          SELECT 
+            o.organizacao_id,
+            SUM(CAST(tf.val_total AS DECIMAL(14,2))) AS ultimo_faturamento_valor
+          FROM totvs_faturamento tf
+          JOIN planos p ON p.codigo_produto = tf.produto
+          JOIN organizacoes o ON o.codigo_t = tf.cliente_fatu
+          WHERE (${competEfetiva}) = '${latestCompet}'
+          AND ${dupExcl}
+          GROUP BY o.organizacao_id
+        ) fat_agg ON fat_agg.organizacao_id = grouped.organizacao_id
+        ORDER BY grouped.nome ASC
       `));
 
       const data = (rows as unknown as any[][])[0] || [];
