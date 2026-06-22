@@ -1824,12 +1824,15 @@ function normalizeDecimal(value: any): string | null {
   if (str.includes(".")) {
     const dotParts = str.split(".");
     // Brazilian thousand separator: all parts after first dot have exactly 3 digits
-    // e.g. "3.182" → ["3", "182"], "1.234.567" → ["1", "234", "567"]
+    // e.g. "1.234.567" → ["1", "234", "567"]
+    // BUT only treat as milhar if there are multiple dots (unambiguous)
+    // Single dot with 3 decimal digits (e.g. "945.504") is ambiguous - treat as decimal
     const allGroupsOf3 = dotParts.slice(1).every(part => /^\d{3}$/.test(part));
-    if (allGroupsOf3 && dotParts.length >= 2) {
-      // It's a thousand separator, remove dots
+    if (allGroupsOf3 && dotParts.length >= 3) {
+      // Multiple dots with groups of 3 → definitely thousand separators
       return str.replace(/\./g, "");
     }
+    // Single dot: always treat as decimal point (e.g. "945.504" = 945.504, "3.182" = 3.182)
     // Otherwise it's a real decimal point, keep as-is
   }
   // Already in standard format or integer
