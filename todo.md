@@ -970,3 +970,6 @@
 - [x] Retornar todos os dados dos clientes ativos (nome, último faturamento, status, tenantId, organizacaoId, etc)
 - [x] Configurar secret SYNC_API_KEY
 - [x] Documentar exemplo de uso (curl)
+
+## Melhoria: Ordenação por MRR Exposto na Análise de Backlog
+- [ ] Permitir ordenar a coluna MRR EXPOSTO na tabela de work items
