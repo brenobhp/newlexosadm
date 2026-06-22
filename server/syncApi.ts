@@ -1,6 +1,7 @@
 /**
  * API de Sincronização — endpoint público protegido por API Key.
- * Retorna dados agrupados por ORGANIZAÇÃO (mesma visão da tela Organizações Hub).
+ * Retorna todos os clientes ativos com dados completos para integração externa.
+ * Inclui dados da organização vinculada.
  * 
  * Regra de faturamento: mesma lógica da tela Organizações Hub:
  * - JOIN com tabela planos (só produtos cadastrados)
@@ -22,7 +23,7 @@ export function registerSyncRoutes(app: Express) {
   /**
    * GET /api/sync/clientes
    * Headers: x-api-key: <SYNC_API_KEY>
-   * Returns: JSON array of organizations with consolidated data (same view as Organizações Hub)
+   * Returns: JSON array of all active clients with org/tenant data
    */
   app.get("/api/sync/clientes", async (req: Request, res: Response) => {
     if (!validateApiKey(req)) {
@@ -50,72 +51,48 @@ export function registerSyncRoutes(app: Express) {
       const latestCompet = (latestCompetResult as any)[0]?.[0]?.compet_efetiva || null;
 
       if (!latestCompet) {
-        return res.json({ total: 0, exportedAt: new Date().toISOString(), competencia: null, organizacoes: [] });
+        return res.json({ total: 0, exportedAt: new Date().toISOString(), competencia: null, clientes: [] });
       }
 
-      // Query agrupada por organização (mesma lógica da tela Organizações Hub)
+      // Query principal: clientes ativos + organização + último faturamento (regra Org Hub) + contratos
       const rows = await db.execute(sql.raw(`
         SELECT 
-          base.organizacao_id,
-          base.organizacao_nome,
-          base.tenant_id,
-          base.total_clientes,
-          base.clientes_vinculados,
-          COALESCE(plano_agg.plano, '') as plano,
-          COALESCE(contrato_agg.contrato_lexos, 0) as contrato_lexos,
-          COALESCE(fat_agg.faturamento, 0) as faturamento,
-          '${latestCompet}' as competencia_faturamento,
-          COALESCE(contrato_agg.tem_contrato_ativo, 0) as tem_contrato_ativo
-        FROM (
-          SELECT 
-            o.organizacao_id,
-            MAX(o.organizacao) as organizacao_nome,
-            MAX(o.tenant_id) as tenant_id,
-            COUNT(DISTINCT o.codigo_t) as total_clientes,
-            GROUP_CONCAT(DISTINCT CONCAT(o.codigo_t, ' — ', COALESCE(c.nome, '')) ORDER BY o.codigo_t SEPARATOR ' | ') as clientes_vinculados
-          FROM organizacoes o
-          LEFT JOIN clientes c ON c.codigo_t = o.codigo_t
-          WHERE o.tenant_id IS NOT NULL
-          AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-          AND EXISTS (SELECT 1 FROM clientes c2 WHERE c2.codigo_t = o.codigo_t AND c2.ativo = 'Sim')
-          GROUP BY o.organizacao_id
-        ) base
-        LEFT JOIN (
-          SELECT organizacao_id, plano FROM (
-            SELECT 
-              o.organizacao_id,
-              p.plano,
-              ROW_NUMBER() OVER (PARTITION BY o.organizacao_id ORDER BY FIELD(ct.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct.data_assinatura_item DESC) as rn
-            FROM organizacoes o
-            JOIN contratos ct ON ct.codigo_t = o.codigo_t
-            JOIN planos p ON p.codigo_produto = ct.codigo_produto
-            WHERE o.tenant_id IS NOT NULL AND p.plano IS NOT NULL AND p.plano != ''
-          ) ranked WHERE rn = 1
-        ) plano_agg ON plano_agg.organizacao_id = base.organizacao_id
-        LEFT JOIN (
-          SELECT 
-            o.organizacao_id,
-            SUM(ct.valor_total_contrato) as contrato_lexos,
-            1 as tem_contrato_ativo
-          FROM organizacoes o
-          JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
-          JOIN planos p ON p.codigo_produto = ct.codigo_produto AND p.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
-          WHERE o.tenant_id IS NOT NULL
-          GROUP BY o.organizacao_id
-        ) contrato_agg ON contrato_agg.organizacao_id = base.organizacao_id
-        LEFT JOIN (
-          SELECT 
-            o.organizacao_id,
-            SUM(CAST(tf.val_total AS DECIMAL(14,2))) as faturamento
-          FROM organizacoes o
-          JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
-          JOIN planos p ON p.codigo_produto = tf.produto
-          WHERE o.tenant_id IS NOT NULL
-          AND (${competEfetiva}) = '${latestCompet}'
-          AND ${dupExcl}
-          GROUP BY o.organizacao_id
-        ) fat_agg ON fat_agg.organizacao_id = base.organizacao_id
-        ORDER BY base.organizacao_nome ASC
+          c.codigo_t,
+          c.nome,
+          c.nome_fantasia,
+          c.unidade,
+          c.cnpj,
+          c.ativo,
+          c.mrr_real,
+          c.ultima_sync_faturamento,
+          c.ultima_sync_contratos,
+          c.created_at,
+          c.updated_at,
+          o.organizacao_id,
+          o.organizacao AS organizacao_nome,
+          o.tenant_id,
+          '${latestCompet}' AS competencia_faturamento,
+          (
+            SELECT COALESCE(SUM(CAST(tf.val_total AS DECIMAL(14,2))), 0)
+            FROM totvs_faturamento tf
+            JOIN planos p ON p.codigo_produto = tf.produto
+            WHERE tf.cliente_fatu = c.codigo_t
+            AND (${competEfetiva}) = '${latestCompet}'
+            AND ${dupExcl}
+          ) AS ultimo_faturamento_valor,
+          (
+            SELECT COUNT(*) FROM contratos ct 
+            WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato = 'ATIVO'
+          ) AS contratos_ativos,
+          (
+            SELECT COALESCE(SUM(CAST(ct2.valor_total_contrato AS DECIMAL(14,2))), 0)
+            FROM contratos ct2 
+            WHERE ct2.codigo_t = c.codigo_t AND ct2.status_contrato = 'ATIVO'
+          ) AS valor_total_contratos_ativos
+        FROM clientes c
+        LEFT JOIN organizacoes o ON c.codigo_t = o.codigo_t
+        WHERE c.ativo = 'Sim'
+        ORDER BY c.nome ASC
       `));
 
       const data = (rows as unknown as any[][])[0] || [];
@@ -124,11 +101,11 @@ export function registerSyncRoutes(app: Express) {
         total: data.length,
         exportedAt: new Date().toISOString(),
         competencia: latestCompet,
-        organizacoes: data,
+        clientes: data,
       });
     } catch (err: any) {
       console.error("[Sync API] Error:", err);
-      return res.status(500).json({ error: "Erro interno ao buscar dados" });
+      return res.status(500).json({ error: "Erro interno ao buscar clientes" });
     }
   });
 }
