@@ -972,4 +972,4 @@
 - [x] Documentar exemplo de uso (curl)
 
 ## Melhoria: Ordenação por MRR Exposto na Análise de Backlog
-- [ ] Permitir ordenar a coluna MRR EXPOSTO na tabela de work items
+- [x] CANCELADO - pertence ao projeto ops.lexos.com.br (outro projeto)
