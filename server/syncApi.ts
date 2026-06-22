@@ -56,7 +56,7 @@ export function registerSyncRoutes(app: Express) {
             WHERE tf.cliente_fatu = c.codigo_t
           ) AS ultimo_faturamento_data,
           (
-            SELECT SUM(CAST(REPLACE(REPLACE(tf2.val_total, '.', ''), ',', '.') AS DECIMAL(14,2)))
+            SELECT SUM(CAST(tf2.val_total AS DECIMAL(14,2)))
             FROM totvs_faturamento tf2 
             WHERE tf2.cliente_fatu = c.codigo_t
               AND tf2.compet = (
