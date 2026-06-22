@@ -85,8 +85,15 @@ export function registerSyncRoutes(app: Express) {
             SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(c.unidade,'') ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS unidade,
             SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(c.cnpj,'') ORDER BY c.codigo_t ASC SEPARATOR '|||'), '|||', 1) AS cnpj,
             'Sim' AS ativo,
-            -- Sums
-            CAST(SUM(CAST(COALESCE(c.mrr_real, '0') AS DECIMAL(14,2))) AS CHAR) AS mrr_real,
+            -- MRR real = soma dos contratos ativos (mesma regra da tela Organizações Hub)
+            (
+              SELECT CAST(COALESCE(SUM(CAST(ct_mrr.valor_total_contrato AS DECIMAL(14,2))), 0) AS CHAR)
+              FROM contratos ct_mrr
+              JOIN organizacoes o_mrr ON o_mrr.codigo_t = ct_mrr.codigo_t AND o_mrr.organizacao_id = o.organizacao_id
+              JOIN planos p_mrr ON p_mrr.codigo_produto = ct_mrr.codigo_produto
+              WHERE ct_mrr.status_contrato = 'ATIVO'
+              AND p_mrr.agrupador NOT IN ('Pedido Coleta', 'Pedido Full')
+            ) AS mrr_real,
             MAX(c.ultima_sync_faturamento) AS ultima_sync_faturamento,
             MAX(c.ultima_sync_contratos) AS ultima_sync_contratos,
             MIN(c.created_at) AS created_at,
