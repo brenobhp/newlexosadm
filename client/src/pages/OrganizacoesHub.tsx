@@ -106,6 +106,7 @@ export default function OrganizacoesHub() {
   const [showReceitaCol, setShowReceitaCol] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ativos' | 'inativos' | 'todos'>('todos');
   const [categoriaFilter, setCategoriaFilter] = useState<string>('todas');
+  const [unidadeFilter, setUnidadeFilter] = useState<string>('todas');
 
   // Debounce search input (400ms)
   useEffect(() => {
@@ -125,8 +126,10 @@ export default function OrganizacoesHub() {
   }, []);
 
   const { data: result, isLoading } = trpc.organizacoesHub.list.useQuery(
-    { search: debouncedSearch || undefined, tipoFaturamento, fatCompet },
+    { search: debouncedSearch || undefined, tipoFaturamento, fatCompet, unidadeCode: unidadeFilter !== 'todas' ? unidadeFilter : undefined },
   );
+
+  const { data: unidadesVendaList } = trpc.unidadesVenda.list.useQuery();
 
 
 
@@ -593,6 +596,32 @@ export default function OrganizacoesHub() {
         {categoriaFilter !== 'todas' && (
           <span className="text-xs text-muted-foreground">
             {filtered.length} organizações
+          </span>
+        )}
+        {/* Unidade filter */}
+        <Select
+          value={unidadeFilter}
+          onValueChange={(val: string) => {
+            setUnidadeFilter(val);
+            setPage(0);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-[200px] md:w-[280px]">
+            <Building2 className="h-3.5 w-3.5 mr-1.5 text-primary" />
+            <SelectValue placeholder="Unidade TOTVS" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todas">Todas as unidades</SelectItem>
+            {(unidadesVendaList || []).map((uv: any) => (
+              <SelectItem key={uv.code} value={uv.code}>
+                {uv.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {unidadeFilter !== 'todas' && (
+          <span className="text-xs text-muted-foreground">
+            Filtrado por unidade
           </span>
         )}
       </div>

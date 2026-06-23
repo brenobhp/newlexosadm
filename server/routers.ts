@@ -940,9 +940,9 @@ export const appRouter = router({
   // ========== ORGANIZAÇÕES HUB ==========
   organizacoesHub: router({
     list: protectedProcedure
-      .input(z.object({ search: z.string().optional(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto'), fatCompet: z.string().optional() }).optional())
+      .input(z.object({ search: z.string().optional(), tipoFaturamento: z.enum(['liquido', 'bruto']).optional().default('bruto'), fatCompet: z.string().optional(), unidadeCode: z.string().optional() }).optional())
       .query(async ({ input }) => {
-        return getOrganizacoesHub(input?.search || undefined, input?.tipoFaturamento || 'bruto', input?.fatCompet || undefined);
+        return getOrganizacoesHub(input?.search || undefined, input?.tipoFaturamento || 'bruto', input?.fatCompet || undefined, input?.unidadeCode || undefined);
       }),
 
     inconsistencias: protectedProcedure
@@ -1102,6 +1102,32 @@ export const appRouter = router({
     list: protectedProcedure.query(async () => {
       return getUnidadesVenda();
     }),
+    // Lista com contagem de clientes e faturamento do último mês
+    listWithStats: protectedProcedure.query(async () => {
+      const { getUnidadesVendaWithStats } = await import("./db");
+      return getUnidadesVendaWithStats();
+    }),
+    // Clientes ativos por mês para uma unidade
+    clientesAtivosPorMes: protectedProcedure
+      .input(z.object({ unidadeCode: z.string() }))
+      .query(async ({ input }) => {
+        const { getClientesAtivosPorMesByUnidade } = await import("./db");
+        return getClientesAtivosPorMesByUnidade(input.unidadeCode);
+      }),
+    // Contatos internos da unidade com contagem de clientes
+    contatosComClientes: protectedProcedure
+      .input(z.object({ unidadeCode: z.string() }))
+      .query(async ({ input }) => {
+        const { getContatosInternosComClientesByUnidade } = await import("./db");
+        return getContatosInternosComClientesByUnidade(input.unidadeCode);
+      }),
+    // Busca unidades por nome/email de contato
+    search: protectedProcedure
+      .input(z.object({ query: z.string() }))
+      .query(async ({ input }) => {
+        const { searchUnidadesByContatoOrName } = await import("./db");
+        return searchUnidadesByContatoOrName(input.query);
+      }),
   }),
   // ========== TOTVS FICHA DE FATURAMENTO ==========
   totvs: totvsRouter,

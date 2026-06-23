@@ -3603,7 +3603,7 @@ export async function getPedidosHubData() {
  * - Último GMV: value from the latest month available in gmv_hub for this tenant
  * - Contrato Ativo: whether any linked client has an active contract with a registered tipo_contrato
  */
-export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto', fatCompet?: string) {
+export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto', fatCompet?: string, unidadeCode?: string) {
   const db = await getDb();
   if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null, latestFatCompet: null, availableFatMonths: [] };
   const fatorLiqOrg = await getFatorLiquido();
@@ -3688,6 +3688,13 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
               OR c_search.nome_fantasia LIKE ${searchPattern}
               OR REPLACE(REPLACE(REPLACE(c_search.cnpj, '.', ''), '-', ''), '/', '') LIKE ${cnpjPattern}
             )
+          )
+        `;
+      })() : sql``}
+      ${unidadeCode ? (() => {
+        return sql`
+          AND o.codigo_t IN (
+            SELECT c_uv.codigo_t FROM clientes c_uv WHERE c_uv.unidade_venda_code = ${unidadeCode}
           )
         `;
       })() : sql``}
@@ -7642,6 +7649,7 @@ export async function upsertContatosFromEmpodera(customers: EmpoderaCustomerBatc
     const codT = customer.codT;
     if (!codT) continue;
 
+    try {
     // 1. Upsert Unidade de Venda
     if (customer.saleUnit?.code && customer.saleUnit?.name) {
       await db.execute(sql`
@@ -7743,6 +7751,10 @@ export async function upsertContatosFromEmpodera(customers: EmpoderaCustomerBatc
         contatosInternosCount++;
       }
     }
+    } catch (customerErr: any) {
+      console.error(`[upsertContatosFromEmpodera] Error processing ${codT}:`, customerErr?.message || customerErr);
+      // Continue with next customer instead of failing the entire batch
+    }
   }
 
   return { contatosExternos: contatosExternosCount, contatosInternos: contatosInternosCount, unidadesVenda: unidadesVendaCount };
@@ -7820,4 +7832,139 @@ export async function getAllContatosInternos() {
   if (!db) return [];
   const rows = await db.select().from(contatosInternos).orderBy(contatosInternos.nome);
   return rows;
+}
+
+// ─── Unidades TOTVS - Tela dedicada ───
+
+export async function getUnidadesVendaWithStats() {
+  const db = await getDb();
+  if (!db) return [];
+  const { sql } = await import("drizzle-orm");
+
+  // Get last month of receita_contabil
+  const [lastMonthRows] = await db.execute(sql`
+    SELECT ano, mes FROM receita_contabil ORDER BY ano DESC, mes DESC LIMIT 1
+  `) as any;
+  const lastMonth = lastMonthRows?.[0];
+
+  let faturamentoQuery = sql`0`;
+  if (lastMonth) {
+    faturamentoQuery = sql`
+      (SELECT COALESCE(SUM(rc.valor), 0)
+       FROM receita_contabil rc
+       INNER JOIN clientes c2 ON c2.codigo_t = rc.codigo_t
+       WHERE c2.unidade_venda_code = uv.code
+         AND rc.ano = ${lastMonth.ano} AND rc.mes = ${lastMonth.mes})
+    `;
+  }
+
+  const [rows] = await db.execute(sql`
+    SELECT 
+      uv.code,
+      uv.name,
+      COUNT(DISTINCT c.codigo_t) as num_clientes,
+      ${faturamentoQuery} as faturamento_ultimo_mes
+    FROM unidades_venda uv
+    LEFT JOIN clientes c ON c.unidade_venda_code = uv.code
+    GROUP BY uv.code, uv.name
+    ORDER BY num_clientes DESC
+  `) as any;
+
+  return {
+    unidades: rows.map((r: any) => ({
+      code: r.code,
+      name: r.name,
+      numClientes: Number(r.num_clientes),
+      faturamentoUltimoMes: Number(r.faturamento_ultimo_mes),
+    })),
+    ultimoMes: lastMonth ? { ano: lastMonth.ano, mes: lastMonth.mes } : null,
+  };
+}
+
+export async function getClientesAtivosPorMesByUnidade(unidadeCode: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const { sql } = await import("drizzle-orm");
+
+  // Count distinct clientes with receita_contabil per month for this unidade
+  const [rows] = await db.execute(sql`
+    SELECT rc.ano, rc.mes, COUNT(DISTINCT rc.codigo_t) as num_clientes
+    FROM receita_contabil rc
+    INNER JOIN clientes c ON c.codigo_t = rc.codigo_t
+    WHERE c.unidade_venda_code = ${unidadeCode}
+    GROUP BY rc.ano, rc.mes
+    ORDER BY rc.ano ASC, 
+      CASE rc.mes
+        WHEN 'JAN' THEN 1 WHEN 'FEV' THEN 2 WHEN 'MAR' THEN 3
+        WHEN 'ABR' THEN 4 WHEN 'MAI' THEN 5 WHEN 'JUN' THEN 6
+        WHEN 'JUL' THEN 7 WHEN 'AGO' THEN 8 WHEN 'SET' THEN 9
+        WHEN 'OUT' THEN 10 WHEN 'NOV' THEN 11 WHEN 'DEZ' THEN 12
+      END ASC
+  `) as any;
+
+  return rows.map((r: any) => ({
+    ano: r.ano,
+    mes: r.mes,
+    numClientes: Number(r.num_clientes),
+  }));
+}
+
+export async function getContatosInternosComClientesByUnidade(unidadeCode: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const { sql } = await import("drizzle-orm");
+
+  const [rows] = await db.execute(sql`
+    SELECT 
+      ci.id,
+      ci.email,
+      ci.nome,
+      ci.telefone,
+      ci.tipo,
+      ci.cargo,
+      COUNT(DISTINCT cic.codigo_t) as num_clientes
+    FROM contatos_internos ci
+    LEFT JOIN contatos_internos_clientes cic ON cic.contato_interno_id = ci.id
+    WHERE ci.unidade_venda_code = ${unidadeCode}
+    GROUP BY ci.id, ci.email, ci.nome, ci.telefone, ci.tipo, ci.cargo
+    ORDER BY num_clientes DESC, ci.nome ASC
+  `) as any;
+
+  return rows.map((r: any) => ({
+    id: r.id,
+    email: r.email,
+    nome: r.nome,
+    telefone: r.telefone,
+    tipo: r.tipo,
+    cargo: r.cargo,
+    numClientes: Number(r.num_clientes),
+  }));
+}
+
+export async function searchUnidadesByContatoOrName(query: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const { sql } = await import("drizzle-orm");
+
+  if (!query || query.trim().length < 2) return [];
+
+  const searchTerm = `%${query.trim()}%`;
+
+  // Search unidades by name OR by contato interno name/email
+  const [rows] = await db.execute(sql`
+    SELECT DISTINCT uv.code, uv.name
+    FROM unidades_venda uv
+    WHERE uv.name LIKE ${searchTerm}
+       OR uv.code IN (
+         SELECT ci.unidade_venda_code 
+         FROM contatos_internos ci 
+         WHERE ci.nome LIKE ${searchTerm} OR ci.email LIKE ${searchTerm}
+       )
+    ORDER BY uv.name
+  `) as any;
+
+  return rows.map((r: any) => ({
+    code: r.code,
+    name: r.name,
+  }));
 }

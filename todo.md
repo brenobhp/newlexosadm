@@ -1010,3 +1010,9 @@
 - [x] Botão de reimportação individual de contatos para um cliente específico (Organizações Hub)
 - [x] Procedure byCodigosT para buscar contatos internos de todos os códigos T de uma organização
 - [x] Extensão v6 com handler BA360_REIMPORT_SINGLE no background + app-bridge
+- [x] Fix: receive-batch com try/catch individual por contato para evitar que um erro derrube o batch inteiro
+- [x] Tela Unidades TOTVS: lista com nome da unidade, número de clientes e faturamento total do último mês
+- [x] Tela Unidades TOTVS: filtro por email ou nome de contato da unidade
+- [x] Tela Unidades TOTVS: expansão com número de clientes ativos ao longo do tempo
+- [x] Tela Unidades TOTVS: expansão com contatos internos da unidade e número de clientes associados a cada contato
+- [x] Organizações Hub: filtro por unidade de venda

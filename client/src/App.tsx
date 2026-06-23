@@ -18,6 +18,7 @@ import OrganizacoesHub from "./pages/OrganizacoesHub";
 import ReceitaContabil from "./pages/ReceitaContabil";
 import AdminConfiguracoes from "./pages/admin/Configuracoes";
 import StatusAtualizacao from "./pages/StatusAtualizacao";
+import UnidadesTotvs from "./pages/UnidadesTotvs";
 
 function Router() {
   return (
@@ -33,6 +34,7 @@ function Router() {
         <Route path="/admin/configuracoes" component={AdminConfiguracoes} />
         <Route path="/admin/status-atualizacao" component={StatusAtualizacao} />
         <Route path="/organizacoes-hub" component={OrganizacoesHub} />
+        <Route path="/unidades-totvs" component={UnidadesTotvs} />
         <Route path="/totvs" component={TotvsPage} />
         <Route path="/contratos" component={ContratosPage} />
         <Route path="/receita-contabil" component={ReceitaContabil} />
