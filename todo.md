@@ -996,3 +996,8 @@
 - [x] Plugin: extrair contatos unified com category != INTERNO → enviar para tabela contatos
 - [x] UI: exibir unidade de venda na linha expandida do cliente
 - [x] UI: exibir contatos internos (ESN/DSN/GSN) na linha expandida do cliente
+
+## Bugs - Importação de Contatos
+- [x] Fix: URL do endpoint unified usava literal "undefined" no path em vez do codT (corrigido para /contact/${codT}/unified)
+- [x] Fix: Fallback para buscar customerId via /verify/{codT} quando _id não está na lista de clientes
+- [x] Reempacotar extensão v3 com correções
