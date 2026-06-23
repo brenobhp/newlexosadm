@@ -7838,35 +7838,39 @@ export async function getAllContatosInternos() {
 
 export async function getUnidadesVendaWithStats() {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) return { unidades: [], ultimoMes: null };
   const { sql } = await import("drizzle-orm");
 
-  // Get last month of receita_contabil
+  // Get last month of receita_contabil with proper month ordering
   const [lastMonthRows] = await db.execute(sql`
-    SELECT ano, mes FROM receita_contabil ORDER BY ano DESC, mes DESC LIMIT 1
+    SELECT ano, mes FROM receita_contabil 
+    ORDER BY ano DESC, 
+      CASE mes WHEN 'DEZ' THEN 12 WHEN 'NOV' THEN 11 WHEN 'OUT' THEN 10 WHEN 'SET' THEN 9 WHEN 'AGO' THEN 8 WHEN 'JUL' THEN 7 WHEN 'JUN' THEN 6 WHEN 'MAI' THEN 5 WHEN 'ABR' THEN 4 WHEN 'MAR' THEN 3 WHEN 'FEV' THEN 2 WHEN 'JAN' THEN 1 END DESC
+    LIMIT 1
   `) as any;
   const lastMonth = lastMonthRows?.[0];
 
-  let faturamentoQuery = sql`0`;
-  if (lastMonth) {
-    faturamentoQuery = sql`
-      (SELECT COALESCE(SUM(rc.valor), 0)
-       FROM receita_contabil rc
-       INNER JOIN clientes c2 ON c2.codigo_t = rc.codigo_t
-       WHERE c2.unidade_venda_code = uv.code
-         AND rc.ano = ${lastMonth.ano} AND rc.mes = ${lastMonth.mes})
-    `;
-  }
-
+  // Only count clientes that are "Lexos ativas" = have contrato ativo OR receita OR GMV
+  // Also count organizações ativas
   const [rows] = await db.execute(sql`
     SELECT 
       uv.code,
       uv.name,
-      COUNT(DISTINCT c.codigo_t) as num_clientes,
-      ${faturamentoQuery} as faturamento_ultimo_mes
+      COUNT(DISTINCT CASE WHEN (
+        EXISTS (SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato = 'Ativo')
+        OR EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
+        OR EXISTS (SELECT 1 FROM gmv_hub g INNER JOIN organizacoes o ON CAST(o.tenant_id AS CHAR) = CAST(g.tenant_id AS CHAR) WHERE o.codigo_t = c.codigo_t)
+      ) THEN c.codigo_t END) as num_clientes,
+      COUNT(DISTINCT CASE WHEN (
+        EXISTS (SELECT 1 FROM contratos ct WHERE ct.codigo_t = c.codigo_t AND ct.status_contrato = 'Ativo')
+        OR EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = c.codigo_t)
+        OR EXISTS (SELECT 1 FROM gmv_hub g INNER JOIN organizacoes o ON CAST(o.tenant_id AS CHAR) = CAST(g.tenant_id AS CHAR) WHERE o.codigo_t = c.codigo_t)
+      ) THEN (SELECT o2.organizacao_id FROM organizacoes o2 WHERE o2.codigo_t = c.codigo_t LIMIT 1) END) as num_organizacoes,
+      COALESCE((SELECT SUM(rc2.valor) FROM receita_contabil rc2 INNER JOIN clientes c3 ON c3.codigo_t = rc2.codigo_t WHERE c3.unidade_venda_code = uv.code AND rc2.ano = ${lastMonth?.ano || 2026} AND rc2.mes = ${lastMonth?.mes || 'ABR'}), 0) as faturamento_ultimo_mes
     FROM unidades_venda uv
     LEFT JOIN clientes c ON c.unidade_venda_code = uv.code
     GROUP BY uv.code, uv.name
+    HAVING num_clientes > 0
     ORDER BY num_clientes DESC
   `) as any;
 
@@ -7875,22 +7879,24 @@ export async function getUnidadesVendaWithStats() {
       code: r.code,
       name: r.name,
       numClientes: Number(r.num_clientes),
+      numOrganizacoes: Number(r.num_organizacoes),
       faturamentoUltimoMes: Number(r.faturamento_ultimo_mes),
     })),
     ultimoMes: lastMonth ? { ano: lastMonth.ano, mes: lastMonth.mes } : null,
   };
 }
 
-export async function getClientesAtivosPorMesByUnidade(unidadeCode: string) {
+export async function getOrgsAtivasPorMesByUnidade(unidadeCode: string) {
   const db = await getDb();
   if (!db) return [];
   const { sql } = await import("drizzle-orm");
 
-  // Count distinct clientes with receita_contabil per month for this unidade
+  // Count distinct organizacoes with receita_contabil per month for this unidade
   const [rows] = await db.execute(sql`
-    SELECT rc.ano, rc.mes, COUNT(DISTINCT rc.codigo_t) as num_clientes
+    SELECT rc.ano, rc.mes, COUNT(DISTINCT o.organizacao_id) as num_orgs
     FROM receita_contabil rc
     INNER JOIN clientes c ON c.codigo_t = rc.codigo_t
+    INNER JOIN organizacoes o ON o.codigo_t = rc.codigo_t
     WHERE c.unidade_venda_code = ${unidadeCode}
     GROUP BY rc.ano, rc.mes
     ORDER BY rc.ano ASC, 
@@ -7905,7 +7911,29 @@ export async function getClientesAtivosPorMesByUnidade(unidadeCode: string) {
   return rows.map((r: any) => ({
     ano: r.ano,
     mes: r.mes,
-    numClientes: Number(r.num_clientes),
+    numOrgs: Number(r.num_orgs),
+  }));
+}
+
+export async function getOrgsByUnidadeAndMonth(unidadeCode: string, ano: number, mes: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const { sql } = await import("drizzle-orm");
+
+  // Get list of organizacoes that had receita in this month for this unidade
+  const [rows] = await db.execute(sql`
+    SELECT DISTINCT o.organizacao_id, o.organizacao as nome
+    FROM receita_contabil rc
+    INNER JOIN clientes c ON c.codigo_t = rc.codigo_t
+    INNER JOIN organizacoes o ON o.codigo_t = rc.codigo_t
+    WHERE c.unidade_venda_code = ${unidadeCode}
+      AND rc.ano = ${ano} AND rc.mes = ${mes}
+    ORDER BY o.organizacao ASC
+  `) as any;
+
+  return rows.map((r: any) => ({
+    organizacaoId: r.organizacao_id,
+    nome: r.nome,
   }));
 }
 
@@ -7914,6 +7942,7 @@ export async function getContatosInternosComClientesByUnidade(unidadeCode: strin
   if (!db) return [];
   const { sql } = await import("drizzle-orm");
 
+  // Only show contatos that have at least one org ativa (contrato/receita/GMV)
   const [rows] = await db.execute(sql`
     SELECT 
       ci.id,
@@ -7922,11 +7951,21 @@ export async function getContatosInternosComClientesByUnidade(unidadeCode: strin
       ci.telefone,
       ci.tipo,
       ci.cargo,
-      COUNT(DISTINCT cic.codigo_t) as num_clientes
+      COUNT(DISTINCT CASE WHEN (
+        EXISTS (SELECT 1 FROM contratos ct WHERE ct.codigo_t = cic.codigo_t AND ct.status_contrato = 'Ativo')
+        OR EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = cic.codigo_t)
+        OR EXISTS (SELECT 1 FROM gmv_hub g INNER JOIN organizacoes o ON CAST(o.tenant_id AS CHAR) = CAST(g.tenant_id AS CHAR) WHERE o.codigo_t = cic.codigo_t)
+      ) THEN cic.codigo_t END) as num_clientes,
+      COUNT(DISTINCT CASE WHEN (
+        EXISTS (SELECT 1 FROM contratos ct WHERE ct.codigo_t = cic.codigo_t AND ct.status_contrato = 'Ativo')
+        OR EXISTS (SELECT 1 FROM receita_contabil rc WHERE rc.codigo_t = cic.codigo_t)
+        OR EXISTS (SELECT 1 FROM gmv_hub g INNER JOIN organizacoes o ON CAST(o.tenant_id AS CHAR) = CAST(g.tenant_id AS CHAR) WHERE o.codigo_t = cic.codigo_t)
+      ) THEN (SELECT o2.organizacao_id FROM organizacoes o2 WHERE o2.codigo_t = cic.codigo_t LIMIT 1) END) as num_organizacoes
     FROM contatos_internos ci
     LEFT JOIN contatos_internos_clientes cic ON cic.contato_interno_id = ci.id
     WHERE ci.unidade_venda_code = ${unidadeCode}
     GROUP BY ci.id, ci.email, ci.nome, ci.telefone, ci.tipo, ci.cargo
+    HAVING num_clientes > 0
     ORDER BY num_clientes DESC, ci.nome ASC
   `) as any;
 
@@ -7938,6 +7977,7 @@ export async function getContatosInternosComClientesByUnidade(unidadeCode: strin
     tipo: r.tipo,
     cargo: r.cargo,
     numClientes: Number(r.num_clientes),
+    numOrganizacoes: Number(r.num_organizacoes),
   }));
 }
 

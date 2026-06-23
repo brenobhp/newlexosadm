@@ -1107,14 +1107,21 @@ export const appRouter = router({
       const { getUnidadesVendaWithStats } = await import("./db");
       return getUnidadesVendaWithStats();
     }),
-    // Clientes ativos por mês para uma unidade
-    clientesAtivosPorMes: protectedProcedure
+    // Organizações ativas por mês para uma unidade
+    orgsAtivasPorMes: protectedProcedure
       .input(z.object({ unidadeCode: z.string() }))
       .query(async ({ input }) => {
-        const { getClientesAtivosPorMesByUnidade } = await import("./db");
-        return getClientesAtivosPorMesByUnidade(input.unidadeCode);
+        const { getOrgsAtivasPorMesByUnidade } = await import("./db");
+        return getOrgsAtivasPorMesByUnidade(input.unidadeCode);
       }),
-    // Contatos internos da unidade com contagem de clientes
+    // Lista de organizações de uma unidade em um mês específico
+    orgsByMonth: protectedProcedure
+      .input(z.object({ unidadeCode: z.string(), ano: z.number(), mes: z.string() }))
+      .query(async ({ input }) => {
+        const { getOrgsByUnidadeAndMonth } = await import("./db");
+        return getOrgsByUnidadeAndMonth(input.unidadeCode, input.ano, input.mes);
+      }),
+    // Contatos internos da unidade com contagem de clientes/orgs ativas
     contatosComClientes: protectedProcedure
       .input(z.object({ unidadeCode: z.string() }))
       .query(async ({ input }) => {

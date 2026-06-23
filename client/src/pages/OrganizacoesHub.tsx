@@ -27,11 +27,18 @@ import {
   FileText,
   Copy,
   Loader2,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  AlertTriangle,
+  Tag,
+  Mail,
+  Phone,
+  RefreshCw,
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Tag, Mail, Phone, RefreshCw } from "lucide-react";
 import {
   Popover,
   PopoverContent,

@@ -1016,3 +1016,12 @@
 - [x] Tela Unidades TOTVS: expansão com número de clientes ativos ao longo do tempo
 - [x] Tela Unidades TOTVS: expansão com contatos internos da unidade e número de clientes associados a cada contato
 - [x] Organizações Hub: filtro por unidade de venda
+- [x] Unidades TOTVS: cards menores (reduzir padding/espaçamento)
+- [x] Unidades TOTVS: corrigir mês do faturamento (usar último mês real disponível, não março)
+- [x] Unidades TOTVS: mostrar número de organizações além de clientes
+- [x] Unidades TOTVS: expandir com organizações ativas por mês (não clientes)
+- [x] Unidades TOTVS: clicar no número de orgs ativas em um mês mostra lista das organizações
+- [x] Unidades TOTVS: contatos - mostrar só clientes/orgs com contrato ou faturamento ou GMV na Lexos
+- [x] Unidades TOTVS: não mostrar contatos sem nenhuma organização ativa
+- [x] Unidades TOTVS: mesma regra de orgs ativas para os números nos cards (clientes, orgs, faturamento)
+- [x] Unidades TOTVS: mostrar telefone nos contatos
