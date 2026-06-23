@@ -7462,3 +7462,143 @@ export async function getGmvOrganizacoesMensal(): Promise<{
 
   return { organizacoes, mesesDisponiveis };
 }
+
+
+// ========== CONTATOS ==========
+import { contatos } from "../drizzle/schema";
+
+export async function getContatosByCodigoT(codigoT: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.execute(sql`SELECT * FROM contatos WHERE codigo_t = ${codigoT} ORDER BY nome ASC, email ASC`);
+  return (rows as any)[0] || [];
+}
+
+export async function getContatosByOrganizacao(organizacaoId: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.execute(sql`
+    SELECT c.* FROM contatos c
+    JOIN organizacoes o ON o.codigo_t = c.codigo_t
+    WHERE o.organizacao_id = ${organizacaoId}
+    ORDER BY c.nome ASC, c.email ASC
+  `);
+  return (rows as any)[0] || [];
+}
+
+export async function createContato(data: { codigoT: string; nome?: string; email?: string; telefone?: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.execute(sql`
+    INSERT INTO contatos (codigo_t, nome, email, telefone)
+    VALUES (${data.codigoT}, ${data.nome || null}, ${data.email || null}, ${data.telefone || null})
+  `);
+  return { success: true };
+}
+
+export async function updateContato(id: number, data: { nome?: string; email?: string; telefone?: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.execute(sql`
+    UPDATE contatos SET
+      nome = ${data.nome !== undefined ? (data.nome || null) : sql.raw('nome')},
+      email = ${data.email !== undefined ? (data.email || null) : sql.raw('email')},
+      telefone = ${data.telefone !== undefined ? (data.telefone || null) : sql.raw('telefone')}
+    WHERE id = ${id}
+  `);
+  return { success: true };
+}
+
+export async function deleteContato(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.execute(sql`DELETE FROM contatos WHERE id = ${id}`);
+  return { success: true };
+}
+
+export async function upsertContatosBatch(rows: Array<{ codigoT: string; nome?: string; email?: string; telefone?: string }>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  let inserted = 0;
+  let skipped = 0;
+  const BATCH_SIZE = 200;
+  
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    const batch = rows.slice(i, i + BATCH_SIZE);
+    const values: string[] = [];
+    const params: any[] = [];
+    
+    for (const row of batch) {
+      if (!row.codigoT || (!row.nome && !row.email && !row.telefone)) {
+        skipped++;
+        continue;
+      }
+      values.push("(?, ?, ?, ?)");
+      params.push(row.codigoT, row.nome || null, row.email || null, row.telefone || null);
+    }
+    
+    if (values.length > 0) {
+      // Build escaped values for raw SQL
+      const escapedValues: string[] = [];
+      for (let j = 0; j < params.length; j += 4) {
+        const codigoT = params[j] ? `'${String(params[j]).replace(/'/g, "''")}'` : 'NULL';
+        const nome = params[j+1] ? `'${String(params[j+1]).replace(/'/g, "''")}'` : 'NULL';
+        const email = params[j+2] ? `'${String(params[j+2]).replace(/'/g, "''")}'` : 'NULL';
+        const telefone = params[j+3] ? `'${String(params[j+3]).replace(/'/g, "''")}'` : 'NULL';
+        escapedValues.push(`(${codigoT}, ${nome}, ${email}, ${telefone})`);
+      }
+      const query = `INSERT INTO contatos (codigo_t, nome, email, telefone) VALUES ${escapedValues.join(", ")}`;
+      await db.execute(sql.raw(query));
+      inserted += escapedValues.length;
+    }
+  }
+  
+  return { inserted, skipped };
+}
+
+export async function getAllContatosForExport() {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.execute(sql`
+    SELECT c.codigo_t, c.nome, c.email, c.telefone
+    FROM contatos c
+    ORDER BY c.codigo_t, c.nome
+  `);
+  return (rows as any)[0] || [];
+}
+
+export async function getEmailsByOrganizacao(organizacaoId: string): Promise<string> {
+  const db = await getDb();
+  if (!db) return "";
+  const rows = await db.execute(sql`
+    SELECT c.email FROM contatos c
+    JOIN organizacoes o ON o.codigo_t = c.codigo_t
+    WHERE o.organizacao_id = ${organizacaoId} AND c.email IS NOT NULL AND c.email != ''
+    ORDER BY c.email
+  `);
+  const emails = ((rows as any)[0] || []).map((r: any) => r.email).filter(Boolean);
+  return emails.join(";");
+}
+
+/**
+ * Get all emails grouped by organizacao_id for bulk export.
+ * Returns a map: { [organizacao_id]: "email1;email2;..." }
+ */
+export async function getAllEmailsByOrganizacaoMap(): Promise<Record<string, string>> {
+  const db = await getDb();
+  if (!db) return {};
+  const rows = await db.execute(sql`
+    SELECT o.organizacao_id, GROUP_CONCAT(DISTINCT c.email ORDER BY c.email SEPARATOR ';') as emails
+    FROM contatos c
+    JOIN organizacoes o ON o.codigo_t = c.codigo_t
+    WHERE c.email IS NOT NULL AND c.email != ''
+    GROUP BY o.organizacao_id
+  `);
+  const result: Record<string, string> = {};
+  for (const row of (rows as any)[0] || []) {
+    if (row.organizacao_id && row.emails) {
+      result[row.organizacao_id] = row.emails;
+    }
+  }
+  return result;
+}

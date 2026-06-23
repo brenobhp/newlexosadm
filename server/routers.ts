@@ -106,6 +106,14 @@ import {
   getImportJob,
   getActiveImportJob,
   getLatestImportJob,
+  getContatosByCodigoT,
+  getContatosByOrganizacao,
+  createContato,
+  updateContato,
+  deleteContato,
+  upsertContatosBatch,
+  getEmailsByOrganizacao,
+  getAllEmailsByOrganizacaoMap,
 } from "./db";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
@@ -1004,6 +1012,66 @@ export const appRouter = router({
       }),
   }),
 
+  // ========== CONTATOS ==========
+  contatos_crud: router({
+    byCodigoT: protectedProcedure
+      .input(z.object({ codigoT: z.string() }))
+      .query(async ({ input }) => {
+        return getContatosByCodigoT(input.codigoT);
+      }),
+    byOrganizacao: protectedProcedure
+      .input(z.object({ organizacaoId: z.string() }))
+      .query(async ({ input }) => {
+        return getContatosByOrganizacao(input.organizacaoId);
+      }),
+    emailsByOrganizacao: protectedProcedure
+      .input(z.object({ organizacaoId: z.string() }))
+      .query(async ({ input }) => {
+        return getEmailsByOrganizacao(input.organizacaoId);
+      }),
+    emailsMap: protectedProcedure
+      .query(async () => {
+        return getAllEmailsByOrganizacaoMap();
+      }),
+    create: adminProcedure
+      .input(z.object({
+        codigoT: z.string().min(1),
+        nome: z.string().optional(),
+        email: z.string().optional(),
+        telefone: z.string().optional(),
+      }))
+      .mutation(async ({ input }) => {
+        return createContato(input);
+      }),
+    update: adminProcedure
+      .input(z.object({
+        id: z.number(),
+        nome: z.string().optional(),
+        email: z.string().optional(),
+        telefone: z.string().optional(),
+      }))
+      .mutation(async ({ input }) => {
+        const { id, ...data } = input;
+        return updateContato(id, data);
+      }),
+    delete: adminProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ input }) => {
+        return deleteContato(input.id);
+      }),
+    importBatch: adminProcedure
+      .input(z.object({
+        rows: z.array(z.object({
+          codigoT: z.string(),
+          nome: z.string().optional(),
+          email: z.string().optional(),
+          telefone: z.string().optional(),
+        })),
+      }))
+      .mutation(async ({ input }) => {
+        return upsertContatosBatch(input.rows);
+      }),
+  }),
   // ========== TOTVS FICHA DE FATURAMENTO ==========
   totvs: totvsRouter,
   // ========== CONTRATOS TOTVS ==========

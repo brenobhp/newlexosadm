@@ -836,7 +836,7 @@ export default function AdminImportacao() {
       </div>
 
       <Tabs defaultValue="clientes" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-8">
+        <TabsList className="grid w-full grid-cols-9">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
           <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
@@ -845,6 +845,7 @@ export default function AdminImportacao() {
           <TabsTrigger value="erpIntegracoes" className="text-xs">ERPs</TabsTrigger>
           <TabsTrigger value="tenantUsage" className="text-xs">Prod/Anúncios</TabsTrigger>
           <TabsTrigger value="vendasDiarias" className="text-xs">Vendas Diárias</TabsTrigger>
+          <TabsTrigger value="contatos" className="text-xs">Contatos</TabsTrigger>
         </TabsList>
 
         <TabsContent value="clientes">
@@ -903,6 +904,10 @@ export default function AdminImportacao() {
 
         <TabsContent value="vendasDiarias">
           <ImportacaoVendasTab />
+        </TabsContent>
+
+        <TabsContent value="contatos">
+          <ContatosImportTab />
         </TabsContent>
       </Tabs>
     </div>
@@ -1995,6 +2000,173 @@ function ImportacaoVendasTab() {
           </div>
         </Card>
       )}
+    </div>
+  );
+}
+
+
+// ========== CONTATOS IMPORT TAB ==========
+function ContatosImportTab() {
+  const [rawText, setRawText] = useState("");
+  const [preview, setPreview] = useState<Array<{ codigoT: string; nome?: string; email?: string; telefone?: string }>>([]);
+  const [imported, setImported] = useState(false);
+  const [result, setResult] = useState<{ inserted: number; skipped: number } | null>(null);
+
+  const importMutation = trpc.contatos_crud.importBatch.useMutation({
+    onSuccess: (data) => {
+      setResult(data);
+      setImported(true);
+      toast.success(`${data.inserted} contatos importados com sucesso`);
+    },
+    onError: (err) => {
+      toast.error(`Erro: ${err.message}`);
+    },
+  });
+
+  const handleParse = () => {
+    const lines = rawText.trim().split("\n").filter((l) => l.trim());
+    if (lines.length === 0) {
+      toast.error("Cole dados com pelo menos uma linha");
+      return;
+    }
+
+    // Detect separator (tab or ;)
+    const separator = lines[0].includes("\t") ? "\t" : ";";
+    const headers = lines[0].split(separator).map((h) => h.trim().toLowerCase());
+
+    // Map headers to fields
+    const fieldMap: Record<string, string> = {
+      "codigo_t": "codigoT", "codigot": "codigoT", "código t": "codigoT", "codigo t": "codigoT",
+      "código": "codigoT", "codigo": "codigoT", "code": "codigoT", "cod": "codigoT",
+      "nome": "nome", "name": "nome", "contato": "nome",
+      "email": "email", "e-mail": "email", "e_mail": "email",
+      "telefone": "telefone", "phone": "telefone", "tel": "telefone", "celular": "telefone", "fone": "telefone",
+    };
+
+    const colMapping: (string | null)[] = headers.map((h) => fieldMap[h] || null);
+
+    // Check if at least codigoT is mapped
+    if (!colMapping.includes("codigoT")) {
+      toast.error("Não foi possível identificar a coluna de Código T. Use headers: codigo_t, email, nome, telefone");
+      return;
+    }
+
+    const parsed: Array<{ codigoT: string; nome?: string; email?: string; telefone?: string }> = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(separator).map((c) => c.trim());
+      const row: any = {};
+      colMapping.forEach((field, idx) => {
+        if (field && cols[idx]) {
+          row[field] = cols[idx];
+        }
+      });
+      if (row.codigoT) {
+        parsed.push(row);
+      }
+    }
+
+    if (parsed.length === 0) {
+      toast.error("Nenhuma linha válida encontrada");
+      return;
+    }
+
+    setPreview(parsed);
+    toast.success(`${parsed.length} linhas detectadas`);
+  };
+
+  const handleImport = () => {
+    if (preview.length === 0) return;
+    importMutation.mutate({ rows: preview });
+  };
+
+  const handleReset = () => {
+    setRawText("");
+    setPreview([]);
+    setImported(false);
+    setResult(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card className="p-4">
+        <h3 className="font-semibold text-sm mb-2">Importar Contatos</h3>
+        <p className="text-xs text-muted-foreground mb-3">
+          Cole dados do Google Sheets com colunas separadas por TAB ou ponto-e-vírgula.
+          Colunas aceitas: <strong>codigo_t</strong> (obrigatório), <strong>nome</strong>, <strong>email</strong>, <strong>telefone</strong>.
+          Pode importar apenas uma informação (ex: só codigo_t + email).
+          Um cliente pode ter múltiplos contatos.
+        </p>
+
+        {!imported ? (
+          <>
+            <Textarea
+              placeholder={"codigo_t\temail\tnome\nTDCLFL\tcontato@empresa.com\tJoão Silva\nTDCLM5\toutro@email.com\t"}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              rows={8}
+              className="font-mono text-xs mb-3"
+            />
+            <div className="flex gap-2">
+              <Button onClick={handleParse} disabled={!rawText.trim()}>
+                <Eye className="w-4 h-4 mr-1" /> Visualizar
+              </Button>
+              {preview.length > 0 && (
+                <Button onClick={handleImport} disabled={importMutation.isPending} variant="default">
+                  {importMutation.isPending ? (
+                    <><Loader2 className="w-4 h-4 mr-1 animate-spin" /> Importando...</>
+                  ) : (
+                    <><Upload className="w-4 h-4 mr-1" /> Importar {preview.length} contatos</>
+                  )}
+                </Button>
+              )}
+            </div>
+
+            {preview.length > 0 && (
+              <div className="mt-4 max-h-64 overflow-auto border rounded">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">Código T</TableHead>
+                      <TableHead className="text-xs">Nome</TableHead>
+                      <TableHead className="text-xs">E-mail</TableHead>
+                      <TableHead className="text-xs">Telefone</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {preview.slice(0, 20).map((row, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="text-xs font-mono">{row.codigoT}</TableCell>
+                        <TableCell className="text-xs">{row.nome || "—"}</TableCell>
+                        <TableCell className="text-xs">{row.email || "—"}</TableCell>
+                        <TableCell className="text-xs">{row.telefone || "—"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                {preview.length > 20 && (
+                  <p className="text-xs text-muted-foreground p-2">...e mais {preview.length - 20} linhas</p>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-green-500">
+              <CheckCircle2 className="w-5 h-5" />
+              <span className="font-medium">Importação concluída</span>
+            </div>
+            {result && (
+              <div className="text-sm text-muted-foreground">
+                <p>{result.inserted} contatos inseridos</p>
+                {result.skipped > 0 && <p>{result.skipped} linhas ignoradas (sem dados)</p>}
+              </div>
+            )}
+            <Button variant="outline" onClick={handleReset}>
+              Nova importação
+            </Button>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

@@ -973,3 +973,12 @@
 
 ## Melhoria: Ordenação por MRR Exposto na Análise de Backlog
 - [x] CANCELADO - pertence ao projeto ops.lexos.com.br (outro projeto)
+
+## Feature: Contatos de Clientes
+- [x] Tabela de contatos no banco (codigo_t, nome, email, telefone)
+- [x] Procedures tRPC: CRUD de contatos + importação em lote
+- [x] Aba de importação de contatos na tela de Importação (colagem de dados)
+- [x] Link "Contatos" ao expandir organização na tela Organizações Hub
+- [x] Modal mostrando contatos cadastrados da organização
+- [x] Coluna de e-mails no "Copiar tudo" (separados por ;)
+- [ ] Endpoint sync retornando e-mails dos contatos

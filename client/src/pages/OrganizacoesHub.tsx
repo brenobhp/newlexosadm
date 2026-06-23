@@ -31,7 +31,7 @@ import {
 import { useState, useMemo, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Tag } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Tag, Mail, Phone } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -339,10 +339,15 @@ export default function OrganizacoesHub() {
     return filtered.reduce((sum: number, o: any) => sum + Number(o.faturamento || 0), 0);
   }, [filtered]);
 
+  const trpcUtils = trpc.useUtils();
+
   const handleCopyToClipboard = async () => {
     setIsCopying(true);
     try {
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes', 'Códigos Clientes', 'Última Atividade', 'Inconsistências'];
+      // Fetch emails map for all organizations
+      const emailsMap = await trpcUtils.contatos_crud.emailsMap.fetch();
+
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes', 'Códigos Clientes', 'E-mails', 'Última Atividade', 'Inconsistências'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const tags: string[] = [];
@@ -372,6 +377,7 @@ export default function OrganizacoesHub() {
           org.faturamento ? String(Number(org.faturamento).toFixed(2)).replace('.', ',') : '0',
           String(org.total_clientes || 0),
           org.codigos_clientes || '',
+          emailsMap[org.organizacao_id] || '',
           org.ultima_atividade ? new Date(org.ultima_atividade).toLocaleDateString('pt-BR') : '',
           tags.join(', '),
         ];
@@ -812,6 +818,12 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showContratos, setShowContratos] = useState(false);
+  const [showContatos, setShowContatos] = useState(false);
+
+  const { data: contatos, isLoading: isLoadingContatos } = trpc.contatos_crud.byOrganizacao.useQuery(
+    { organizacaoId },
+    { enabled: showContatos }
+  );
   const [showUsageHistory, setShowUsageHistory] = useState<'anuncios' | 'produtos' | null>(null);
   const [pedidosBreakdownMonth, setPedidosBreakdownMonth] = useState<{ mes: string; ano: number } | null>(null);
   
@@ -1309,6 +1321,63 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Contatos - Collapsible */}
+      <div>
+        <button
+          className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowContatos(!showContatos);
+          }}
+        >
+          <Mail className="h-3.5 w-3.5" />
+          Contatos
+          {showContatos ? (
+            <ChevronDown className="h-3 w-3" />
+          ) : (
+            <ChevronRight className="h-3 w-3" />
+          )}
+        </button>
+        {showContatos && (
+          <div className="border rounded-md overflow-hidden mt-2">
+            {isLoadingContatos ? (
+              <div className="flex items-center justify-center py-4">
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+              </div>
+            ) : contatos && (contatos as any[]).length > 0 ? (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-[10px] whitespace-nowrap">Código T</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Nome</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">E-mail</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Telefone</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(contatos as any[]).map((c: any) => (
+                      <TableRow key={c.id} className="hover:bg-transparent">
+                        <TableCell className="text-xs font-mono">{c.codigo_t}</TableCell>
+                        <TableCell className="text-xs">{c.nome || '—'}</TableCell>
+                        <TableCell className="text-xs">
+                          {c.email ? (
+                            <a href={`mailto:${c.email}`} className="text-primary hover:underline">{c.email}</a>
+                          ) : '—'}
+                        </TableCell>
+                        <TableCell className="text-xs">{c.telefone || '—'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground text-center py-3">Nenhum contato cadastrado para esta organização.</p>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Contratos Ativos - Collapsible */}
       {data.contratos && data.contratos.length > 0 && (

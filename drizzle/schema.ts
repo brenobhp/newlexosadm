@@ -486,3 +486,26 @@ export const importJobs = mysqlTable("import_jobs", {
 
 export type ImportJob = typeof importJobs.$inferSelect;
 export type InsertImportJob = typeof importJobs.$inferInsert;
+
+/**
+ * Contatos de clientes - vinculados por codigo_t.
+ * Um cliente pode ter múltiplos contatos.
+ */
+export const contatos = mysqlTable(
+  "contatos",
+  {
+    id: serial("id").primaryKey(),
+    codigoT: varchar("codigo_t", { length: 50 }).notNull(),
+    nome: text("nome"),
+    email: varchar("email", { length: 320 }),
+    telefone: varchar("telefone", { length: 50 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("idx_contatos_codigo_t").on(table.codigoT),
+  ]
+);
+
+export type Contato = typeof contatos.$inferSelect;
+export type InsertContato = typeof contatos.$inferInsert;

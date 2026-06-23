@@ -169,6 +169,13 @@
       "when": 1780844338420,
       "tag": "0023_loving_lockjaw",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "5",
+      "when": 1782221002637,
+      "tag": "0024_wandering_shadowcat",
+      "breakpoints": true
     }
   ]
 }
