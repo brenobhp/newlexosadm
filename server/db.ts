@@ -10,6 +10,9 @@ import {
   organizacoes,
   agrupadores,
   impostos,
+  unidadesVenda,
+  contatosInternos,
+  contatosInternosClientes,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
@@ -7601,4 +7604,193 @@ export async function getAllEmailsByOrganizacaoMap(): Promise<Record<string, str
     }
   }
   return result;
+}
+
+
+// ========== CONTATOS EMPODERA IMPORT ==========
+
+interface EmpoderaContact {
+  name?: string;
+  email?: string;
+  cellPhone?: string;
+  phones?: Array<{ number?: string }>;
+  category?: string;
+  label?: { name?: string; description?: string };
+  department?: string;
+}
+
+interface EmpoderaCustomerBatch {
+  codT: string;
+  saleUnit?: { code: string; name: string };
+  contacts: EmpoderaContact[];
+  executives?: Array<{ name?: string; email?: string; phone?: string }>;
+  dsn?: Array<{ name?: string; email?: string; phone?: string }>;
+  gsn?: Array<{ name?: string; email?: string; phone?: string }>;
+  gesn?: Array<{ name?: string; email?: string; phone?: string }>;
+  desn?: Array<{ name?: string; email?: string; phone?: string }>;
+}
+
+export async function upsertContatosFromEmpodera(customers: EmpoderaCustomerBatch[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  let contatosExternosCount = 0;
+  let contatosInternosCount = 0;
+  let unidadesVendaCount = 0;
+
+  for (const customer of customers) {
+    const codT = customer.codT;
+    if (!codT) continue;
+
+    // 1. Upsert Unidade de Venda
+    if (customer.saleUnit?.code && customer.saleUnit?.name) {
+      await db.execute(sql`
+        INSERT INTO unidades_venda (code, name)
+        VALUES (${customer.saleUnit.code}, ${customer.saleUnit.name})
+        ON DUPLICATE KEY UPDATE name = VALUES(name)
+      `);
+      // Update cliente with unidade_venda_code
+      await db.execute(sql`
+        UPDATE clientes SET unidade_venda_code = ${customer.saleUnit.code}
+        WHERE codigo_t = ${codT}
+      `);
+      unidadesVendaCount++;
+    }
+
+    // 2. Process contacts
+    for (const contact of customer.contacts || []) {
+      const email = contact.email?.trim()?.toLowerCase();
+      if (!email) continue;
+
+      const phone = contact.cellPhone || contact.phones?.[0]?.number || '';
+      const name = contact.name || '';
+      const category = contact.category || '';
+      const tipo = contact.label?.name || '';
+
+      if (category === 'INTERNO') {
+        // Upsert into contatos_internos
+        await db.execute(sql`
+          INSERT INTO contatos_internos (email, nome, telefone, tipo, cargo, unidade_venda_code)
+          VALUES (${email}, ${name}, ${phone}, ${tipo}, ${contact.department || ''}, ${customer.saleUnit?.code || ''})
+          ON DUPLICATE KEY UPDATE
+            nome = IF(VALUES(nome) != '' AND VALUES(nome) IS NOT NULL, VALUES(nome), nome),
+            telefone = IF(VALUES(telefone) != '' AND VALUES(telefone) IS NOT NULL, VALUES(telefone), telefone),
+            tipo = IF(VALUES(tipo) != '' AND VALUES(tipo) IS NOT NULL, VALUES(tipo), tipo),
+            cargo = IF(VALUES(cargo) != '' AND VALUES(cargo) IS NOT NULL, VALUES(cargo), cargo),
+            unidade_venda_code = IF(VALUES(unidade_venda_code) != '' AND VALUES(unidade_venda_code) IS NOT NULL, VALUES(unidade_venda_code), unidade_venda_code)
+        `);
+        // Get the contato_interno id
+        const [rows] = await db.execute(sql`
+          SELECT id FROM contatos_internos WHERE email = ${email} LIMIT 1
+        `) as any;
+        const ciId = rows?.[0]?.id;
+        if (ciId) {
+          await db.execute(sql`
+            INSERT IGNORE INTO contatos_internos_clientes (contato_interno_id, codigo_t)
+            VALUES (${ciId}, ${codT})
+          `);
+        }
+        contatosInternosCount++;
+      } else {
+        // Non-INTERNO → upsert into contatos table (by email + codigo_t)
+        await db.execute(sql`
+          INSERT INTO contatos (codigo_t, email, nome, telefone)
+          VALUES (${codT}, ${email}, ${name}, ${phone})
+          ON DUPLICATE KEY UPDATE
+            nome = IF(VALUES(nome) != '' AND VALUES(nome) IS NOT NULL, VALUES(nome), nome),
+            telefone = IF(VALUES(telefone) != '' AND VALUES(telefone) IS NOT NULL, VALUES(telefone), telefone)
+        `);
+        contatosExternosCount++;
+      }
+    }
+
+    // 3. Process internal hierarchy contacts (executives, dsn, gsn, gesn, desn)
+    const hierarchyMap: Record<string, Array<{ name?: string; email?: string; phone?: string }>> = {
+      ESN: customer.executives || [],
+      DSN: customer.dsn || [],
+      GSN: customer.gsn || [],
+      GESN: customer.gesn || [],
+      DESN: customer.desn || [],
+    };
+
+    for (const [tipo, contacts] of Object.entries(hierarchyMap)) {
+      for (const c of contacts) {
+        const email = c.email?.trim()?.toLowerCase();
+        if (!email) continue;
+        const name = c.name || '';
+        const phone = c.phone || '';
+
+        await db.execute(sql`
+          INSERT INTO contatos_internos (email, nome, telefone, tipo, cargo, unidade_venda_code)
+          VALUES (${email}, ${name}, ${phone}, ${tipo}, '', ${customer.saleUnit?.code || ''})
+          ON DUPLICATE KEY UPDATE
+            nome = IF(VALUES(nome) != '' AND VALUES(nome) IS NOT NULL, VALUES(nome), nome),
+            telefone = IF(VALUES(telefone) != '' AND VALUES(telefone) IS NOT NULL, VALUES(telefone), telefone),
+            tipo = IF(VALUES(tipo) != '' AND VALUES(tipo) IS NOT NULL, VALUES(tipo), tipo),
+            unidade_venda_code = IF(VALUES(unidade_venda_code) != '' AND VALUES(unidade_venda_code) IS NOT NULL, VALUES(unidade_venda_code), unidade_venda_code)
+        `);
+        // Link to client
+        const [rows] = await db.execute(sql`
+          SELECT id FROM contatos_internos WHERE email = ${email} LIMIT 1
+        `) as any;
+        const ciId = rows?.[0]?.id;
+        if (ciId) {
+          await db.execute(sql`
+            INSERT IGNORE INTO contatos_internos_clientes (contato_interno_id, codigo_t)
+            VALUES (${ciId}, ${codT})
+          `);
+        }
+        contatosInternosCount++;
+      }
+    }
+  }
+
+  return { contatosExternos: contatosExternosCount, contatosInternos: contatosInternosCount, unidadesVenda: unidadesVendaCount };
+}
+
+// ─── Unidades de Venda & Contatos Internos queries ───
+
+export async function getUnidadesVenda() {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.select().from(unidadesVenda).orderBy(unidadesVenda.name);
+  return rows;
+}
+
+export async function getContatosInternosByCodigoT(codigoT: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const { eq } = await import("drizzle-orm");
+  const rows = await db
+    .select({
+      id: contatosInternos.id,
+      email: contatosInternos.email,
+      nome: contatosInternos.nome,
+      telefone: contatosInternos.telefone,
+      tipo: contatosInternos.tipo,
+      cargo: contatosInternos.cargo,
+      unidadeVendaCode: contatosInternos.unidadeVendaCode,
+    })
+    .from(contatosInternosClientes)
+    .innerJoin(contatosInternos, eq(contatosInternosClientes.contatoInternoId, contatosInternos.id))
+    .where(eq(contatosInternosClientes.codigoT, codigoT));
+  return rows;
+}
+
+export async function getContatosInternosByUnidade(unidadeCode: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const { eq } = await import("drizzle-orm");
+  const rows = await db
+    .select()
+    .from(contatosInternos)
+    .where(eq(contatosInternos.unidadeVendaCode, unidadeCode));
+  return rows;
+}
+
+export async function getAllContatosInternos() {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.select().from(contatosInternos).orderBy(contatosInternos.nome);
+  return rows;
 }

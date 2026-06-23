@@ -114,6 +114,10 @@ import {
   upsertContatosBatch,
   getEmailsByOrganizacao,
   getAllEmailsByOrganizacaoMap,
+  getUnidadesVenda,
+  getContatosInternosByCodigoT,
+  getContatosInternosByUnidade,
+  getAllContatosInternos,
 } from "./db";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
@@ -1071,6 +1075,27 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         return upsertContatosBatch(input.rows);
       }),
+  }),
+  // ========== CONTATOS INTERNOS & UNIDADES DE VENDA ==========
+  contatosInternos: router({
+    list: protectedProcedure.query(async () => {
+      return getAllContatosInternos();
+    }),
+    byCodigoT: protectedProcedure
+      .input(z.object({ codigoT: z.string() }))
+      .query(async ({ input }) => {
+        return getContatosInternosByCodigoT(input.codigoT);
+      }),
+    byUnidade: protectedProcedure
+      .input(z.object({ unidadeCode: z.string() }))
+      .query(async ({ input }) => {
+        return getContatosInternosByUnidade(input.unidadeCode);
+      }),
+  }),
+  unidadesVenda: router({
+    list: protectedProcedure.query(async () => {
+      return getUnidadesVenda();
+    }),
   }),
   // ========== TOTVS FICHA DE FATURAMENTO ==========
   totvs: totvsRouter,

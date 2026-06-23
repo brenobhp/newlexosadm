@@ -1379,6 +1379,9 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
         )}
       </div>
 
+      {/* Contatos Internos - Collapsible */}
+      <ContatosInternosSection clientes={data.clientes} />
+
       {/* Contratos Ativos - Collapsible */}
       {data.contratos && data.contratos.length > 0 && (
         <div>
@@ -1440,6 +1443,84 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                 </Table>
               </div>
             </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Contatos Internos Section ───
+function ContatosInternosSection({ clientes }: { clientes: any[] }) {
+  const [show, setShow] = useState(false);
+  // Collect all codigo_t from clientes
+  const codigosT = useMemo(() => clientes?.map((c: any) => c.codigo_t).filter(Boolean) || [], [clientes]);
+  const firstCodT = codigosT[0] || '';
+  
+  // Query contatos internos for the first codigo_t (they share the same org)
+  const { data: contatosInternos, isLoading } = trpc.contatosInternos.byCodigoT.useQuery(
+    { codigoT: firstCodT },
+    { enabled: show && !!firstCodT }
+  );
+
+  if (!codigosT.length) return null;
+
+  return (
+    <div>
+      <button
+        className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+        onClick={(e) => {
+          e.stopPropagation();
+          setShow(!show);
+        }}
+      >
+        <Users className="h-3.5 w-3.5" />
+        Contatos Internos
+        {show ? (
+          <ChevronDown className="h-3 w-3" />
+        ) : (
+          <ChevronRight className="h-3 w-3" />
+        )}
+      </button>
+      {show && (
+        <div className="border rounded-md overflow-hidden mt-2">
+          {isLoading ? (
+            <div className="flex items-center justify-center py-4">
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+            </div>
+          ) : contatosInternos && (contatosInternos as any[]).length > 0 ? (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="text-[10px] whitespace-nowrap">Tipo</TableHead>
+                    <TableHead className="text-[10px] whitespace-nowrap">Nome</TableHead>
+                    <TableHead className="text-[10px] whitespace-nowrap">E-mail</TableHead>
+                    <TableHead className="text-[10px] whitespace-nowrap">Telefone</TableHead>
+                    <TableHead className="text-[10px] whitespace-nowrap">Unidade</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(contatosInternos as any[]).map((ci: any) => (
+                    <TableRow key={ci.id} className="hover:bg-transparent">
+                      <TableCell className="text-xs">
+                        <Badge variant="outline" className="text-[10px] font-normal">{ci.tipo || '—'}</Badge>
+                      </TableCell>
+                      <TableCell className="text-xs">{ci.nome || '—'}</TableCell>
+                      <TableCell className="text-xs">
+                        {ci.email ? (
+                          <a href={`mailto:${ci.email}`} className="text-primary hover:underline">{ci.email}</a>
+                        ) : '—'}
+                      </TableCell>
+                      <TableCell className="text-xs">{ci.telefone || '—'}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{ci.unidadeVendaCode || '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground text-center py-3">Nenhum contato interno vinculado.</p>
           )}
         </div>
       )}

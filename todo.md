@@ -982,3 +982,17 @@
 - [x] Modal mostrando contatos cadastrados da organização
 - [x] Coluna de e-mails no "Copiar tudo" (separados por ;)
 - [x] Endpoint sync retornando e-mails dos contatos
+
+## Importação de Contatos e Unidades de Venda do Empodera
+- [x] Tabela unidades_venda (code PK, name) no banco
+- [x] Tabela contatos_internos (id PK, email, nome, telefone, tipo, cargo, unidade_venda_code FK) no banco
+- [x] Tabela contatos_internos_clientes (id PK, contato_interno_id FK, codigo_t) no banco
+- [x] Coluna unidade_venda_code na tabela organizacoes/clientes
+- [x] Endpoints servidor: receive-contacts-job (para plugin enviar contatos + unidade de venda)
+- [x] Lógica upsert: contatos INTERNO → contatos_internos; não-INTERNO → tabela contatos (upsert por email)
+- [x] Plugin: novo job "Importação de Contatos" que busca customer individual + unified contacts
+- [x] Plugin: extrair serviceUnit/saleUnit → enviar para servidor
+- [x] Plugin: extrair executives/dsn/gsn/gesn → enviar como contatos internos
+- [x] Plugin: extrair contatos unified com category != INTERNO → enviar para tabela contatos
+- [x] UI: exibir unidade de venda na linha expandida do cliente
+- [x] UI: exibir contatos internos (ESN/DSN/GSN) na linha expandida do cliente

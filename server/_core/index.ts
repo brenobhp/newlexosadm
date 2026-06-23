@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/base-ativa-360-totvs-extension-v5.7.0_84837f6f.zip");
+    res.redirect("/manus-storage/base-ativa-360-extension_728d3321.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -517,6 +517,122 @@ async function startServer() {
       return res.json({ success: true });
     } catch (err: any) {
       console.error("[Clientes Extension complete-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  // ─── Contatos Extension endpoints (import contacts + sales units from Empodera) ───
+  app.post("/api/contatos-extension/create-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, totalClients } = req.body;
+      if (!jobId || !totalClients) {
+        return res.status(400).json({ error: "jobId e totalClients são obrigatórios" });
+      }
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      await db.execute(sql`
+        INSERT INTO clientes_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
+        VALUES (${jobId}, 'running', ${totalClients}, '[]', NOW(), ${user.userId})
+      `);
+      return res.json({ success: true, jobId });
+    } catch (err: any) {
+      console.error("[Contatos Extension create-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  app.post("/api/contatos-extension/receive-batch", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { customers } = req.body;
+      if (!customers || !Array.isArray(customers)) {
+        return res.status(400).json({ error: "customers array é obrigatório" });
+      }
+
+      const { upsertContatosFromEmpodera } = await import("../db");
+      const result = await upsertContatosFromEmpodera(customers);
+      console.log(`[Contatos Extension] receive-batch: ${customers.length} customers processed, ${result.contatosExternos} ext, ${result.contatosInternos} int, ${result.unidadesVenda} uv`);
+
+      // Update job progress
+      const { jobId } = req.body;
+      if (jobId) {
+        const { getDb: getDb2 } = await import("../db");
+        const { sql: sql2 } = await import("drizzle-orm");
+        const db2 = await getDb2();
+        if (db2) {
+          await db2.execute(sql2`
+            UPDATE clientes_jobs 
+            SET success_count = success_count + ${customers.length},
+                processed_clients = processed_clients + ${customers.length},
+                total_records = total_records + ${result.contatosExternos + result.contatosInternos}
+            WHERE job_id = ${jobId}
+          `);
+        }
+      }
+
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      console.error("[Contatos Extension receive-batch] ERROR:", err?.message || err);
+      return res.status(500).json({ error: err?.message || "Erro interno" });
+    }
+  });
+
+  app.post("/api/contatos-extension/complete-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, aborted } = req.body;
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      const status = aborted ? 'stopped' : 'completed';
+      await db.execute(sql`
+        UPDATE clientes_jobs SET status = ${status}, completed_at = NOW() WHERE job_id = ${jobId}
+      `);
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[Contatos Extension complete-job]", err);
+      return res.status(500).json({ error: "Erro interno" });
+    }
+  });
+
+  app.post("/api/contatos-extension/report-error", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido" });
+
+      const { jobId, clientCode, error } = req.body;
+      if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
+
+      const { getDb } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const db = await getDb();
+      if (!db) return res.status(500).json({ error: "Database not available" });
+
+      await db.execute(sql`
+        UPDATE clientes_jobs 
+        SET error_count = error_count + 1,
+            processed_clients = processed_clients + 1,
+            errors_json = JSON_ARRAY_APPEND(COALESCE(errors_json, '[]'), '$', JSON_OBJECT('code', ${clientCode || 'unknown'}, 'error', ${error || 'unknown'}))
+        WHERE job_id = ${jobId}
+      `);
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[Contatos Extension report-error]", err);
       return res.status(500).json({ error: "Erro interno" });
     }
   });

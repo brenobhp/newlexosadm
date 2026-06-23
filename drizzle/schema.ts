@@ -43,6 +43,7 @@ export const clientes = mysqlTable("clientes", {
   ativo: varchar("ativo", { length: 10 }),
   mrrReal: decimal("mrr_real", { precision: 14, scale: 2 }),
   ultimaSyncFaturamento: timestamp("ultima_sync_faturamento"),
+  unidadeVendaCode: varchar("unidade_venda_code", { length: 50 }),
   ultimaSyncContratos: timestamp("ultima_sync_contratos"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
@@ -503,9 +504,73 @@ export const contatos = mysqlTable(
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
+    uniqueIndex("uq_contato_email_codigot").on(table.email, table.codigoT),
     index("idx_contatos_codigo_t").on(table.codigoT),
   ]
 );
 
 export type Contato = typeof contatos.$inferSelect;
 export type InsertContato = typeof contatos.$inferInsert;
+
+/**
+ * Unidades de Venda TOTVS (ex: TOTVS SANTA CATARINA, TOTVS GOIAS).
+ * PK: code (ex: TSL101, TCO103).
+ */
+export const unidadesVenda = mysqlTable("unidades_venda", {
+  code: varchar("code", { length: 50 }).primaryKey(),
+  name: varchar("name", { length: 200 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UnidadeVenda = typeof unidadesVenda.$inferSelect;
+export type InsertUnidadeVenda = typeof unidadesVenda.$inferInsert;
+
+/**
+ * Contatos Internos TOTVS - ESN, DSN, GSN, GESN, GRV, DESN, etc.
+ * Vinculados a uma unidade de venda.
+ * Upsert por email (chave natural).
+ */
+export const contatosInternos = mysqlTable(
+  "contatos_internos",
+  {
+    id: serial("id").primaryKey(),
+    email: varchar("email", { length: 320 }).notNull().unique(),
+    nome: text("nome"),
+    telefone: varchar("telefone", { length: 50 }),
+    tipo: varchar("tipo", { length: 50 }),
+    cargo: text("cargo"),
+    unidadeVendaCode: varchar("unidade_venda_code", { length: 50 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("idx_ci_tipo").on(table.tipo),
+    index("idx_ci_unidade").on(table.unidadeVendaCode),
+  ]
+);
+
+export type ContatoInterno = typeof contatosInternos.$inferSelect;
+export type InsertContatoInterno = typeof contatosInternos.$inferInsert;
+
+/**
+ * Relacionamento N:N entre contatos internos e clientes (codigo_t).
+ * Um contato interno pode atender vários clientes.
+ */
+export const contatosInternosClientes = mysqlTable(
+  "contatos_internos_clientes",
+  {
+    id: serial("id").primaryKey(),
+    contatoInternoId: int("contato_interno_id").notNull(),
+    codigoT: varchar("codigo_t", { length: 50 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_ci_cliente").on(table.contatoInternoId, table.codigoT),
+    index("idx_cic_codigo_t").on(table.codigoT),
+    index("idx_cic_contato").on(table.contatoInternoId),
+  ]
+);
+
+export type ContatoInternoCliente = typeof contatosInternosClientes.$inferSelect;
+export type InsertContatoInternoCliente = typeof contatosInternosClientes.$inferInsert;
