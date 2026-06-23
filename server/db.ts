@@ -7777,6 +7777,33 @@ export async function getContatosInternosByCodigoT(codigoT: string) {
   return rows;
 }
 
+export async function getContatosInternosByCodigosT(codigosT: string[]) {
+  const db = await getDb();
+  if (!db || codigosT.length === 0) return [];
+  const { inArray } = await import("drizzle-orm");
+  const { eq } = await import("drizzle-orm");
+  const rows = await db
+    .select({
+      id: contatosInternos.id,
+      email: contatosInternos.email,
+      nome: contatosInternos.nome,
+      telefone: contatosInternos.telefone,
+      tipo: contatosInternos.tipo,
+      cargo: contatosInternos.cargo,
+      unidadeVendaCode: contatosInternos.unidadeVendaCode,
+    })
+    .from(contatosInternosClientes)
+    .innerJoin(contatosInternos, eq(contatosInternosClientes.contatoInternoId, contatosInternos.id))
+    .where(inArray(contatosInternosClientes.codigoT, codigosT));
+  // Deduplicate by id (same person may be linked to multiple codigos_t)
+  const seen = new Set<number>();
+  return rows.filter(r => {
+    if (seen.has(r.id)) return false;
+    seen.add(r.id);
+    return true;
+  });
+}
+
 export async function getContatosInternosByUnidade(unidadeCode: string) {
   const db = await getDb();
   if (!db) return [];

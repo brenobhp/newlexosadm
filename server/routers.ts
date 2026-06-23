@@ -1086,6 +1086,12 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return getContatosInternosByCodigoT(input.codigoT);
       }),
+    byCodigosT: protectedProcedure
+      .input(z.object({ codigosT: z.array(z.string()) }))
+      .query(async ({ input }) => {
+        const { getContatosInternosByCodigosT } = await import("./db");
+        return getContatosInternosByCodigosT(input.codigosT);
+      }),
     byUnidade: protectedProcedure
       .input(z.object({ unidadeCode: z.string() }))
       .query(async ({ input }) => {

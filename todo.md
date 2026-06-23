@@ -1007,3 +1007,6 @@
 - [x] Fix: Campo code em unidades_venda ampliado de varchar(50) para varchar(200) para suportar nomes longos
 - [x] Fix: Textos com unicode escapado (\u00e3o etc) corrigidos para caracteres reais no Contratos.tsx
 - [x] Reempacotar extensão v5 com todas as correções
+- [x] Botão de reimportação individual de contatos para um cliente específico (Organizações Hub)
+- [x] Procedure byCodigosT para buscar contatos internos de todos os códigos T de uma organização
+- [x] Extensão v6 com handler BA360_REIMPORT_SINGLE no background + app-bridge

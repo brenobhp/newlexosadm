@@ -31,7 +31,7 @@ import {
 import { useState, useMemo, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Tag, Mail, Phone } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Tag, Mail, Phone, RefreshCw } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -1453,35 +1453,98 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
 // ─── Contatos Internos Section ───
 function ContatosInternosSection({ clientes }: { clientes: any[] }) {
   const [show, setShow] = useState(false);
+  const [reimporting, setReimporting] = useState(false);
   // Collect all codigo_t from clientes
   const codigosT = useMemo(() => clientes?.map((c: any) => c.codigo_t).filter(Boolean) || [], [clientes]);
   const firstCodT = codigosT[0] || '';
   
-  // Query contatos internos for the first codigo_t (they share the same org)
-  const { data: contatosInternos, isLoading } = trpc.contatosInternos.byCodigoT.useQuery(
-    { codigoT: firstCodT },
-    { enabled: show && !!firstCodT }
+  // Query contatos internos for ALL codigos_t of this org
+  const { data: contatosInternos, isLoading, refetch } = trpc.contatosInternos.byCodigosT.useQuery(
+    { codigosT },
+    { enabled: show && codigosT.length > 0 }
   );
+
+  const handleReimport = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setReimporting(true);
+    let totalExt = 0, totalInt = 0, totalUv = 0;
+    let errors: string[] = [];
+    
+    for (const codT of codigosT) {
+      try {
+        const result = await new Promise<any>((resolve) => {
+          const handler = (event: MessageEvent) => {
+            if (event.data?.type === 'BA360_REIMPORT_SINGLE_RESULT' && event.data?.codT === codT) {
+              window.removeEventListener('message', handler);
+              resolve(event.data);
+            }
+          };
+          window.addEventListener('message', handler);
+          window.postMessage({ type: 'BA360_REIMPORT_SINGLE', codT }, '*');
+          // Timeout after 60s
+          setTimeout(() => {
+            window.removeEventListener('message', handler);
+            resolve({ success: false, error: 'Timeout' });
+          }, 60000);
+        });
+        if (result.success) {
+          totalExt += result.contatosExternos || 0;
+          totalInt += result.contatosInternos || 0;
+          totalUv += result.unidadesVenda || 0;
+        } else {
+          errors.push(`${codT}: ${result.error}`);
+        }
+      } catch (err: any) {
+        errors.push(`${codT}: ${err.message}`);
+      }
+    }
+    
+    setReimporting(false);
+    if (errors.length > 0) {
+      toast.error(`Erros: ${errors.join(', ')}`);
+    }
+    if (totalInt > 0 || totalExt > 0 || totalUv > 0) {
+      toast.success(`Reimportado: ${totalInt} internos, ${totalExt} externos, ${totalUv} unidades`);
+    } else if (errors.length === 0) {
+      toast.info('Nenhum dado encontrado no Empodera para estes clientes.');
+    }
+    refetch();
+  };
 
   if (!codigosT.length) return null;
 
   return (
     <div>
-      <button
-        className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-        onClick={(e) => {
-          e.stopPropagation();
-          setShow(!show);
-        }}
-      >
-        <Users className="h-3.5 w-3.5" />
-        Contatos Internos
-        {show ? (
-          <ChevronDown className="h-3 w-3" />
-        ) : (
-          <ChevronRight className="h-3 w-3" />
-        )}
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShow(!show);
+          }}
+        >
+          <Users className="h-3.5 w-3.5" />
+          Contatos Internos
+          {show ? (
+            <ChevronDown className="h-3 w-3" />
+          ) : (
+            <ChevronRight className="h-3 w-3" />
+          )}
+        </button>
+        <button
+          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-primary transition-colors disabled:opacity-50"
+          onClick={handleReimport}
+          disabled={reimporting}
+          title="Reimportar contatos deste cliente via extensão"
+        >
+          {reimporting ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3 w-3" />
+          )}
+          {reimporting ? 'Importando...' : 'Reimportar'}
+        </button>
+      </div>
       {show && (
         <div className="border rounded-md overflow-hidden mt-2">
           {isLoading ? (
