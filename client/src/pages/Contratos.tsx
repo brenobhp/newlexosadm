@@ -655,8 +655,8 @@ function ImportacaoContratosTab() {
   const handleBatchComplete = (data: any) => {
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
-      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00E1lido") || data.error?.includes("401")) {
-        toast.error("Token inv\u00E1lido ou expirado. Reconfigure a extens\u00E3o.", { duration: 10000 });
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
+        toast.error("Token inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
         handleOpenSetup();
       } else {
         toast.error(data.error, { duration: 10000 });
@@ -666,8 +666,8 @@ function ImportacaoContratosTab() {
     if (data.jobId) setCurrentJobId(data.jobId);
     if (!data.success && data.error) {
       setIsGenerating(false);
-      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00E1lido") || data.error?.includes("401")) {
-        toast.error("Token inv\u00E1lido ou expirado. Reconfigure a extens\u00E3o.", { duration: 10000 });
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
+        toast.error("Token inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
         handleOpenSetup();
       } else {
         toast.error(data.error, { duration: 10000 });
@@ -1755,13 +1755,13 @@ function ImportacaoContatosEmpoderaTab() {
     if (jobProgress.data?.status === "completed" && isGenerating) {
       setIsGenerating(false);
       toast.success(
-        `Conclu\u00eddo! ${jobProgress.data.total_records} clientes processados`
+        `Concluído! ${jobProgress.data.total_records} clientes processados`
       );
       jobsList.refetch();
     }
     if (jobProgress.data?.status === "stopped" && isGenerating) {
       setIsGenerating(false);
-      toast.info("Importa\u00e7\u00e3o interrompida.");
+      toast.info("Importação interrompida.");
       jobsList.refetch();
     }
   }, [jobProgress.data?.status]);
@@ -1814,7 +1814,7 @@ function ImportacaoContatosEmpoderaTab() {
         case "BA360_TOKEN_SAVED":
           if (event.data.success) {
             setExtensionConfigured(true);
-            toast.success("Token configurado na extens\u00e3o!");
+            toast.success("Token configurado na extensão!");
           }
           break;
         case "BA360_JOB_STARTED":
@@ -1838,8 +1838,8 @@ function ImportacaoContatosEmpoderaTab() {
   const handleBatchComplete = (data: any) => {
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
-      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00e1lido") || data.error?.includes("401")) {
-        toast.error("Token inv\u00e1lido ou expirado. Reconfigure a extens\u00e3o.", { duration: 10000 });
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
+        toast.error("Token inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
         handleOpenSetup();
       } else {
         toast.error(data.error, { duration: 10000 });
@@ -1849,8 +1849,8 @@ function ImportacaoContatosEmpoderaTab() {
     if (data.jobId) setCurrentJobId(data.jobId);
     if (!data.success && data.error) {
       setIsGenerating(false);
-      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00e1lido") || data.error?.includes("401")) {
-        toast.error("Token inv\u00e1lido ou expirado. Reconfigure a extens\u00e3o.", { duration: 10000 });
+      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
+        toast.error("Token inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
         handleOpenSetup();
       } else {
         toast.error(data.error, { duration: 10000 });
@@ -1870,22 +1870,22 @@ function ImportacaoContatosEmpoderaTab() {
 
   const handleConfigureExtension = () => {
     if (!extensionToken) {
-      toast.error("Erro ao gerar token. Recarregue a p\u00e1gina.");
+      toast.error("Erro ao gerar token. Recarregue a página.");
       return;
     }
     const configUrl = `${window.location.origin}/contratos?ext-token=${extensionToken}`;
     window.open(configUrl, "_blank");
-    toast.success("Uma nova aba foi aberta para configurar a extens\u00e3o.");
+    toast.success("Uma nova aba foi aberta para configurar a extensão.");
   };
 
   const handleGenerate = () => {
     if (!extensionInstalled || !extensionConfigured) {
-      toast.error("Extens\u00e3o n\u00e3o instalada ou n\u00e3o configurada.");
+      toast.error("Extensão não instalada ou não configurada.");
       handleOpenSetup();
       return;
     }
     if (!empoderaAuthActive) {
-      toast.error("Autentica\u00e7\u00e3o Empodera n\u00e3o detectada. Navegue no Empodera primeiro.");
+      toast.error("Autenticação Empodera não detectada. Navegue no Empodera primeiro.");
       window.open("https://empodera.totvs.com", "_blank");
       return;
     }
@@ -1909,7 +1909,7 @@ function ImportacaoContatosEmpoderaTab() {
     setIsGenerating(false);
     setShowStaleWarning(false);
     window.postMessage({ type: "BA360_ABORT_CONTATOS" }, "*");
-    toast.info("Importa\u00e7\u00e3o interrompida. Os registros j\u00e1 salvos est\u00e3o seguros.");
+    toast.info("Importação interrompida. Os registros já salvos estão seguros.");
   };
 
   const isConnected = extensionInstalled && extensionConfigured && empoderaAuthActive;
@@ -1939,12 +1939,12 @@ function ImportacaoContatosEmpoderaTab() {
             {isConnected ? (
               <Badge variant="outline" className="gap-1.5 text-green-600 border-green-200 bg-green-50">
                 <Wifi className="h-3 w-3" />
-                Extens\u00e3o conectada
+                Extensão conectada
               </Badge>
             ) : (
               <Badge variant="outline" className="gap-1.5 text-amber-600 border-amber-200 bg-amber-50">
                 <WifiOff className="h-3 w-3" />
-                Extens\u00e3o desconectada
+                Extensão desconectada
               </Badge>
             )}
             {isConnected && (
@@ -1971,9 +1971,9 @@ function ImportacaoContatosEmpoderaTab() {
               Importar Contatos do Empodera
             </h3>
             <p className="text-xs text-muted-foreground mt-1">
-              Importa contatos de cada cliente do Empodera. Contatos INTERNOS s\u00e3o vinculados \u00e0 unidade de venda.
+              Importa contatos de cada cliente do Empodera. Contatos INTERNOS são vinculados à unidade de venda.
               Contatos EXTERNOS/PROTHEUS/ZENDESK alimentam a tabela de contatos do cliente.
-              Tamb\u00e9m importa a Unidade de Venda de cada cliente.
+              Também importa a Unidade de Venda de cada cliente.
             </p>
           </div>
           {!isGenerating ? (
@@ -1996,7 +1996,7 @@ function ImportacaoContatosEmpoderaTab() {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Importa\u00e7\u00e3o em andamento...
+              Importação em andamento...
             </h3>
             {estimatedRemainingMs > 0 && (
               <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -2032,7 +2032,7 @@ function ImportacaoContatosEmpoderaTab() {
 
           {showStaleWarning && (
             <div className="p-2 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-700">
-              \u26a0\ufe0f Sem progresso h\u00e1 mais de 2 minutos. Verifique se a aba do Empodera est\u00e1 aberta e a extens\u00e3o ativa.
+              ⚠️ Sem progresso há mais de 2 minutos. Verifique se a aba do Empodera está aberta e a extensão ativa.
             </div>
           )}
         </Card>
@@ -2043,7 +2043,7 @@ function ImportacaoContatosEmpoderaTab() {
         <Card className="p-4 space-y-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-green-600" />
-            <span className="text-sm font-medium">Importa\u00e7\u00e3o conclu\u00edda</span>
+            <span className="text-sm font-medium">Importação concluída</span>
           </div>
           <div className="flex gap-4 text-xs text-muted-foreground">
             <span>{progressData.total_records} contatos importados</span>
@@ -2058,20 +2058,20 @@ function ImportacaoContatosEmpoderaTab() {
         <Card className="p-4 space-y-3">
           <h3 className="text-sm font-medium flex items-center gap-2">
             <History className="h-4 w-4" />
-            Hist\u00f3rico de Importa\u00e7\u00f5es de Contatos
+            Histórico de Importações de Contatos
           </h3>
           <div className="space-y-2">
             {contatosJobs.map((job: any) => (
               <div key={job.job_id} className="flex items-center justify-between p-3 rounded-md border text-sm">
                 <div className="flex items-center gap-3">
                   <Badge variant={job.status === "completed" ? "default" : job.status === "running" ? "secondary" : "outline"} className="text-xs">
-                    {job.status === "completed" ? "Conclu\u00eddo" : job.status === "running" ? "Em andamento" : "Parado"}
+                    {job.status === "completed" ? "Concluído" : job.status === "running" ? "Em andamento" : "Parado"}
                   </Badge>
                   <span className="text-xs text-muted-foreground">
                     {formatDateTimeBR(job.started_at)}
                   </span>
                   <span className="text-xs">
-                    {job.total_records} contatos \u2022 {job.processed_clients}/{job.total_clients} clientes
+                    {job.total_records} contatos • {job.processed_clients}/{job.total_clients} clientes
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
@@ -2106,10 +2106,10 @@ function ImportacaoContatosEmpoderaTab() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <KeyRound className="h-5 w-5" />
-              Configurar Extens\u00e3o para Contatos
+              Configurar Extensão para Contatos
             </DialogTitle>
             <DialogDescription>
-              A extens\u00e3o Chrome captura a autentica\u00e7\u00e3o do Empodera e extrai contatos + unidade de venda de cada cliente.
+              A extensão Chrome captura a autenticação do Empodera e extrai contatos + unidade de venda de cada cliente.
             </DialogDescription>
           </DialogHeader>
 
@@ -2117,7 +2117,7 @@ function ImportacaoContatosEmpoderaTab() {
             <div className="space-y-2">
               <div className="flex items-center gap-3 p-3 rounded-md border">
                 {extensionInstalled ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
-                <span className="text-sm">Extens\u00e3o instalada</span>
+                <span className="text-sm">Extensão instalada</span>
               </div>
               <div className="flex items-center gap-3 p-3 rounded-md border">
                 {extensionConfigured ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
@@ -2125,7 +2125,7 @@ function ImportacaoContatosEmpoderaTab() {
               </div>
               <div className="flex items-center gap-3 p-3 rounded-md border">
                 {empoderaAuthActive ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
-                <span className="text-sm">Autentica\u00e7\u00e3o Empodera capturada</span>
+                <span className="text-sm">Autenticação Empodera capturada</span>
               </div>
             </div>
 
@@ -2133,7 +2133,7 @@ function ImportacaoContatosEmpoderaTab() {
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold bg-primary text-primary-foreground">1</div>
-                  <span className="text-sm font-medium">Instalar extens\u00e3o</span>
+                  <span className="text-sm font-medium">Instalar extensão</span>
                 </div>
                 <div className="ml-8">
                   <a
@@ -2145,7 +2145,7 @@ function ImportacaoContatosEmpoderaTab() {
                       window.open("/api/totvs-extension/download", "_blank");
                     }}
                   >
-                    Baixar extens\u00e3o (.zip)
+                    Baixar extensão (.zip)
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
                     Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)
@@ -2160,10 +2160,10 @@ function ImportacaoContatosEmpoderaTab() {
                 </div>
                 <div className="ml-8">
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleConfigureExtension}>
-                    Configurar Token na Extens\u00e3o
+                    Configurar Token na Extensão
                   </Button>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Abre uma nova aba que configura automaticamente o token na extens\u00e3o.
+                    Abre uma nova aba que configura automaticamente o token na extensão.
                   </p>
                 </div>
               </div>
@@ -2175,17 +2175,17 @@ function ImportacaoContatosEmpoderaTab() {
                 </div>
                 <div className="ml-8">
                   <a href="https://empodera.totvs.com" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline hover:no-underline">
-                    Abrir Empodera TOTVS \u2192
+                    Abrir Empodera TOTVS →
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Fa\u00e7a login e navegue em qualquer p\u00e1gina. A extens\u00e3o capturar\u00e1 os headers de autentica\u00e7\u00e3o automaticamente.
+                    Faça login e navegue em qualquer página. A extensão capturará os headers de autenticação automaticamente.
                   </p>
                 </div>
               </div>
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Ap\u00f3s os 3 passos, volte aqui e clique em "Importar Contatos". A extens\u00e3o l\u00ea cada cliente e extrai contatos + unidade de venda.
+              Após os 3 passos, volte aqui e clique em "Importar Contatos". A extensão lê cada cliente e extrai contatos + unidade de venda.
             </p>
           </div>
 
@@ -2200,7 +2200,7 @@ function ImportacaoContatosEmpoderaTab() {
   );
 }
 
-// ========== Importa\u00e7\u00e3o Categorias Tab ==========
+// ========== Importação Categorias Tab ==========
 
 const CATEGORIAS_SQL_HELP = `DECLARE @DataCorte DATETIME = DATEADD(day, -30, GETDATE());
 

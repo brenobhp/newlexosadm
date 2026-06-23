@@ -1001,3 +1001,9 @@
 - [x] Fix: URL do endpoint unified usava literal "undefined" no path em vez do codT (corrigido para /contact/${codT}/unified)
 - [x] Fix: Fallback para buscar customerId via /verify/{codT} quando _id não está na lista de clientes
 - [x] Reempacotar extensão v3 com correções
+- [x] Fix: Extração de saleUnit corrigida - endpoint retorna sales_unit_name (string) e não saleUnit (object)
+- [x] Fix: Endpoint customer info usa /api/area/vtex/customers/{customerId} com MongoDB ID como primário
+- [x] Fix: Hierarquia (esn_name, dsn_name, gsn_name, gesn_name) extraída como strings quando não são arrays
+- [x] Fix: Campo code em unidades_venda ampliado de varchar(50) para varchar(200) para suportar nomes longos
+- [x] Fix: Textos com unicode escapado (\u00e3o etc) corrigidos para caracteres reais no Contratos.tsx
+- [x] Reempacotar extensão v5 com todas as correções
