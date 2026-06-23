@@ -981,4 +981,4 @@
 - [x] Link "Contatos" ao expandir organização na tela Organizações Hub
 - [x] Modal mostrando contatos cadastrados da organização
 - [x] Coluna de e-mails no "Copiar tudo" (separados por ;)
-- [ ] Endpoint sync retornando e-mails dos contatos
+- [x] Endpoint sync retornando e-mails dos contatos

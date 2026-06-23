@@ -75,7 +75,8 @@ export function registerSyncRoutes(app: Express) {
           '${latestCompet}' AS competencia_faturamento,
           COALESCE(fat_agg.ultimo_faturamento_valor, 0) AS ultimo_faturamento_valor,
           grouped.contratos_ativos,
-          grouped.valor_total_contratos_ativos
+          grouped.valor_total_contratos_ativos,
+          COALESCE(emails_agg.emails, '') AS emails
         FROM (
           SELECT
             -- Top 1 client fields (first alphabetically by codigo_t)
@@ -126,6 +127,13 @@ export function registerSyncRoutes(app: Express) {
           AND ${dupExcl}
           GROUP BY o.organizacao_id
         ) fat_agg ON fat_agg.organizacao_id = grouped.organizacao_id
+        LEFT JOIN (
+          SELECT o.organizacao_id, GROUP_CONCAT(DISTINCT ct.email ORDER BY ct.email SEPARATOR ';') AS emails
+          FROM contatos ct
+          JOIN organizacoes o ON o.codigo_t = ct.codigo_t
+          WHERE ct.email IS NOT NULL AND ct.email != ''
+          GROUP BY o.organizacao_id
+        ) emails_agg ON emails_agg.organizacao_id = grouped.organizacao_id
         ORDER BY grouped.nome ASC
       `));
 
