@@ -1454,9 +1454,29 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
 function ContatosInternosSection({ clientes }: { clientes: any[] }) {
   const [show, setShow] = useState(false);
   const [reimporting, setReimporting] = useState(false);
+  const [extensionInstalled, setExtensionInstalled] = useState(false);
   // Collect all codigo_t from clientes
   const codigosT = useMemo(() => clientes?.map((c: any) => c.codigo_t).filter(Boolean) || [], [clientes]);
   const firstCodT = codigosT[0] || '';
+
+  // Check if extension is installed
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      if (event.data?.type === 'BA360_EXTENSION_STATUS' && event.data?.installed) {
+        setExtensionInstalled(true);
+      }
+    };
+    window.addEventListener('message', handler);
+    window.postMessage({ type: 'BA360_CHECK_EXTENSION' }, '*');
+    // Timeout: if no response in 1s, extension is not installed
+    const timeout = setTimeout(() => {
+      window.removeEventListener('message', handler);
+    }, 1000);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener('message', handler);
+    };
+  }, []);
   
   // Query contatos internos for ALL codigos_t of this org
   const { data: contatosInternos, isLoading, refetch } = trpc.contatosInternos.byCodigosT.useQuery(
@@ -1531,19 +1551,21 @@ function ContatosInternosSection({ clientes }: { clientes: any[] }) {
             <ChevronRight className="h-3 w-3" />
           )}
         </button>
-        <button
-          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-primary transition-colors disabled:opacity-50"
-          onClick={handleReimport}
-          disabled={reimporting}
-          title="Reimportar contatos deste cliente via extensão"
-        >
-          {reimporting ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : (
-            <RefreshCw className="h-3 w-3" />
-          )}
-          {reimporting ? 'Importando...' : 'Reimportar'}
-        </button>
+        {extensionInstalled && (
+          <button
+            className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-primary transition-colors disabled:opacity-50"
+            onClick={handleReimport}
+            disabled={reimporting}
+            title="Reimportar contatos deste cliente via extensão"
+          >
+            {reimporting ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3 w-3" />
+            )}
+            {reimporting ? 'Importando...' : 'Reimportar'}
+          </button>
+        )}
       </div>
       {show && (
         <div className="border rounded-md overflow-hidden mt-2">
