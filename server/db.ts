@@ -8033,10 +8033,11 @@ export async function searchUnidadesByContatoOrName(query: string) {
 // ==================== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ====================
 
 /**
- * Organizações ativas por mês baseado em receita contábil ou faturamento no período.
+ * Organizações ativas por mês baseado em receita contábil, faturamento ou GMV no período.
  * Filtra APENAS clientes que possuem contratos/faturamento com produto "HUB" (via tabela planos).
  * Critério: organização vinculada a cliente que teve receita_contabil.valor > 0 no mês
- *           OU faturamento (totvs_faturamento) com competência efetiva no mês.
+ *           OU faturamento (totvs_faturamento) com competência efetiva no mês
+ *           OU GMV > 0 no mês (via gmv_hub pelo tenant_id da organização).
  * Retorna: [{ mes: string, ano: number, ativos: number }]
  */
 export async function getOrgsAtivasPorMesReceitaFat() {
@@ -8071,28 +8072,40 @@ export async function getOrgsAtivasPorMesReceitaFat() {
     const mesUpperStr = mesesUpper[mesNum - 1];
 
     const countResult = await db.execute(sql.raw(`
-      SELECT COUNT(DISTINCT o.organizacao_id) as total FROM (
-        -- Critério 1: Receita contábil no mês (cliente com contrato/faturamento de produto HUB)
-        SELECT DISTINCT rc.codigo_t
-        FROM receita_contabil rc
-        WHERE rc.mes = '${mesUpperStr}' AND rc.ano = ${ano}
-        AND CAST(rc.valor AS DECIMAL(14,2)) > 0
-        AND (
-          EXISTS (SELECT 1 FROM contratos ct JOIN planos p ON p.codigo_produto = ct.codigo_produto WHERE ct.codigo_t = rc.codigo_t AND p.produto = 'HUB')
-          OR EXISTS (SELECT 1 FROM totvs_faturamento tf2 JOIN planos p2 ON p2.codigo_produto = tf2.produto WHERE tf2.cliente_fatu = rc.codigo_t AND p2.produto = 'HUB')
-        )
+      SELECT COUNT(DISTINCT org_id) as total FROM (
+        -- Via clientes com receita/faturamento HUB
+        SELECT DISTINCT o.organizacao_id as org_id
+        FROM (
+          -- Critério 1: Receita contábil no mês (cliente com contrato/faturamento de produto HUB)
+          SELECT DISTINCT rc.codigo_t
+          FROM receita_contabil rc
+          WHERE rc.mes = '${mesUpperStr}' AND rc.ano = ${ano}
+          AND CAST(rc.valor AS DECIMAL(14,2)) > 0
+          AND (
+            EXISTS (SELECT 1 FROM contratos ct JOIN planos p ON p.codigo_produto = ct.codigo_produto WHERE ct.codigo_t = rc.codigo_t AND p.produto = 'HUB')
+            OR EXISTS (SELECT 1 FROM totvs_faturamento tf2 JOIN planos p2 ON p2.codigo_produto = tf2.produto WHERE tf2.cliente_fatu = rc.codigo_t AND p2.produto = 'HUB')
+          )
+          UNION
+          -- Critério 2: Faturamento com competência efetiva no mês (produto HUB)
+          SELECT DISTINCT tf.cliente_fatu as codigo_t
+          FROM totvs_faturamento tf
+          JOIN planos p ON p.codigo_produto = tf.produto AND p.produto = 'HUB'
+          WHERE CAST(tf.val_total AS DECIMAL(14,2)) > 0
+          AND ${buildDuplicateExclusionSQL('tf')}
+          AND (${competEfetiva}) = '${competMes}'
+        ) clientes_ativos
+        JOIN organizacoes o ON o.codigo_t = clientes_ativos.codigo_t
+        WHERE o.tenant_id IS NOT NULL
+        AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
-        -- Critério 2: Faturamento com competência efetiva no mês (produto HUB)
-        SELECT DISTINCT tf.cliente_fatu as codigo_t
-        FROM totvs_faturamento tf
-        JOIN planos p ON p.codigo_produto = tf.produto AND p.produto = 'HUB'
-        WHERE CAST(tf.val_total AS DECIMAL(14,2)) > 0
-        AND ${buildDuplicateExclusionSQL('tf')}
-        AND (${competEfetiva}) = '${competMes}'
-      ) clientes_ativos
-      JOIN organizacoes o ON o.codigo_t = clientes_ativos.codigo_t
-      WHERE o.tenant_id IS NOT NULL
-      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        -- Critério 3: GMV > 0 no mês (direto pelo tenant_id da organização)
+        SELECT DISTINCT o2.organizacao_id as org_id
+        FROM gmv_hub g
+        JOIN organizacoes o2 ON o2.tenant_id = g.tenant_id
+        WHERE g.mes = '${mesUpperStr}' AND g.ano = ${ano}
+        AND CAST(g.valor AS DECIMAL(14,2)) > 0
+        AND o2.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      ) all_orgs
     `));
 
     const total = Number((countResult as any)[0]?.[0]?.total || 0);
