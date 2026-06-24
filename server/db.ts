@@ -3727,16 +3727,20 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       GROUP BY o.organizacao_id
     ) mrr_agg ON mrr_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
-      SELECT organizacao_id, plano FROM (
-        SELECT 
-          o.organizacao_id,
-          p.plano,
-          ROW_NUMBER() OVER (PARTITION BY o.organizacao_id ORDER BY FIELD(ct.status_contrato, 'ATIVO', 'TROCADO', 'SUSPENSO', 'CANCELADO'), ct.data_assinatura_item DESC) as rn
-        FROM organizacoes o
-        JOIN contratos ct ON ct.codigo_t = o.codigo_t
-        JOIN planos p ON p.codigo_produto = ct.codigo_produto
-        WHERE o.tenant_id IS NOT NULL AND p.plano IS NOT NULL AND p.plano != ''
-      ) ranked WHERE rn = 1
+      SELECT organizacao_id, GROUP_CONCAT(plano ORDER BY FIELD(produto, 'ERP', 'HUB') SEPARATOR ' + ') as plano FROM (
+        SELECT organizacao_id, produto, plano FROM (
+          SELECT 
+            o.organizacao_id,
+            p.produto,
+            p.plano,
+            ROW_NUMBER() OVER (PARTITION BY o.organizacao_id, p.produto ORDER BY ct.data_assinatura_item DESC) as rn
+          FROM organizacoes o
+          JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
+          JOIN planos p ON p.codigo_produto = ct.codigo_produto
+          WHERE o.tenant_id IS NOT NULL AND p.plano IS NOT NULL AND p.plano != '' AND p.produto IN ('ERP', 'HUB')
+        ) ranked WHERE rn = 1
+      ) latest_per_product
+      GROUP BY organizacao_id
     ) plano_agg ON plano_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT tenant_id, SUM(gmv_total_rateado) as valor
