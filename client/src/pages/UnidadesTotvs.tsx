@@ -19,7 +19,7 @@ function OrgsListDialog({ open, onClose, unidadeCode, ano, mes }: { open: boolea
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Organizações Ativas — {mes}/{ano}</DialogTitle>
         </DialogHeader>
@@ -28,13 +28,32 @@ function OrgsListDialog({ open, onClose, unidadeCode, ano, mes }: { open: boolea
             {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
           </div>
         ) : orgs && orgs.length > 0 ? (
-          <div className="max-h-[400px] overflow-y-auto space-y-1">
-            {orgs.map((org: any) => (
-              <div key={org.organizacaoId} className="flex items-center gap-2 py-1.5 px-2 rounded hover:bg-muted/50 text-sm">
-                <Building2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                <span className="truncate">{org.nome || org.organizacaoId}</span>
-              </div>
-            ))}
+          <div className="max-h-[400px] overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-background border-b">
+                <tr className="text-left text-muted-foreground">
+                  <th className="py-2 px-2 font-medium">Organização</th>
+                  <th className="py-2 px-2 font-medium text-right">Faturamento</th>
+                  <th className="py-2 px-2 font-medium text-right">GMV</th>
+                  <th className="py-2 px-2 font-medium">ESN</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orgs.map((org: any) => (
+                  <tr key={org.organizacaoId} className="border-b last:border-0 hover:bg-muted/50">
+                    <td className="py-2 px-2">
+                      <div className="flex items-center gap-2">
+                        <Building2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                        <span className="truncate max-w-[200px]">{org.nome || org.organizacaoId}</span>
+                      </div>
+                    </td>
+                    <td className="py-2 px-2 text-right whitespace-nowrap">{formatCurrency(org.faturamento)}</td>
+                    <td className="py-2 px-2 text-right whitespace-nowrap">{formatCurrency(org.gmv)}</td>
+                    <td className="py-2 px-2 text-muted-foreground truncate max-w-[150px]">{org.esnNome || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground py-4 text-center">Nenhuma organização encontrada.</p>

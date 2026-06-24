@@ -1025,3 +1025,4 @@
 - [x] Unidades TOTVS: não mostrar contatos sem nenhuma organização ativa
 - [x] Unidades TOTVS: mesma regra de orgs ativas para os números nos cards (clientes, orgs, faturamento)
 - [x] Unidades TOTVS: mostrar telefone nos contatos
+- [x] Unidades TOTVS: dialog de orgs ativas por mês - mostrar Faturamento, GMV e ESN para cada organização

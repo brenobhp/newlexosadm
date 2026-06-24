@@ -7920,20 +7920,40 @@ export async function getOrgsByUnidadeAndMonth(unidadeCode: string, ano: number,
   if (!db) return [];
   const { sql } = await import("drizzle-orm");
 
-  // Get list of organizacoes that had receita in this month for this unidade
+  // Get orgs with receita, GMV and ESN for this unidade/month
   const [rows] = await db.execute(sql`
-    SELECT DISTINCT o.organizacao_id, o.organizacao as nome
+    SELECT 
+      o.organizacao_id,
+      o.organizacao as nome,
+      COALESCE(SUM(rc.valor), 0) as faturamento,
+      (
+        SELECT COALESCE(SUM(g.valor), 0)
+        FROM gmv_hub g
+        WHERE g.tenant_id = o.tenant_id
+          AND g.ano = ${ano} AND g.mes = ${mes}
+      ) as gmv,
+      (
+        SELECT ci.nome
+        FROM contatos_internos ci
+        INNER JOIN contatos_internos_clientes cic ON cic.contato_interno_id = ci.id
+        WHERE cic.codigo_t = o.codigo_t AND ci.cargo = 'ESN'
+        LIMIT 1
+      ) as esn_nome
     FROM receita_contabil rc
     INNER JOIN clientes c ON c.codigo_t = rc.codigo_t
     INNER JOIN organizacoes o ON o.codigo_t = rc.codigo_t
     WHERE c.unidade_venda_code = ${unidadeCode}
       AND rc.ano = ${ano} AND rc.mes = ${mes}
-    ORDER BY o.organizacao ASC
+    GROUP BY o.organizacao_id, o.organizacao, o.tenant_id, o.codigo_t
+    ORDER BY faturamento DESC
   `) as any;
 
   return rows.map((r: any) => ({
     organizacaoId: r.organizacao_id,
     nome: r.nome,
+    faturamento: Number(r.faturamento) || 0,
+    gmv: Number(r.gmv) || 0,
+    esnNome: r.esn_nome || null,
   }));
 }
 
