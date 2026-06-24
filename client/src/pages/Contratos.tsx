@@ -1847,6 +1847,12 @@ function ImportacaoContatosEmpoderaTab() {
       return;
     }
     if (data.jobId) setCurrentJobId(data.jobId);
+    if (data.success) {
+      // Job completed successfully - trigger refetch to detect completed status
+      jobProgress.refetch();
+      jobsList.refetch();
+      return;
+    }
     if (!data.success && data.error) {
       setIsGenerating(false);
       if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
