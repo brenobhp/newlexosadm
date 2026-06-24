@@ -8033,7 +8033,8 @@ export async function searchUnidadesByContatoOrName(query: string) {
 // ==================== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ====================
 
 /**
- * Organizações ativas por mês baseado APENAS em receita contábil ou faturamento no período.
+ * Organizações ativas por mês baseado em receita contábil ou faturamento no período.
+ * Filtra APENAS clientes que possuem contratos/faturamento com produto "HUB" (via tabela planos).
  * Critério: organização vinculada a cliente que teve receita_contabil.valor > 0 no mês
  *           OU faturamento (totvs_faturamento) com competência efetiva no mês.
  * Retorna: [{ mes: string, ano: number, ativos: number }]
@@ -8071,15 +8072,20 @@ export async function getOrgsAtivasPorMesReceitaFat() {
 
     const countResult = await db.execute(sql.raw(`
       SELECT COUNT(DISTINCT o.organizacao_id) as total FROM (
-        -- Critério 1: Receita contábil no mês
+        -- Critério 1: Receita contábil no mês (cliente com contrato/faturamento de produto HUB)
         SELECT DISTINCT rc.codigo_t
         FROM receita_contabil rc
         WHERE rc.mes = '${mesUpperStr}' AND rc.ano = ${ano}
         AND CAST(rc.valor AS DECIMAL(14,2)) > 0
+        AND (
+          EXISTS (SELECT 1 FROM contratos ct JOIN planos p ON p.codigo_produto = ct.codigo_produto WHERE ct.codigo_t = rc.codigo_t AND p.produto = 'HUB')
+          OR EXISTS (SELECT 1 FROM totvs_faturamento tf2 JOIN planos p2 ON p2.codigo_produto = tf2.produto WHERE tf2.cliente_fatu = rc.codigo_t AND p2.produto = 'HUB')
+        )
         UNION
-        -- Critério 2: Faturamento com competência efetiva no mês
+        -- Critério 2: Faturamento com competência efetiva no mês (produto HUB)
         SELECT DISTINCT tf.cliente_fatu as codigo_t
         FROM totvs_faturamento tf
+        JOIN planos p ON p.codigo_produto = tf.produto AND p.produto = 'HUB'
         WHERE CAST(tf.val_total AS DECIMAL(14,2)) > 0
         AND ${buildDuplicateExclusionSQL('tf')}
         AND (${competEfetiva}) = '${competMes}'
@@ -8101,6 +8107,7 @@ export async function getOrgsAtivasPorMesReceitaFat() {
 /**
  * ERPs ativos por mês = número de clientes distintos (codigo_t / cliente_fatu)
  * que tiveram receita contábil > 0 OU faturamento com competência efetiva no mês.
+ * Filtra APENAS clientes com contratos/faturamento de produto "ERP" (via tabela planos).
  * NÃO depende de ter organização vinculada.
  * Retorna: [{ mes: string, ano: number, ativos: number }]
  */
@@ -8136,15 +8143,20 @@ export async function getErpsAtivosPorMes() {
 
     const countResult = await db.execute(sql.raw(`
       SELECT COUNT(*) as total FROM (
-        -- Critério 1: Receita contábil no mês
+        -- Critério 1: Receita contábil no mês (cliente com contrato/faturamento de produto ERP)
         SELECT DISTINCT rc.codigo_t
         FROM receita_contabil rc
         WHERE rc.mes = '${mesUpperStr}' AND rc.ano = ${ano}
         AND CAST(rc.valor AS DECIMAL(14,2)) > 0
+        AND (
+          EXISTS (SELECT 1 FROM contratos ct JOIN planos p ON p.codigo_produto = ct.codigo_produto WHERE ct.codigo_t = rc.codigo_t AND p.produto = 'ERP')
+          OR EXISTS (SELECT 1 FROM totvs_faturamento tf2 JOIN planos p2 ON p2.codigo_produto = tf2.produto WHERE tf2.cliente_fatu = rc.codigo_t AND p2.produto = 'ERP')
+        )
         UNION
-        -- Critério 2: Faturamento com competência efetiva no mês
+        -- Critério 2: Faturamento com competência efetiva no mês (produto ERP)
         SELECT DISTINCT tf.cliente_fatu as codigo_t
         FROM totvs_faturamento tf
+        JOIN planos p ON p.codigo_produto = tf.produto AND p.produto = 'ERP'
         WHERE CAST(tf.val_total AS DECIMAL(14,2)) > 0
         AND ${buildDuplicateExclusionSQL('tf')}
         AND (${competEfetiva}) = '${competMes}'

@@ -1031,3 +1031,4 @@
 - [x] Analytics aba HUB: novo gráfico "Organizações Ativas por Mês" (orgs vinculadas a clientes com receita contábil ou faturamento no período)
 - [x] Analytics nova aba ERP: gráfico "ERPs Ativos por Mês" (clientes distintos com receita contábil ou faturamento no período, independente de organização)
 - [x] Organizações Hub: incluir coluna Receita Contábil nos dados copiados quando "Exibir Receita Contábil" estiver marcada
+- [x] Analytics: gráfico Orgs Ativas (aba HUB) deve considerar apenas clientes com produto "HUB" (via planos); gráfico ERPs Ativos (aba ERP) deve considerar apenas clientes com produto "ERP"
