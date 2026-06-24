@@ -1035,3 +1035,4 @@
 - [x] Analytics aba HUB: Orgs Ativas por Mês agora também considera GMV > 0 no mês como critério de org ativa
 - [x] Fix: Gráfico Orgs Ativas usava tabela gmv_hub (vazia) para critério GMV; corrigido para usar vendas_diarias.gmv_total_rateado (mesma fonte da tela Org Hub)
 - [x] Organizações Hub: coluna Plano deve exibir o plano mais recente de cada produto (ERP e HUB) concatenados com " + "
+- [x] Analytics aba HUB: remover gráfico antigo "Organizações Hub Ativas por Mês" e mover o novo gráfico "Organizações Ativas por Mês (Receita/Faturamento/GMV)" para o topo da aba com funcionalidade de clique para ver variação

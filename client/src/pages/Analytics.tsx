@@ -200,7 +200,6 @@ export default function Analytics() {
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
   const { data: gmvByCanalTimeline, isLoading: loadingGmvTimeline } = trpc.analytics.hubGmvByCanalTimeline.useQuery();
   const { data: clientesByCanal, isLoading: loadingClientesCanal } = trpc.analytics.hubClientesByCanal.useQuery();
-  const { data: clientesAtivosPorMes, isLoading: loadingAtivosHubMes } = trpc.analytics.hubClientesAtivosPorMes.useQuery();
   const { data: hubVariacaoData, isLoading: loadingHubVariacao } = trpc.analytics.hubVariacaoAtivosMensal.useQuery(
     { mes: hubVariacaoMes?.mes || '', ano: hubVariacaoMes?.ano || 2026 },
     { enabled: !!hubVariacaoMes }
@@ -1091,6 +1090,70 @@ export default function Analytics() {
 
         {/* ==================== ABA HUB ==================== */}
         <TabsContent value="hub" className="space-y-6 mt-4">
+          {/* ===== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ===== */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Organizações Ativas por Mês (Receita/Faturamento/GMV)</CardTitle>
+              <p className="text-xs text-muted-foreground">Organizações vinculadas a clientes com receita contábil, faturamento HUB ou GMV no período (a partir de Jan/2026)</p>
+            </CardHeader>
+            <CardContent>
+              {loadingOrgsAtivasRF ? (
+                <Skeleton className="h-[300px] w-full" />
+              ) : (() => {
+                const data = (orgsAtivasReceitaFat || []) as { mes: string; ano: number; ativos: number }[];
+                if (data.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+                const chartData = data.map((d, idx) => {
+                  const prev = idx > 0 ? data[idx - 1].ativos : null;
+                  const variacao = prev !== null ? d.ativos - prev : null;
+                  return {
+                    label: `${d.mes}/${String(d.ano).slice(2)}`,
+                    ativos: d.ativos,
+                    mes: d.mes,
+                    ano: d.ano,
+                    variacao,
+                  };
+                });
+                return (
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-2 text-center">Clique em uma barra para ver quem entrou e saiu</p>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <BarChart data={chartData} onClick={(e: any) => {
+                        if (e && e.activePayload && e.activePayload[0]) {
+                          const d = e.activePayload[0].payload;
+                          setHubVariacaoMes({ mes: d.mes, ano: d.ano });
+                        }
+                      }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          content={({ active, payload, label }: any) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const d = payload[0].payload;
+                            return (
+                              <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
+                                <p className="font-medium text-sm">{label}</p>
+                                <p className="text-sm mt-1">Organizações Ativas: <span className="font-mono font-semibold">{d.ativos}</span></p>
+                                {d.variacao !== null && (
+                                  <p className={`text-sm mt-1 font-medium ${d.variacao >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                    Variação: {d.variacao >= 0 ? '+' : ''}{d.variacao}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar dataKey="ativos" fill="#0099CC" radius={[4, 4, 0, 0]} className="cursor-pointer">
+                          <LabelList dataKey="ativos" position="top" style={{ fontSize: 11, fontWeight: 600, fill: '#333' }} />
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                );
+              })()}
+            </CardContent>
+          </Card>
+
           {/* ===== GMV POR MÊS - BARRAS EMPILHADAS + YoY SSS ===== */}
           <Card>
             <CardHeader className="pb-3">
@@ -1416,67 +1479,7 @@ export default function Analytics() {
             </CardContent>
           </Card>
 
-          {/* ===== CLIENTES ATIVOS HUB POR MÊS ===== */}
-          <Card className="mt-8">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Organizações Hub Ativas por Mês</CardTitle>
-              <p className="text-xs text-muted-foreground">Organizações com pedidos, faturamento ou contrato pai ativo no mês (a partir de Jan/2026)</p>
-            </CardHeader>
-            <CardContent>
-              {loadingAtivosHubMes ? (
-                <Skeleton className="h-[300px] w-full" />
-              ) : (() => {
-                const data = (clientesAtivosPorMes || []) as { mes: string; ano: number; ativos: number }[];
-                if (data.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
-                const chartData = data.map((d, idx) => {
-                  const prev = idx > 0 ? data[idx - 1].ativos : null;
-                  const variacao = prev !== null ? d.ativos - prev : null;
-                  return {
-                    label: `${d.mes}/${String(d.ano).slice(2)}`,
-                    ativos: d.ativos,
-                    mes: d.mes,
-                    ano: d.ano,
-                    variacao,
-                  };
-                });
-                return (
-                  <div>
-                    <p className="text-xs text-muted-foreground mb-2 text-center">Clique em uma barra para ver quem entrou e saiu</p>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={chartData} onClick={(e: any) => {
-                        if (e && e.activePayload && e.activePayload[0]) {
-                          const d = e.activePayload[0].payload;
-                          setHubVariacaoMes({ mes: d.mes, ano: d.ano });
-                        }
-                      }}>
-                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} />
-                        <Tooltip
-                          content={({ active, payload, label }: any) => {
-                            if (!active || !payload || !payload.length) return null;
-                            const d = payload[0].payload;
-                            return (
-                              <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
-                                <p className="font-medium text-sm">{label}</p>
-                                <p className="text-sm mt-1">Organizações Ativas: <span className="font-mono font-semibold">{d.ativos}</span></p>
-                                {d.variacao !== null && (
-                                  <p className={`text-sm mt-1 font-medium ${d.variacao >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                    Variação: {d.variacao >= 0 ? '+' : ''}{d.variacao}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          }}
-                        />
-                        <Bar dataKey="ativos" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} className="cursor-pointer" />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                );
-              })()}
-            </CardContent>
-          </Card>
+
 
           {/* ===== GRÁFICOS POR CANAL ===== */}
           <div className="mt-8">
@@ -1698,59 +1701,6 @@ export default function Analytics() {
             </Card>
           </div>
 
-          {/* ===== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ===== */}
-          <Card className="mt-8">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Organizações Ativas por Mês (Receita/Faturamento)</CardTitle>
-              <p className="text-xs text-muted-foreground">Organizações vinculadas a clientes que tiveram receita contábil ou faturamento no período</p>
-            </CardHeader>
-            <CardContent>
-              {loadingOrgsAtivasRF ? (
-                <Skeleton className="h-[300px] w-full" />
-              ) : (() => {
-                const data = (orgsAtivasReceitaFat || []) as { mes: string; ano: number; ativos: number }[];
-                if (data.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
-                const chartData = data.map((d, idx) => {
-                  const prev = idx > 0 ? data[idx - 1].ativos : null;
-                  const variacao = prev !== null ? d.ativos - prev : null;
-                  return {
-                    label: `${d.mes}/${String(d.ano).slice(2)}`,
-                    ativos: d.ativos,
-                    variacao,
-                  };
-                });
-                return (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip
-                        content={({ active, payload, label }: any) => {
-                          if (!active || !payload || !payload.length) return null;
-                          const d = payload[0].payload;
-                          return (
-                            <div className="bg-background border border-border rounded-lg p-3 shadow-lg">
-                              <p className="font-medium text-sm">{label}</p>
-                              <p className="text-sm mt-1">Organizações Ativas: <span className="font-mono font-semibold">{d.ativos}</span></p>
-                              {d.variacao !== null && (
-                                <p className={`text-sm mt-1 font-medium ${d.variacao >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                  Variação: {d.variacao >= 0 ? '+' : ''}{d.variacao}
-                                </p>
-                              )}
-                            </div>
-                          );
-                        }}
-                      />
-                      <Bar dataKey="ativos" fill="#0099CC" radius={[4, 4, 0, 0]}>
-                        <LabelList dataKey="ativos" position="top" style={{ fontSize: 11, fontWeight: 600, fill: '#333' }} />
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                );
-              })()}
-            </CardContent>
-          </Card>
         </TabsContent>
 
         {/* ==================== ABA ERP ==================== */}
