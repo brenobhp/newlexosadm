@@ -8098,12 +8098,12 @@ export async function getOrgsAtivasPorMesReceitaFat() {
         WHERE o.tenant_id IS NOT NULL
         AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
         UNION
-        -- Critério 3: GMV > 0 no mês (direto pelo tenant_id da organização)
+        -- Critério 3: GMV > 0 no mês (via vendas_diarias pelo tenant_id da organização)
         SELECT DISTINCT o2.organizacao_id as org_id
-        FROM gmv_hub g
-        JOIN organizacoes o2 ON o2.tenant_id = g.tenant_id
-        WHERE g.mes = '${mesUpperStr}' AND g.ano = ${ano}
-        AND CAST(g.valor AS DECIMAL(14,2)) > 0
+        FROM vendas_diarias vd
+        JOIN organizacoes o2 ON o2.tenant_id = vd.tenant_id
+        WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mesNum).padStart(2, '0')}'
+        AND vd.gmv_total_rateado > 0
         AND o2.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       ) all_orgs
     `));
