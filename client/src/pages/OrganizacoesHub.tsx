@@ -357,7 +357,7 @@ export default function OrganizacoesHub() {
       // Fetch emails map for all organizations
       const emailsMap = await trpcUtils.contatos_crud.emailsMap.fetch();
 
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, 'Clientes', 'Códigos Clientes', 'E-mails', 'Última Atividade', 'Inconsistências'];
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'E-mails', 'Última Atividade', 'Inconsistências'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const tags: string[] = [];
@@ -385,6 +385,7 @@ export default function OrganizacoesHub() {
           org.mrr ? String(Number(org.mrr).toFixed(2)).replace('.', ',') : '0',
           org.ultimo_gmv ? String(Number(org.ultimo_gmv).toFixed(2)).replace('.', ',') : '0',
           org.faturamento ? String(Number(org.faturamento).toFixed(2)).replace('.', ',') : '0',
+          ...(showReceitaCol ? [org.receita_contabil ? String(Number(org.receita_contabil).toFixed(2)).replace('.', ',') : '0'] : []),
           String(org.total_clientes || 0),
           org.codigos_clientes || '',
           emailsMap[org.organizacao_id] || '',
