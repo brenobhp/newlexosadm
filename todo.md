@@ -1028,3 +1028,5 @@
 - [x] Unidades TOTVS: dialog de orgs ativas por mês - mostrar Faturamento, GMV e ESN para cada organização
 - [x] Fix: paginação da lista de clientes no job de contatos (não dependia de totalEstimate, agora pagina até página vazia com maxPages=50)
 - [x] Fix: Progresso da importação de contatos não atualiza (processed_clients/total_records ficam em 0) — extensão usa endpoint errado (clientes-extension em vez de contatos-extension) para create-job/complete-job e não envia jobId no receive-batch
+- [x] Analytics aba HUB: novo gráfico "Organizações Ativas por Mês" (orgs vinculadas a clientes com receita contábil ou faturamento no período)
+- [x] Analytics nova aba ERP: gráfico "ERPs Ativos por Mês" (clientes distintos com receita contábil ou faturamento no período, independente de organização)

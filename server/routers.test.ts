@@ -1053,3 +1053,41 @@ describe("admin.excecoesCompetencia procedures", () => {
     await expect(userCaller.admin.excecoesCompetencia.list()).rejects.toThrow();
   });
 });
+
+describe("analytics.hubOrgsAtivasPorMesReceitaFat endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access hubOrgsAtivasPorMesReceitaFat", async () => {
+    const result = await userCaller.analytics.hubOrgsAtivasPorMesReceitaFat();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("mes");
+      expect(result[0]).toHaveProperty("ano");
+      expect(result[0]).toHaveProperty("ativos");
+    }
+  });
+
+  it("unauthenticated user cannot access hubOrgsAtivasPorMesReceitaFat", async () => {
+    await expect(unauthCaller.analytics.hubOrgsAtivasPorMesReceitaFat()).rejects.toThrow();
+  });
+});
+
+describe("analytics.erpsAtivosPorMes endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("authenticated user can access erpsAtivosPorMes", async () => {
+    const result = await userCaller.analytics.erpsAtivosPorMes();
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("mes");
+      expect(result[0]).toHaveProperty("ano");
+      expect(result[0]).toHaveProperty("ativos");
+    }
+  });
+
+  it("unauthenticated user cannot access erpsAtivosPorMes", async () => {
+    await expect(unauthCaller.analytics.erpsAtivosPorMes()).rejects.toThrow();
+  });
+});

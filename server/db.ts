@@ -8028,3 +8028,132 @@ export async function searchUnidadesByContatoOrName(query: string) {
     name: r.name,
   }));
 }
+
+
+// ==================== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ====================
+
+/**
+ * Organizações ativas por mês baseado APENAS em receita contábil ou faturamento no período.
+ * Critério: organização vinculada a cliente que teve receita_contabil.valor > 0 no mês
+ *           OU faturamento (totvs_faturamento) com competência efetiva no mês.
+ * Retorna: [{ mes: string, ano: number, ativos: number }]
+ */
+export async function getOrgsAtivasPorMesReceitaFat() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
+
+  // Gerar lista de meses de Jan/2026 até o mês atual
+  const mesesNomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const mesesUpper = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  const periods: { mes: string; ano: number; mesNum: number }[] = [];
+  for (let ano = 2026; ano <= currentYear; ano++) {
+    const endMonth = ano === currentYear ? currentMonth : 12;
+    for (let m = 1; m <= endMonth; m++) {
+      periods.push({ mes: mesesNomes[m - 1], ano, mesNum: m });
+    }
+  }
+
+  if (periods.length === 0) return [];
+
+  const results: { mes: string; ano: number; ativos: number }[] = [];
+
+  for (const period of periods) {
+    const { mes, ano, mesNum } = period;
+    const competMes = `${String(mesNum).padStart(2, '0')}/${ano}`;
+    const mesUpperStr = mesesUpper[mesNum - 1];
+
+    const countResult = await db.execute(sql.raw(`
+      SELECT COUNT(DISTINCT o.organizacao_id) as total FROM (
+        -- Critério 1: Receita contábil no mês
+        SELECT DISTINCT rc.codigo_t
+        FROM receita_contabil rc
+        WHERE rc.mes = '${mesUpperStr}' AND rc.ano = ${ano}
+        AND CAST(rc.valor AS DECIMAL(14,2)) > 0
+        UNION
+        -- Critério 2: Faturamento com competência efetiva no mês
+        SELECT DISTINCT tf.cliente_fatu as codigo_t
+        FROM totvs_faturamento tf
+        WHERE CAST(tf.val_total AS DECIMAL(14,2)) > 0
+        AND ${buildDuplicateExclusionSQL('tf')}
+        AND (${competEfetiva}) = '${competMes}'
+      ) clientes_ativos
+      JOIN organizacoes o ON o.codigo_t = clientes_ativos.codigo_t
+      WHERE o.tenant_id IS NOT NULL
+      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+    `));
+
+    const total = Number((countResult as any)[0]?.[0]?.total || 0);
+    results.push({ mes, ano, ativos: total });
+  }
+
+  return results;
+}
+
+// ==================== ERPs ATIVOS POR MÊS (CLIENTES COM RECEITA OU FATURAMENTO) ====================
+
+/**
+ * ERPs ativos por mês = número de clientes distintos (codigo_t / cliente_fatu)
+ * que tiveram receita contábil > 0 OU faturamento com competência efetiva no mês.
+ * NÃO depende de ter organização vinculada.
+ * Retorna: [{ mes: string, ano: number, ativos: number }]
+ */
+export async function getErpsAtivosPorMes() {
+  const db = await getDb();
+  if (!db) return [];
+
+  const excecoesSet = await getExcecoesCompetenciaSet();
+  const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
+
+  const mesesNomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const mesesUpper = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  const periods: { mes: string; ano: number; mesNum: number }[] = [];
+  for (let ano = 2026; ano <= currentYear; ano++) {
+    const endMonth = ano === currentYear ? currentMonth : 12;
+    for (let m = 1; m <= endMonth; m++) {
+      periods.push({ mes: mesesNomes[m - 1], ano, mesNum: m });
+    }
+  }
+
+  if (periods.length === 0) return [];
+
+  const results: { mes: string; ano: number; ativos: number }[] = [];
+
+  for (const period of periods) {
+    const { mes, ano, mesNum } = period;
+    const competMes = `${String(mesNum).padStart(2, '0')}/${ano}`;
+    const mesUpperStr = mesesUpper[mesNum - 1];
+
+    const countResult = await db.execute(sql.raw(`
+      SELECT COUNT(*) as total FROM (
+        -- Critério 1: Receita contábil no mês
+        SELECT DISTINCT rc.codigo_t
+        FROM receita_contabil rc
+        WHERE rc.mes = '${mesUpperStr}' AND rc.ano = ${ano}
+        AND CAST(rc.valor AS DECIMAL(14,2)) > 0
+        UNION
+        -- Critério 2: Faturamento com competência efetiva no mês
+        SELECT DISTINCT tf.cliente_fatu as codigo_t
+        FROM totvs_faturamento tf
+        WHERE CAST(tf.val_total AS DECIMAL(14,2)) > 0
+        AND ${buildDuplicateExclusionSQL('tf')}
+        AND (${competEfetiva}) = '${competMes}'
+      ) clientes_ativos
+    `));
+
+    const total = Number((countResult as any)[0]?.[0]?.total || 0);
+    results.push({ mes, ano, ativos: total });
+  }
+
+  return results;
+}
