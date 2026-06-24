@@ -1026,3 +1026,4 @@
 - [x] Unidades TOTVS: mesma regra de orgs ativas para os números nos cards (clientes, orgs, faturamento)
 - [x] Unidades TOTVS: mostrar telefone nos contatos
 - [x] Unidades TOTVS: dialog de orgs ativas por mês - mostrar Faturamento, GMV e ESN para cada organização
+- [x] Fix: paginação da lista de clientes no job de contatos (não dependia de totalEstimate, agora pagina até página vazia com maxPages=50)
