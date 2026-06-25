@@ -1100,7 +1100,8 @@ export default function Analytics() {
               {loadingOrgsAtivasRF ? (
                 <Skeleton className="h-[300px] w-full" />
               ) : (() => {
-                const data = (orgsAtivasReceitaFat || []) as { mes: string; ano: number; ativos: number }[];
+                const rawData = (orgsAtivasReceitaFat || []) as { mes: string; ano: number; ativos: number }[];
+                const data = rawData.filter(d => d.ativos > 0);
                 if (data.length === 0) return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
                 const chartData = data.map((d, idx) => {
                   const prev = idx > 0 ? data[idx - 1].ativos : null;
@@ -1117,7 +1118,7 @@ export default function Analytics() {
                   <div>
                     <p className="text-xs text-muted-foreground mb-2 text-center">Clique em uma barra para ver quem entrou e saiu</p>
                     <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={chartData} onClick={(e: any) => {
+                      <BarChart data={chartData} margin={{ top: 20, right: 10, left: 10, bottom: 0 }} onClick={(e: any) => {
                         if (e && e.activePayload && e.activePayload[0]) {
                           const d = e.activePayload[0].payload;
                           setHubVariacaoMes({ mes: d.mes, ano: d.ano });
