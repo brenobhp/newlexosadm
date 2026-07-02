@@ -103,6 +103,7 @@ import {
   getGmvMensalSegmentado,
   getGmvOrganizacoesMensal,
   getGmvByMarketplace,
+  getPedidosPorMesHub,
   getOrgsAtivasPorMesReceitaFat,
   getErpsAtivosPorMes,
   createImportJob,
@@ -836,6 +837,9 @@ export const appRouter = router({
     }),
     erpsAtivosPorMes: protectedProcedure.query(async () => {
       return getErpsAtivosPorMes();
+    }),
+    hubPedidosPorMes: protectedProcedure.query(async () => {
+      return getPedidosPorMesHub();
     }),
   }),
 

@@ -209,6 +209,7 @@ export default function Analytics() {
   const { data: gmvSegmentado, isLoading: loadingGmvSegmentado } = trpc.analytics.hubGmvMensalSegmentado.useQuery();
   const { data: orgsAtivasReceitaFat, isLoading: loadingOrgsAtivasRF } = trpc.analytics.hubOrgsAtivasPorMesReceitaFat.useQuery();
   const { data: erpsAtivosPorMes, isLoading: loadingErpsAtivos } = trpc.analytics.erpsAtivosPorMes.useQuery();
+  const { data: pedidosPorMes, isLoading: loadingPedidosMes } = trpc.analytics.hubPedidosPorMes.useQuery();
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -1271,6 +1272,114 @@ export default function Analytics() {
                         A linha YoY Same Store Sales aparecerá quando houver dados do mesmo mês no ano anterior para comparação.
                       </p>
                     )}
+                  </div>
+                );
+              })()}
+            </CardContent>
+          </Card>
+
+          {/* Pedidos por Mês */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Pedidos por Mês</CardTitle>
+              <p className="text-xs text-muted-foreground">Total de pedidos processados por mês com indicadores MoM e YoY</p>
+            </CardHeader>
+            <CardContent>
+              {loadingPedidosMes ? (
+                <Skeleton className="h-[350px] w-full" />
+              ) : (() => {
+                if (!pedidosPorMes || pedidosPorMes.length === 0) {
+                  return <p className="text-muted-foreground text-center py-8">Nenhum dado disponível</p>;
+                }
+                const chartData = pedidosPorMes.map((item: any, idx: number) => {
+                  const prev = idx > 0 ? pedidosPorMes[idx - 1] : null;
+                  const mom = prev ? ((item.pedidos - prev.pedidos) / prev.pedidos * 100) : null;
+                  // YoY: buscar mesmo mês no ano anterior
+                  const [ano, m] = item.mes.split('-');
+                  const yoyMes = `${parseInt(ano) - 1}-${m}`;
+                  const yoyItem = pedidosPorMes.find((p: any) => p.mes === yoyMes);
+                  const yoy = yoyItem ? ((item.pedidos - yoyItem.pedidos) / yoyItem.pedidos * 100) : null;
+                  return {
+                    label: formatMonthLabel(item.mes),
+                    mes: item.mes,
+                    pedidos: item.pedidos,
+                    mom,
+                    yoy,
+                  };
+                });
+                return (
+                  <div>
+                    <ResponsiveContainer width="100%" height={350}>
+                      <ComposedChart data={chartData} margin={{ top: 20, right: 60, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis
+                          yAxisId="left"
+                          tickFormatter={(v) => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v.toString()}
+                          tick={{ fontSize: 11 }}
+                          width={60}
+                        />
+                        <YAxis
+                          yAxisId="right"
+                          orientation="right"
+                          tickFormatter={(v) => `${v}%`}
+                          tick={{ fontSize: 11 }}
+                          width={50}
+                        />
+                        <Tooltip
+                          content={({ active, payload, label }: any) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const d = payload[0]?.payload;
+                            return (
+                              <div className="bg-background border border-border rounded-lg p-3 shadow-lg min-w-[180px]">
+                                <p className="font-medium text-sm mb-2">{label}</p>
+                                <p className="text-sm">Pedidos: <span className="font-semibold">{d.pedidos?.toLocaleString('pt-BR')}</span></p>
+                                {d.mom !== null && (
+                                  <p className={`text-sm ${d.mom >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                    MoM: {d.mom >= 0 ? '+' : ''}{d.mom.toFixed(1)}%
+                                  </p>
+                                )}
+                                {d.yoy !== null && (
+                                  <p className={`text-sm ${d.yoy >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>
+                                    YoY: {d.yoy >= 0 ? '+' : ''}{d.yoy.toFixed(1)}%
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend />
+                        <Bar yAxisId="left" dataKey="pedidos" name="Pedidos" fill="#6366f1" radius={[4, 4, 0, 0]}>
+                          <LabelList
+                            dataKey="pedidos"
+                            position="top"
+                            formatter={(v: number) => v >= 1000 ? `${(v/1000).toFixed(1)}k` : v.toString()}
+                            style={{ fontSize: 10, fontWeight: 600, fill: '#333' }}
+                          />
+                        </Bar>
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="mom"
+                          stroke="#10b981"
+                          strokeWidth={2}
+                          dot={{ r: 3, fill: '#10b981' }}
+                          name="MoM %"
+                          connectNulls={false}
+                        />
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="yoy"
+                          stroke="#f59e0b"
+                          strokeWidth={2}
+                          strokeDasharray="5 5"
+                          dot={{ r: 3, fill: '#f59e0b' }}
+                          name="YoY %"
+                          connectNulls={false}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
                   </div>
                 );
               })()}

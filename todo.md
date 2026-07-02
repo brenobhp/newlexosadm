@@ -1044,3 +1044,4 @@
 - [x] GMV por Marketplace: filtro por faixa de valor
 - [x] GMV por Marketplace: filtro por nome da organização
 - [x] GMV por Marketplace: botão copiar para área de transferência (formato planilha)
+- [x] Analytics aba HUB: gráfico de Pedidos por Mês abaixo do gráfico de GMV, com indicadores MoM e YoY

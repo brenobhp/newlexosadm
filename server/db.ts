@@ -7478,6 +7478,29 @@ export async function getGmvOrganizacoesMensal(): Promise<{
 }
 
 
+// ========== PEDIDOS POR MÊS HUB ==========
+export async function getPedidosPorMesHub(): Promise<Array<{ mes: string; pedidos: number }>> {
+  const db = await getDb();
+  if (!db) return [];
+
+  const [rows] = await db.execute(sql.raw(`
+    SELECT 
+      DATE_FORMAT(vd.dia, '%Y-%m') as mes,
+      SUM(vd.pedidos) as pedidos
+    FROM vendas_diarias vd
+    WHERE vd.dia >= '2025-01-01'
+    GROUP BY DATE_FORMAT(vd.dia, '%Y-%m')
+    HAVING SUM(vd.pedidos) > 0
+    ORDER BY mes
+  `));
+
+  return (rows as unknown as any[]).map((r: any) => ({
+    mes: r.mes as string,
+    pedidos: Number(r.pedidos),
+  }));
+}
+
+
 // ========== GMV POR MARKETPLACE ==========
 export async function getGmvByMarketplace(mes: string): Promise<{
   organizacoes: Array<{
