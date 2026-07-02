@@ -9,10 +9,18 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ArrowUpDown, ArrowUp, ArrowDown, ClipboardCopy, Filter } from "lucide-react";
 import { toast } from "sonner";
 
 type ViewMode = "gmv" | "pedidos";
+type TabView = "historico" | "marketplace";
 type SortDir = "asc" | "desc";
 type SortMode = "valor" | "mom" | "yoy";
 
@@ -80,6 +88,35 @@ function getYoY(org: any, mes: string, meses: string[], viewMode: ViewMode): num
 }
 
 export default function GmvOrganizacoes() {
+  const [tabView, setTabView] = useState<TabView>("historico");
+
+  return (
+    <div className="space-y-4">
+      {/* Toggle Histórico / Marketplace */}
+      <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
+          <button
+            onClick={() => setTabView("historico")}
+            className={`px-4 py-1.5 text-xs font-medium rounded-md transition-all ${tabView === "historico" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            Histórico de GMV
+          </button>
+          <button
+            onClick={() => setTabView("marketplace")}
+            className={`px-4 py-1.5 text-xs font-medium rounded-md transition-all ${tabView === "marketplace" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            GMV por Marketplace
+          </button>
+        </div>
+      </div>
+
+      {tabView === "historico" ? <HistoricoGmv /> : <MarketplaceView />}
+    </div>
+  );
+}
+
+// ===== VISÃO HISTÓRICO (componente original) =====
+function HistoricoGmv() {
   const { data, isLoading } = trpc.analytics.gmvOrganizacoesMensal.useQuery();
   const [viewMode, setViewMode] = useState<ViewMode>("gmv");
   const [sort, setSort] = useState<ColumnSort>({ column: "2026-05", mode: "valor", dir: "desc" });
@@ -88,7 +125,6 @@ export default function GmvOrganizacoes() {
 
   const meses = useMemo(() => data?.mesesDisponiveis || [], [data]);
 
-  // Set initial sort to last month when data loads
   useMemo(() => {
     if (meses.length > 0 && sort.column === "2026-05" && !meses.includes("2026-05")) {
       setSort({ column: meses[meses.length - 1], mode: "valor", dir: "desc" });
@@ -97,16 +133,13 @@ export default function GmvOrganizacoes() {
 
   const processedData = useMemo(() => {
     if (!data) return [];
-
     let rows = [...data.organizacoes];
 
-    // Filtro por nome
     if (nameFilter) {
       const lower = nameFilter.toLowerCase();
       rows = rows.filter((r) => r.nome.toLowerCase().includes(lower));
     }
 
-    // Aplicar filtros de coluna
     for (const f of filters) {
       if (f.type === "range") {
         rows = rows.filter((r) => {
@@ -132,15 +165,12 @@ export default function GmvOrganizacoes() {
       }
     }
 
-    // Ordenação
     rows.sort((a, b) => {
       const { column, mode, dir } = sort;
-
       if (column === "nome") {
         const cmp = a.nome.toLowerCase().localeCompare(b.nome.toLowerCase());
         return dir === "asc" ? cmp : -cmp;
       }
-
       let valA = 0, valB = 0;
       if (mode === "valor") {
         valA = getVal(a, column, viewMode);
@@ -152,7 +182,6 @@ export default function GmvOrganizacoes() {
         valA = getYoY(a, column, meses, viewMode) ?? -9999;
         valB = getYoY(b, column, meses, viewMode) ?? -9999;
       }
-
       return dir === "asc" ? valA - valB : valB - valA;
     });
 
@@ -194,12 +223,8 @@ export default function GmvOrganizacoes() {
   if (isLoading) {
     return (
       <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-48" />
-        </CardHeader>
-        <CardContent>
-          <Skeleton className="h-[500px] w-full" />
-        </CardContent>
+        <CardHeader><Skeleton className="h-6 w-48" /></CardHeader>
+        <CardContent><Skeleton className="h-[500px] w-full" /></CardContent>
       </Card>
     );
   }
@@ -225,7 +250,6 @@ export default function GmvOrganizacoes() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {/* Toggle GMV / Pedidos */}
             <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
               <button
                 onClick={() => setViewMode("gmv")}
@@ -248,7 +272,6 @@ export default function GmvOrganizacoes() {
         </div>
       </CardHeader>
       <CardContent>
-        {/* Filtros ativos */}
         <div className="flex items-center gap-2 mb-3 flex-wrap">
           <Input
             placeholder="Filtrar por nome..."
@@ -277,19 +300,16 @@ export default function GmvOrganizacoes() {
           )}
         </div>
 
-        {/* Tabela */}
         <div className="overflow-auto max-h-[70vh] border rounded-lg">
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-background z-10 border-b">
               <tr>
-                {/* Nome */}
                 <th className="text-left py-2 px-3 font-medium min-w-[200px] sticky left-0 bg-background z-20 border-r">
                   <button onClick={() => handleSort("nome", "valor")} className="flex items-center gap-1 hover:text-primary">
                     Organização
                     {sort.column === "nome" ? (sort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
                   </button>
                 </th>
-                {/* Meses */}
                 {meses.map((mes, idx) => (
                   <th key={mes} className="text-right py-2 px-2 font-medium min-w-[110px]">
                     <ColumnHeader
@@ -308,16 +328,13 @@ export default function GmvOrganizacoes() {
             <tbody>
               {processedData.map((org) => (
                 <tr key={org.organizacaoId} className="border-b border-border/30 hover:bg-accent/20 transition-colors">
-                  {/* Nome */}
                   <td className="py-2 px-3 font-medium sticky left-0 bg-background z-10 border-r truncate max-w-[250px]" title={org.nome}>
                     {org.nome}
                   </td>
-                  {/* Meses */}
                   {meses.map((mes) => {
                     const val = getVal(org, mes, viewMode);
                     const mom = getMoM(org, mes, meses, viewMode);
                     const yoy = getYoY(org, mes, meses, viewMode);
-
                     return (
                       <td key={mes} className="text-right py-2 px-2 font-mono">
                         {val > 0 ? (
@@ -354,7 +371,291 @@ export default function GmvOrganizacoes() {
   );
 }
 
-// ===== Column Header Component =====
+// ===== VISÃO MARKETPLACE =====
+function MarketplaceView() {
+  const [viewMode, setViewMode] = useState<ViewMode>("gmv");
+  const [selectedMes, setSelectedMes] = useState<string>("");
+  const [nameFilter, setNameFilter] = useState("");
+  const [sortCol, setSortCol] = useState<string>("total");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [filterMin, setFilterMin] = useState("");
+  const [filterMax, setFilterMax] = useState("");
+  const [filterColumn, setFilterColumn] = useState<string>("");
+
+  // Primeiro busca com mês vazio para pegar meses disponíveis, depois com o mês selecionado
+  const initialQuery = trpc.analytics.gmvByMarketplace.useQuery(
+    { mes: selectedMes || "2026-01" },
+    { enabled: selectedMes === "" }
+  );
+
+  // Quando temos meses disponíveis, selecionar o último
+  useMemo(() => {
+    if (initialQuery.data?.mesesDisponiveis?.length && !selectedMes) {
+      const meses = initialQuery.data.mesesDisponiveis;
+      setSelectedMes(meses[meses.length - 1]);
+    }
+  }, [initialQuery.data?.mesesDisponiveis]);
+
+  const { data, isLoading } = trpc.analytics.gmvByMarketplace.useQuery(
+    { mes: selectedMes },
+    { enabled: !!selectedMes }
+  );
+
+  const mesesDisponiveis = data?.mesesDisponiveis || initialQuery.data?.mesesDisponiveis || [];
+  const marketplaces = data?.marketplaces || [];
+
+  const processedData = useMemo(() => {
+    if (!data) return [];
+    let rows = [...data.organizacoes];
+
+    // Filtro por nome
+    if (nameFilter) {
+      const lower = nameFilter.toLowerCase();
+      rows = rows.filter((r) => r.nome.toLowerCase().includes(lower));
+    }
+
+    // Filtro por faixa de valor
+    if (filterColumn && (filterMin || filterMax)) {
+      const min = filterMin ? parseFloat(filterMin) : undefined;
+      const max = filterMax ? parseFloat(filterMax) : undefined;
+      rows = rows.filter((r) => {
+        let val: number;
+        if (filterColumn === "total") {
+          val = viewMode === "gmv" ? r.total.gmv : r.total.pedidos;
+        } else {
+          val = viewMode === "gmv" ? (r.marketplaces[filterColumn]?.gmv || 0) : (r.marketplaces[filterColumn]?.pedidos || 0);
+        }
+        if (min !== undefined && val < min) return false;
+        if (max !== undefined && val > max) return false;
+        return true;
+      });
+    }
+
+    // Ordenação
+    rows.sort((a, b) => {
+      if (sortCol === "nome") {
+        const cmp = a.nome.toLowerCase().localeCompare(b.nome.toLowerCase());
+        return sortDir === "asc" ? cmp : -cmp;
+      }
+      let valA: number, valB: number;
+      if (sortCol === "total") {
+        valA = viewMode === "gmv" ? a.total.gmv : a.total.pedidos;
+        valB = viewMode === "gmv" ? b.total.gmv : b.total.pedidos;
+      } else {
+        valA = viewMode === "gmv" ? (a.marketplaces[sortCol]?.gmv || 0) : (a.marketplaces[sortCol]?.pedidos || 0);
+        valB = viewMode === "gmv" ? (b.marketplaces[sortCol]?.gmv || 0) : (b.marketplaces[sortCol]?.pedidos || 0);
+      }
+      return sortDir === "asc" ? valA - valB : valB - valA;
+    });
+
+    return rows;
+  }, [data, viewMode, nameFilter, sortCol, sortDir, filterColumn, filterMin, filterMax]);
+
+  const handleSort = (col: string) => {
+    if (sortCol === col) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortCol(col);
+      setSortDir("desc");
+    }
+  };
+
+  const copyToClipboard = () => {
+    if (!processedData.length || !marketplaces.length) return;
+    const headers = ["Organização", ...marketplaces, "Total"];
+    const rows = processedData.map((org) => {
+      const mktCols = marketplaces.map((mkt) => {
+        const val = viewMode === "gmv" ? (org.marketplaces[mkt]?.gmv || 0) : (org.marketplaces[mkt]?.pedidos || 0);
+        return viewMode === "gmv" ? val.toFixed(2) : val.toString();
+      });
+      const total = viewMode === "gmv" ? org.total.gmv.toFixed(2) : org.total.pedidos.toString();
+      return [org.nome, ...mktCols, total];
+    });
+    const tsv = [headers.join("\t"), ...rows.map((r) => r.join("\t"))].join("\n");
+    navigator.clipboard.writeText(tsv).then(() => {
+      toast.success("Dados copiados para a área de transferência");
+    });
+  };
+
+  if (isLoading && !data) {
+    return (
+      <Card>
+        <CardHeader><Skeleton className="h-6 w-48" /></CardHeader>
+        <CardContent><Skeleton className="h-[500px] w-full" /></CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <CardTitle className="text-base">GMV por Marketplace</CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">
+              {processedData.length} organizações | {marketplaces.length} marketplaces | {selectedMes ? formatMesLabel(selectedMes) : "—"}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Seletor de mês */}
+            <Select value={selectedMes} onValueChange={setSelectedMes}>
+              <SelectTrigger className="w-[130px] h-8 text-xs">
+                <SelectValue placeholder="Mês" />
+              </SelectTrigger>
+              <SelectContent>
+                {mesesDisponiveis.map((m) => (
+                  <SelectItem key={m} value={m}>{formatMesLabel(m)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Toggle GMV / Pedidos */}
+            <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
+              <button
+                onClick={() => setViewMode("gmv")}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-all ${viewMode === "gmv" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                GMV
+              </button>
+              <button
+                onClick={() => setViewMode("pedidos")}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-all ${viewMode === "pedidos" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                Pedidos
+              </button>
+            </div>
+
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={copyToClipboard}>
+              <ClipboardCopy className="w-3.5 h-3.5" />
+              Copiar
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {/* Filtros */}
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
+          <Input
+            placeholder="Filtrar por organização..."
+            value={nameFilter}
+            onChange={(e) => setNameFilter(e.target.value)}
+            className="w-64 h-8 text-xs"
+          />
+          {/* Filtro de faixa de valor */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm" className="h-8 gap-1 text-xs">
+                <Filter className="w-3 h-3" />
+                Faixa de valor
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-64 p-3" align="start">
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold">Filtrar por faixa de valor</p>
+                <div>
+                  <p className="text-[10px] text-muted-foreground mb-1">Coluna</p>
+                  <Select value={filterColumn || "total"} onValueChange={setFilterColumn}>
+                    <SelectTrigger className="h-7 text-[10px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="total">Total</SelectItem>
+                      {marketplaces.map((mkt) => (
+                        <SelectItem key={mkt} value={mkt}>{mkt}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex gap-1">
+                  <Input placeholder="Min" value={filterMin} onChange={(e) => setFilterMin(e.target.value)} className="h-7 text-[10px]" />
+                  <Input placeholder="Max" value={filterMax} onChange={(e) => setFilterMax(e.target.value)} className="h-7 text-[10px]" />
+                </div>
+                <Button
+                  size="sm"
+                  className="h-7 text-[10px] w-full"
+                  onClick={() => {
+                    if (!filterColumn) setFilterColumn("total");
+                  }}
+                >
+                  Aplicar
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+          {filterColumn && (filterMin || filterMax) && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary text-xs rounded-md">
+              {filterColumn === "total" ? "Total" : filterColumn}: {filterMin || "0"} – {filterMax || "∞"}
+              <button onClick={() => { setFilterMin(""); setFilterMax(""); setFilterColumn(""); }} className="ml-1 hover:text-destructive font-bold">×</button>
+            </span>
+          )}
+        </div>
+
+        {/* Tabela */}
+        <div className="overflow-auto max-h-[70vh] border rounded-lg">
+          <table className="w-full text-xs border-collapse">
+            <thead className="sticky top-0 bg-background z-10 border-b">
+              <tr>
+                {/* Nome */}
+                <th className="text-left py-2 px-3 font-medium min-w-[200px] sticky left-0 bg-background z-20 border-r">
+                  <button onClick={() => handleSort("nome")} className="flex items-center gap-1 hover:text-primary">
+                    Organização
+                    {sortCol === "nome" ? (sortDir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+                  </button>
+                </th>
+                {/* Marketplaces */}
+                {marketplaces.map((mkt) => (
+                  <th key={mkt} className="text-right py-2 px-2 font-medium min-w-[100px]">
+                    <button onClick={() => handleSort(mkt)} className="flex items-center gap-1 justify-end hover:text-primary w-full">
+                      <span className="truncate max-w-[80px]" title={mkt}>{mkt}</span>
+                      {sortCol === mkt ? (sortDir === "asc" ? <ArrowUp className="w-3 h-3 shrink-0" /> : <ArrowDown className="w-3 h-3 shrink-0" />) : <ArrowUpDown className="w-3 h-3 opacity-30 shrink-0" />}
+                    </button>
+                  </th>
+                ))}
+                {/* Total */}
+                <th className="text-right py-2 px-3 font-medium min-w-[100px] border-l bg-muted/30">
+                  <button onClick={() => handleSort("total")} className="flex items-center gap-1 justify-end hover:text-primary w-full">
+                    Total
+                    {sortCol === "total" ? (sortDir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-30" />}
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {processedData.map((org) => (
+                <tr key={org.organizacaoId} className="border-b border-border/30 hover:bg-accent/20 transition-colors">
+                  <td className="py-2 px-3 font-medium sticky left-0 bg-background z-10 border-r truncate max-w-[250px]" title={org.nome}>
+                    {org.nome}
+                  </td>
+                  {marketplaces.map((mkt) => {
+                    const val = viewMode === "gmv" ? (org.marketplaces[mkt]?.gmv || 0) : (org.marketplaces[mkt]?.pedidos || 0);
+                    return (
+                      <td key={mkt} className="text-right py-2 px-2 font-mono">
+                        {val > 0 ? (
+                          <span className="text-xs font-semibold">
+                            {viewMode === "gmv" ? formatCurrency(val) : formatNumber(val)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground/40">—</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td className="text-right py-2 px-3 font-mono border-l bg-muted/10">
+                    <span className="text-xs font-bold">
+                      {viewMode === "gmv" ? formatCurrency(org.total.gmv) : formatNumber(org.total.pedidos)}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ===== Column Header Component (para Histórico) =====
 function ColumnHeader({
   mes,
   mesIdx,
@@ -381,7 +682,6 @@ function ColumnHeader({
 
   return (
     <div className="flex flex-col items-end gap-0.5">
-      {/* Nome do mês + sort por valor */}
       <button
         onClick={() => onSort(mes, "valor")}
         className="flex items-center gap-1 hover:text-primary"
@@ -393,7 +693,6 @@ function ColumnHeader({
           <ArrowUpDown className="w-3 h-3 opacity-30" />
         )}
       </button>
-      {/* Botões de sort MoM/YoY e filtro */}
       <div className="flex items-center gap-0.5">
         {hasMoM && (
           <button
@@ -413,7 +712,6 @@ function ColumnHeader({
             YoY{isActive && sort.mode === "yoy" ? (sort.dir === "asc" ? "↑" : "↓") : ""}
           </button>
         )}
-        {/* Filter popover */}
         <Popover>
           <PopoverTrigger asChild>
             <button className="text-[9px] text-muted-foreground hover:text-primary px-0.5 rounded hover:bg-muted" title="Filtros">
@@ -423,8 +721,6 @@ function ColumnHeader({
           <PopoverContent className="w-52 p-3" align="end">
             <div className="space-y-3">
               <p className="text-[11px] font-semibold">{formatMesLabel(mes)} — Filtros</p>
-
-              {/* Faixa de valor */}
               <div>
                 <p className="text-[10px] text-muted-foreground mb-1">Faixa de valor</p>
                 <div className="flex gap-1 mb-1">
@@ -447,8 +743,6 @@ function ColumnHeader({
                   Aplicar faixa
                 </Button>
               </div>
-
-              {/* Filtro MoM */}
               {hasMoM && (
                 <div>
                   <p className="text-[10px] text-muted-foreground mb-1">Crescimento MoM</p>
@@ -462,8 +756,6 @@ function ColumnHeader({
                   </div>
                 </div>
               )}
-
-              {/* Filtro YoY */}
               {hasYoY && (
                 <div>
                   <p className="text-[10px] text-muted-foreground mb-1">Crescimento YoY</p>

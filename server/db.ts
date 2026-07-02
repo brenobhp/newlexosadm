@@ -7478,6 +7478,111 @@ export async function getGmvOrganizacoesMensal(): Promise<{
 }
 
 
+// ========== GMV POR MARKETPLACE ==========
+export async function getGmvByMarketplace(mes: string): Promise<{
+  organizacoes: Array<{
+    organizacaoId: string;
+    nome: string;
+    tenantId: number;
+    marketplaces: Record<string, { gmv: number; pedidos: number }>;
+    total: { gmv: number; pedidos: number };
+  }>;
+  marketplaces: string[];
+  mesesDisponiveis: string[];
+}> {
+  const db = await getDb();
+  if (!db) return { organizacoes: [], marketplaces: [], mesesDisponiveis: [] };
+
+  // Buscar meses disponíveis
+  const [mesesRows] = await db.execute(sql.raw(`
+    SELECT DISTINCT DATE_FORMAT(dia, '%Y-%m') as mes
+    FROM vendas_diarias
+    WHERE dia >= '2025-01-01'
+    ORDER BY mes
+  `));
+  const mesesDisponiveis = (mesesRows as unknown as any[]).map((r: any) => r.mes);
+
+  // Buscar GMV e pedidos por tenant/plataforma para o mês selecionado
+  const [rows] = await db.execute(sql.raw(`
+    SELECT 
+      vd.tenant_id,
+      vd.plataforma_label as marketplace,
+      SUM(vd.gmv_total_rateado) as gmv,
+      SUM(vd.pedidos) as pedidos
+    FROM vendas_diarias vd
+    WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${mes}'
+      AND vd.plataforma_label IS NOT NULL
+      AND vd.plataforma_label != ''
+    GROUP BY vd.tenant_id, vd.plataforma_label
+    ORDER BY vd.tenant_id
+  `));
+
+  // Buscar mapeamento tenant_id -> organização
+  const [orgRows] = await db.execute(sql.raw(`
+    SELECT 
+      o.tenant_id,
+      o.organizacao_id,
+      o.organizacao as nome
+    FROM organizacoes o
+    WHERE o.tenant_id IS NOT NULL
+    GROUP BY o.tenant_id, o.organizacao_id, o.organizacao
+  `));
+
+  const tenantOrgMap = new Map<number, { organizacaoId: string; nome: string }>();
+  for (const row of (orgRows as unknown as any[])) {
+    if (!tenantOrgMap.has(row.tenant_id)) {
+      tenantOrgMap.set(row.tenant_id, {
+        organizacaoId: row.organizacao_id,
+        nome: row.nome || `Tenant ${row.tenant_id}`,
+      });
+    }
+  }
+
+  // Agrupar dados por tenant
+  const tenantData = new Map<number, Record<string, { gmv: number; pedidos: number }>>();
+  const marketplacesSet = new Set<string>();
+
+  for (const row of (rows as unknown as any[])) {
+    const tid = row.tenant_id as number;
+    const mkt = row.marketplace as string;
+    const gmv = Number(row.gmv);
+    const pedidos = Number(row.pedidos);
+
+    marketplacesSet.add(mkt);
+    if (!tenantData.has(tid)) tenantData.set(tid, {});
+    tenantData.get(tid)![mkt] = { gmv, pedidos };
+  }
+
+  // Montar resultado
+  const marketplaces = Array.from(marketplacesSet).sort();
+  const organizacoes: Array<{
+    organizacaoId: string;
+    nome: string;
+    tenantId: number;
+    marketplaces: Record<string, { gmv: number; pedidos: number }>;
+    total: { gmv: number; pedidos: number };
+  }> = [];
+
+  for (const [tid, mkts] of tenantData.entries()) {
+    const orgInfo = tenantOrgMap.get(tid);
+    const totalGmv = Object.values(mkts).reduce((s, m) => s + m.gmv, 0);
+    const totalPedidos = Object.values(mkts).reduce((s, m) => s + m.pedidos, 0);
+    organizacoes.push({
+      organizacaoId: orgInfo?.organizacaoId || `t-${tid}`,
+      nome: orgInfo?.nome || `Tenant ${tid}`,
+      tenantId: tid,
+      marketplaces: mkts,
+      total: { gmv: totalGmv, pedidos: totalPedidos },
+    });
+  }
+
+  // Ordenar por GMV total desc
+  organizacoes.sort((a, b) => b.total.gmv - a.total.gmv);
+
+  return { organizacoes, marketplaces, mesesDisponiveis };
+}
+
+
 // ========== CONTATOS ==========
 import { contatos } from "../drizzle/schema";
 

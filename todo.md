@@ -1036,3 +1036,11 @@
 - [x] Fix: Gráfico Orgs Ativas usava tabela gmv_hub (vazia) para critério GMV; corrigido para usar vendas_diarias.gmv_total_rateado (mesma fonte da tela Org Hub)
 - [x] Organizações Hub: coluna Plano deve exibir o plano mais recente de cada produto (ERP e HUB) concatenados com " + "
 - [x] Analytics aba HUB: remover gráfico antigo "Organizações Hub Ativas por Mês" e mover o novo gráfico "Organizações Ativas por Mês (Receita/Faturamento/GMV)" para o topo da aba com funcionalidade de clique para ver variação
+- [x] Analytics aba GMV Organizações: nova visão "GMV por Marketplace" com tabela pivotada (org por linha, marketplace por coluna)
+- [x] GMV por Marketplace: toggle entre visão Histórico e Marketplace
+- [x] GMV por Marketplace: seletor de mês (padrão: último disponível)
+- [x] GMV por Marketplace: toggle entre GMV e Pedidos
+- [x] GMV por Marketplace: ordenação por colunas
+- [x] GMV por Marketplace: filtro por faixa de valor
+- [x] GMV por Marketplace: filtro por nome da organização
+- [x] GMV por Marketplace: botão copiar para área de transferência (formato planilha)
