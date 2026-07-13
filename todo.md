@@ -1045,3 +1045,7 @@
 - [x] GMV por Marketplace: filtro por nome da organização
 - [x] GMV por Marketplace: botão copiar para área de transferência (formato planilha)
 - [x] Analytics aba HUB: gráfico de Pedidos por Mês abaixo do gráfico de GMV, com indicadores MoM e YoY
+- [x] Importação Organizações: novo layout com 5 colunas (OrganizacaoId, Organizacao, TenantAplicativoId, ClienteOrganizacao_CNPJ, ClienteERP_CNPJ)
+- [x] Importação Organizações: buscar codigo_t por CNPJ na tabela de clientes (Empodera)
+- [x] Importação Organizações: lógica de upsert (criar múltiplas linhas por org se múltiplos código T, atualizar se existia sem código T, criar novo se outro código T, ignorar se já existe igual)
+- [x] Importação Organizações: helper SQL na tela com a consulta de referência

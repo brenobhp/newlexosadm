@@ -2111,8 +2111,41 @@ export async function upsertOrganizacoes(rows: any[]) {
 
   let inserted = 0;
   let updated = 0;
+  let skipped = 0;
   const errors: { line: number; error: string }[] = [];
 
+  // Passo 1: Coletar todos os CNPJs únicos para buscar códigos T em batch
+  const allCnpjs = new Set<string>();
+  for (const row of rows) {
+    const cnpjOrg = row.cliente_organizacao_cnpj?.toString().replace(/[^\d]/g, '').trim();
+    const cnpjErp = row.cliente_erp_cnpj?.toString().replace(/[^\d]/g, '').trim();
+    if (cnpjOrg) allCnpjs.add(cnpjOrg);
+    if (cnpjErp) allCnpjs.add(cnpjErp);
+  }
+
+  // Passo 2: Buscar todos os códigos T por CNPJ na tabela de clientes
+  const cnpjToCodigosT = new Map<string, string[]>();
+  if (allCnpjs.size > 0) {
+    const cnpjArray = Array.from(allCnpjs);
+    // Buscar em batches de 500
+    for (let b = 0; b < cnpjArray.length; b += 500) {
+      const batch = cnpjArray.slice(b, b + 500);
+      const inList = batch.map(c => `'${c}'`).join(',');
+      const clienteResult = await db.execute(
+        sql.raw(`SELECT codigo_t, REPLACE(REPLACE(REPLACE(cnpj, '.', ''), '-', ''), '/', '') as cnpj_limpo FROM clientes WHERE REPLACE(REPLACE(REPLACE(cnpj, '.', ''), '-', ''), '/', '') IN (${inList})`)
+      );
+      const clienteRows2 = (clienteResult as any)[0] || clienteResult;
+      for (const cr of clienteRows2 as any[]) {
+        const cnpjLimpo = cr.cnpj_limpo?.toString().trim();
+        if (!cnpjLimpo || !cr.codigo_t) continue;
+        if (!cnpjToCodigosT.has(cnpjLimpo)) cnpjToCodigosT.set(cnpjLimpo, []);
+        const arr = cnpjToCodigosT.get(cnpjLimpo)!;
+        if (!arr.includes(cr.codigo_t)) arr.push(cr.codigo_t);
+      }
+    }
+  }
+
+  // Passo 3: Processar cada linha
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     try {
@@ -2121,96 +2154,109 @@ export async function upsertOrganizacoes(rows: any[]) {
         continue;
       }
 
-      const codigoT = row.codigo_t?.trim() || null;
+      const orgId = row.organizacao_id.trim();
+      const orgNome = row.organizacao?.trim() || null;
+      const tenantId = row.tenant_id != null && String(row.tenant_id).trim() ? Number(row.tenant_id) : null;
 
-      if (codigoT) {
-        // Has codigo_t: use composite key (organizacao_id + codigo_t)
-        const existing = await db
+      // Buscar códigos T pelos CNPJs desta linha
+      const cnpjOrg = row.cliente_organizacao_cnpj?.toString().replace(/[^\d]/g, '').trim();
+      const cnpjErp = row.cliente_erp_cnpj?.toString().replace(/[^\d]/g, '').trim();
+
+      const codigosT = new Set<string>();
+      if (cnpjOrg && cnpjToCodigosT.has(cnpjOrg)) {
+        for (const ct of cnpjToCodigosT.get(cnpjOrg)!) codigosT.add(ct);
+      }
+      if (cnpjErp && cnpjToCodigosT.has(cnpjErp)) {
+        for (const ct of cnpjToCodigosT.get(cnpjErp)!) codigosT.add(ct);
+      }
+
+      // Também considerar codigo_t explícito se vier na planilha (retrocompatibilidade)
+      if (row.codigo_t?.trim()) {
+        codigosT.add(row.codigo_t.trim());
+      }
+
+      if (codigosT.size === 0) {
+        // Nenhum código T encontrado: criar/atualizar uma única linha com tenantId
+        const existingAll = await db
           .select()
           .from(organizacoes)
-          .where(
-            and(
-              eq(organizacoes.organizacaoId, row.organizacao_id),
-              eq(organizacoes.codigoT, codigoT)
-            )
-          )
-          .limit(1);
+          .where(eq(organizacoes.organizacaoId, orgId));
 
-        if (existing.length > 0) {
-          // Only update fields that have new non-empty values; never overwrite filled with empty
+        if (existingAll.length > 0) {
           const updates: any = {};
-          if (row.organizacao && row.organizacao.trim()) {
-            updates.organizacao = row.organizacao.trim();
-          }
-          if (row.tenant_id != null && String(row.tenant_id).trim()) {
-            updates.tenantId = Number(row.tenant_id);
-          }
+          if (orgNome) updates.organizacao = orgNome;
+          if (tenantId != null) updates.tenantId = tenantId;
           if (Object.keys(updates).length > 0) {
-            await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existing[0].id));
+            await db.update(organizacoes).set(updates).where(eq(organizacoes.organizacaoId, orgId));
           }
           updated++;
         } else {
-          // Check if there's an existing record with same organizacaoId but NULL codigo_t
-          // If so, update it with the new codigo_t
+          await db.insert(organizacoes).values({
+            organizacaoId: orgId,
+            organizacao: orgNome,
+            tenantId: tenantId,
+            codigoT: null,
+          });
+          inserted++;
+        }
+      } else {
+        // Encontrou código(s) T: criar uma linha para cada
+        for (const codigoT of codigosT) {
+          // Verificar se já existe com mesmo organizacaoId + codigoT
+          const existing = await db
+            .select()
+            .from(organizacoes)
+            .where(
+              and(
+                eq(organizacoes.organizacaoId, orgId),
+                eq(organizacoes.codigoT, codigoT)
+              )
+            )
+            .limit(1);
+
+          if (existing.length > 0) {
+            // Já existe com mesmo código T: apenas atualizar nome/tenant se necessário
+            const updates: any = {};
+            if (orgNome) updates.organizacao = orgNome;
+            if (tenantId != null) updates.tenantId = tenantId;
+            if (Object.keys(updates).length > 0) {
+              await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existing[0].id));
+              updated++;
+            } else {
+              skipped++;
+            }
+            continue;
+          }
+
+          // Verificar se existe registro com NULL codigo_t para esta org
           const existingNullCodigo = await db
             .select()
             .from(organizacoes)
             .where(
               and(
-                eq(organizacoes.organizacaoId, row.organizacao_id),
+                eq(organizacoes.organizacaoId, orgId),
                 sql`${organizacoes.codigoT} IS NULL`
               )
             )
             .limit(1);
 
           if (existingNullCodigo.length > 0) {
+            // Atualizar o registro sem código T
             const updates: any = { codigoT: codigoT };
-            if (row.organizacao && row.organizacao.trim()) {
-              updates.organizacao = row.organizacao.trim();
-            }
-            if (row.tenant_id != null && String(row.tenant_id).trim()) {
-              updates.tenantId = Number(row.tenant_id);
-            }
+            if (orgNome) updates.organizacao = orgNome;
+            if (tenantId != null) updates.tenantId = tenantId;
             await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existingNullCodigo[0].id));
             updated++;
           } else {
+            // Criar novo registro
             await db.insert(organizacoes).values({
-              organizacaoId: row.organizacao_id,
-              organizacao: row.organizacao?.trim() || null,
-              tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
+              organizacaoId: orgId,
+              organizacao: orgNome,
+              tenantId: tenantId,
               codigoT: codigoT,
             });
             inserted++;
           }
-        }
-      } else {
-        // No codigo_t: find ANY existing record(s) with same organizacao_id
-        const existingAll = await db
-          .select()
-          .from(organizacoes)
-          .where(eq(organizacoes.organizacaoId, row.organizacao_id));
-
-        if (existingAll.length > 0) {
-          // Update tenant_id and organizacao name across ALL records of this org
-          const updates: any = {};
-          if (row.organizacao && row.organizacao.trim()) {
-            updates.organizacao = row.organizacao.trim();
-          }
-          if (row.tenant_id != null && String(row.tenant_id).trim()) {
-            updates.tenantId = Number(row.tenant_id);
-          }
-          if (Object.keys(updates).length > 0) {
-            await db.update(organizacoes).set(updates).where(eq(organizacoes.organizacaoId, row.organizacao_id));
-          }
-          updated++;
-        } else {
-          await db.insert(organizacoes).values({
-            organizacaoId: row.organizacao_id,
-            organizacao: row.organizacao?.trim() || null,
-            tenantId: row.tenant_id != null ? Number(row.tenant_id) : null,
-            codigoT: null,
-          });
-          inserted++;
         }
       }
     } catch (e: any) {
@@ -2218,7 +2264,7 @@ export async function upsertOrganizacoes(rows: any[]) {
     }
   }
 
-  return { inserted, updated, errors };
+  return { inserted, updated, skipped, errors };
 }
 
 // ========== AGRUPADORES HELPERS ==========

@@ -114,6 +114,8 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
     "tenantId": "tenant_id",
     "tenant_id": "tenant_id",
     "Tenant Id": "tenant_id",
+    "TenantAplicativoId": "tenant_id",
+    "tenantAplicativoId": "tenant_id",
     "CodigoT": "codigo_t",
     "CodigoTotvs": "codigo_t",
     "codigoTotvs": "codigo_t",
@@ -122,6 +124,15 @@ const COLUMN_MAPS: Record<string, Record<string, string>> = {
     "Código T": "codigo_t",
     "Codigo T": "codigo_t",
     "codigo_t": "codigo_t",
+    "ClienteOrganizacao_CNPJ": "cliente_organizacao_cnpj",
+    "ClienteOrganizacaoCNPJ": "cliente_organizacao_cnpj",
+    "cliente_organizacao_cnpj": "cliente_organizacao_cnpj",
+    "CNPJ Organizacao": "cliente_organizacao_cnpj",
+    "CNPJ Organização": "cliente_organizacao_cnpj",
+    "ClienteERP_CNPJ": "cliente_erp_cnpj",
+    "ClienteERPCNPJ": "cliente_erp_cnpj",
+    "cliente_erp_cnpj": "cliente_erp_cnpj",
+    "CNPJ ERP": "cliente_erp_cnpj",
   },
 };
 
@@ -166,7 +177,9 @@ const TARGET_FIELDS: Record<string, { key: string; label: string }[]> = {
     { key: "organizacao_id", label: "Organização ID" },
     { key: "organizacao", label: "Organização" },
     { key: "tenant_id", label: "Tenant ID" },
-    { key: "codigo_t", label: "Código T" },
+    { key: "cliente_organizacao_cnpj", label: "CNPJ Organização" },
+    { key: "cliente_erp_cnpj", label: "CNPJ ERP" },
+    { key: "codigo_t", label: "Código T (opcional)" },
   ],
   erpIntegracoes: [
     { key: "tenant_id", label: "Tenant ID" },
@@ -298,10 +311,12 @@ function ImportTab({
   entity,
   label,
   description,
+  sqlHelper,
 }: {
   entity: string;
   label: string;
   description: string;
+  sqlHelper?: string;
 }) {
   const [rawText, setRawText] = useState("");
   const [preview, setPreview] = useState<{ headers: string[]; rows: string[][] } | null>(null);
@@ -475,6 +490,29 @@ function ImportTab({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{description}</p>
+
+      {sqlHelper && (
+        <details className="border border-border rounded-md p-3 bg-muted/30">
+          <summary className="text-sm font-medium cursor-pointer flex items-center gap-2">
+            <HelpCircle className="h-4 w-4" />
+            Consulta SQL de referência
+          </summary>
+          <div className="mt-2 relative">
+            <pre className="text-xs font-mono bg-background p-3 rounded border overflow-x-auto whitespace-pre-wrap">{sqlHelper}</pre>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="absolute top-1 right-1"
+              onClick={() => {
+                navigator.clipboard.writeText(sqlHelper);
+                toast.success("SQL copiado!");
+              }}
+            >
+              <Copy className="h-3 w-3" />
+            </Button>
+          </div>
+        </details>
+      )}
 
       {!preview && !result && (
         <div className="space-y-3">
@@ -886,7 +924,8 @@ export default function AdminImportacao() {
           <ImportTab
             entity="organizacoes"
             label="Organizações"
-            description="Importe dados de organizações. Colunas esperadas: OrganizacaoId, Organizacao, TenantId, CodigoT"
+            description="Importe dados de organizações. Colunas: OrganizacaoId, Organizacao, TenantAplicativoId, ClienteOrganizacao_CNPJ, ClienteERP_CNPJ. Os CNPJs são usados para buscar o Código T automaticamente na base de clientes. Se encontrar múltiplos códigos T, cria uma linha para cada."
+            sqlHelper={`select Organizacao.OrganizacaoId, Organizacao.Nome as Organizacao, OrganizacaoAplicativoServer.TenantAplicativoId,\nClienteNovo.CPF_CNPJ as ClienteOrganizacao_CNPJ,\nreplace(replace(replace(Clt_cadCliente.CPF,'.',''),'-',''),'/','') as ClienteERP_CNPJ\nfrom OrganizacaoAplicativoServer\ninner join OrganizacaoAplicativo on OrganizacaoAplicativoServer.OrganizacaoAplicativoId = OrganizacaoAplicativo.OrganizacaoAplicativoId\ninner join Organizacao on OrganizacaoAplicativo.OrganizacaoId = Organizacao.OrganizacaoId\ninner join ClienteNovo on ClienteNovo.OrganizacaoId = Organizacao.OrganizacaoId\nleft join LexManager_Lexos.dbo.Clt_cadCliente on Clt_cadCliente.IdCliente = ClienteNovo.ClienteLexosERPId\nwhere organizacao.CreatedOn >= '20260501 00:00:00'\nand OrganizacaoAplicativoServer.TenantAplicativoId > 0`}
           />
         </TabsContent>
 
