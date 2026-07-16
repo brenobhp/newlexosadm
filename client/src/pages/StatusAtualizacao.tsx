@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { useCanExport } from "@/hooks/useCanExport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -70,6 +71,7 @@ function getStatusBadge(dateStr: string | null) {
 }
 
 export default function StatusAtualizacao() {
+  const canExport = useCanExport();
   const [showTenantsSemOrg, setShowTenantsSemOrg] = useState(false);
   const [showClientesHubSemOrg, setShowClientesHubSemOrg] = useState(false);
   const [showClientesErpSemOrg, setShowClientesErpSemOrg] = useState(false);
@@ -301,7 +303,7 @@ export default function StatusAtualizacao() {
               )}
             </DialogTitle>
           </DialogHeader>
-          {tenantsSemOrg && tenantsSemOrg.length > 0 && (
+          {canExport && tenantsSemOrg && tenantsSemOrg.length > 0 && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"
@@ -398,7 +400,7 @@ export default function StatusAtualizacao() {
               )}
             </DialogTitle>
           </DialogHeader>
-          {clientesHubSemOrg && clientesHubSemOrg.length > 0 && (
+          {canExport && clientesHubSemOrg && clientesHubSemOrg.length > 0 && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"
@@ -523,7 +525,7 @@ export default function StatusAtualizacao() {
               )}
             </DialogTitle>
           </DialogHeader>
-          {clientesErpSemOrg && clientesErpSemOrg.length > 0 && (
+          {canExport && clientesErpSemOrg && clientesErpSemOrg.length > 0 && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"
@@ -639,7 +641,7 @@ export default function StatusAtualizacao() {
               )}
             </DialogTitle>
           </DialogHeader>
-          {produtosNaoCadastrados && produtosNaoCadastrados.length > 0 && (
+          {canExport && produtosNaoCadastrados && produtosNaoCadastrados.length > 0 && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"

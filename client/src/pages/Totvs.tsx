@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { useCanExport } from "@/hooks/useCanExport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -206,6 +207,7 @@ function FaturamentoContent() {
 
 // ========== Faturamento Tab (Main) ==========
 function FaturamentoTab() {
+  const canExport = useCanExport();
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
   const [search, setSearch] = useState("");
@@ -377,6 +379,7 @@ function FaturamentoTab() {
                 Limpar filtros
               </Button>
             )}
+{canExport && (
             <Button variant="outline" size="sm" onClick={handleCopyToClipboard} disabled={isExporting}>
               {isExporting ? (
                 <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
@@ -385,6 +388,7 @@ function FaturamentoTab() {
               )}
               {isExporting ? "Copiando..." : "Copiar tudo"}
             </Button>
+            )}
           </div>
         </div>
 

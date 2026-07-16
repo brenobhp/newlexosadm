@@ -19,13 +19,20 @@ import ReceitaContabil from "./pages/ReceitaContabil";
 import AdminConfiguracoes from "./pages/admin/Configuracoes";
 import StatusAtualizacao from "./pages/StatusAtualizacao";
 import UnidadesTotvs from "./pages/UnidadesTotvs";
+import { useAuth } from "./_core/hooks/useAuth";
+
+function AnalyticsGuard() {
+  const { user } = useAuth();
+  if (user?.role === "viewer") return <NotFound />;
+  return <Analytics />;
+}
 
 function Router() {
   return (
     <DashboardLayout>
       <Switch>
         <Route path="/" component={Home} />
-        <Route path="/analytics" component={Analytics} />
+        <Route path="/analytics" component={AnalyticsGuard} />
         <Route path="/admin/importacao" component={AdminImportacao} />
         <Route path="/admin/usuarios" component={AdminUsuarios} />
         <Route path="/admin/agrupadores" component={AdminAgrupadores} />

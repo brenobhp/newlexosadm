@@ -854,7 +854,7 @@ export const appRouter = router({
         .input(z.object({
           name: z.string().min(1),
           email: z.string().email(),
-          role: z.enum(["admin", "user"]),
+          role: z.enum(["admin", "user", "viewer"]),
         }))
         .mutation(async ({ input }) => {
           await createUser(input);
@@ -862,7 +862,7 @@ export const appRouter = router({
         }),
 
       updateRole: adminProcedure
-        .input(z.object({ userId: z.number(), role: z.enum(["admin", "user"]) }))
+        .input(z.object({ userId: z.number(), role: z.enum(["admin", "user", "viewer"]) }))
         .mutation(async ({ input }) => {
           await updateUserRole(input.userId, input.role);
           return { success: true };

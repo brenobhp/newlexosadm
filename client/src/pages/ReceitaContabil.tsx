@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
+import { useCanExport } from "@/hooks/useCanExport";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { Search, Receipt, Copy, X, PlusCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ReceitaContabil() {
+  const canExport = useCanExport();
   const [filter, setFilter] = useState("");
   const [debouncedFilter, setDebouncedFilter] = useState("");
   const [mesComparacao, setMesComparacao] = useState<string | undefined>(undefined);
@@ -242,6 +244,7 @@ export default function ReceitaContabil() {
             )}
 
             {/* Export button */}
+{canExport && (
             <Button
               variant="outline"
               size="sm"
@@ -252,6 +255,7 @@ export default function ReceitaContabil() {
               <Copy className="h-3.5 w-3.5" />
               Exportar
             </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent className="p-0">

@@ -1,5 +1,6 @@
 import { trpc } from "@/lib/trpc";
 import { formatCurrency, MONTH_ORDER } from "@/lib/format";
+import { useCanExport } from "@/hooks/useCanExport";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -101,6 +102,7 @@ function isSemFatUltimoMes(o: any): boolean {
 }
 
 export default function OrganizacoesHub() {
+  const canExport = useCanExport();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
@@ -463,6 +465,7 @@ export default function OrganizacoesHub() {
               className="pl-9 h-9"
             />
           </div>
+{canExport && (
           <Button variant="outline" size="sm" onClick={handleCopyToClipboard} disabled={isCopying || filtered.length === 0}>
             {isCopying ? (
               <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
@@ -471,6 +474,7 @@ export default function OrganizacoesHub() {
             )}
             {isCopying ? "Copiando..." : "Copiar tudo"}
           </Button>
+          )}
         </div>
       </div>
 

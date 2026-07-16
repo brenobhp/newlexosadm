@@ -34,7 +34,7 @@ export default function AdminUsuarios() {
   const { data: users, isLoading, refetch } = trpc.admin.users.list.useQuery();
   const [showCreate, setShowCreate] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", role: "user" as "admin" | "user" });
+  const [form, setForm] = useState({ name: "", email: "", role: "user" as "admin" | "user" | "viewer" });
 
   const updateRole = trpc.admin.users.updateRole.useMutation({
     onSuccess: () => {
@@ -69,7 +69,7 @@ export default function AdminUsuarios() {
     },
   });
 
-  const handleRoleChange = (userId: number, role: "admin" | "user") => {
+  const handleRoleChange = (userId: number, role: "admin" | "user" | "viewer") => {
     updateRole.mutate({ userId, role });
   };
 
@@ -146,6 +146,8 @@ export default function AdminUsuarios() {
                       <div className="flex items-center gap-2">
                         {user.role === "admin" ? (
                           <Shield className="h-4 w-4 text-amber-500" />
+                        ) : user.role === "viewer" ? (
+                          <User className="h-4 w-4 text-blue-400" />
                         ) : (
                           <User className="h-4 w-4 text-muted-foreground" />
                         )}
@@ -161,10 +163,12 @@ export default function AdminUsuarios() {
                         className={`text-[10px] ${
                           user.role === "admin"
                             ? "bg-amber-100 text-amber-700 hover:bg-amber-100"
+                            : user.role === "viewer"
+                            ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
                             : ""
                         }`}
                       >
-                        {user.role === "admin" ? "Administrador" : "Usuário"}
+                        {user.role === "admin" ? "Administrador" : user.role === "viewer" ? "Visualizador" : "Usuário"}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -194,7 +198,7 @@ export default function AdminUsuarios() {
                         <Select
                           value={user.role}
                           onValueChange={(value) =>
-                            handleRoleChange(user.id, value as "admin" | "user")
+                            handleRoleChange(user.id, value as "admin" | "user" | "viewer")
                           }
                         >
                           <SelectTrigger className="w-[140px] h-8 text-xs">
@@ -203,6 +207,7 @@ export default function AdminUsuarios() {
                           <SelectContent>
                             <SelectItem value="admin">Administrador</SelectItem>
                             <SelectItem value="user">Usuário</SelectItem>
+                            <SelectItem value="viewer">Visualizador</SelectItem>
                           </SelectContent>
                         </Select>
                         {isPending && (
@@ -276,7 +281,7 @@ export default function AdminUsuarios() {
               <Label htmlFor="role">Perfil</Label>
               <Select
                 value={form.role}
-                onValueChange={(value) => setForm({ ...form, role: value as "admin" | "user" })}
+                onValueChange={(value) => setForm({ ...form, role: value as "admin" | "user" | "viewer" })}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -284,6 +289,7 @@ export default function AdminUsuarios() {
                 <SelectContent>
                   <SelectItem value="user">Usuário</SelectItem>
                   <SelectItem value="admin">Administrador</SelectItem>
+                  <SelectItem value="viewer">Visualizador</SelectItem>
                 </SelectContent>
               </Select>
             </div>

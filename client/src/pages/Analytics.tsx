@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
+import { useCanExport } from "@/hooks/useCanExport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -182,6 +183,7 @@ function copyTableToClipboard(headers: string[], rows: string[][]) {
 }
 
 export default function Analytics() {
+  const canExport = useCanExport();
   const [drillDown, setDrillDown] = useState<{ tipo: 'newMRR' | 'churn' | 'expansion'; mes: string } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [selectedErps, setSelectedErps] = useState<string[]>([]);
@@ -1522,7 +1524,7 @@ export default function Analytics() {
                   <CardTitle className="text-base">Distribuição por Categoria Principal</CardTitle>
                   <p className="text-xs text-muted-foreground">Quantidade e % de organizações por categoria principal de produtos vendidos</p>
                 </div>
-                {distribuicaoCategorias && distribuicaoCategorias.categorias.length > 0 && (
+                {canExport && distribuicaoCategorias && distribuicaoCategorias.categorias.length > 0 && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -1895,7 +1897,7 @@ export default function Analytics() {
               )}
             </DialogTitle>
           </DialogHeader>
-          {wfDrillDownData && wfDrillDownData.length > 0 && (
+          {canExport && wfDrillDownData && wfDrillDownData.length > 0 && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"
@@ -2109,7 +2111,7 @@ export default function Analytics() {
               {drillDown ? `${TIPO_LABELS[drillDown.tipo]} — ${formatMonthLabel(drillDown.mes)}` : ''}
             </DialogTitle>
           </DialogHeader>
-          {detailData && detailData.length > 0 && (
+          {canExport && detailData && detailData.length > 0 && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"
@@ -2231,7 +2233,7 @@ export default function Analytics() {
               )}
             </DialogTitle>
           </DialogHeader>
-          {hubVariacaoData && (hubVariacaoData.entraram.length > 0 || hubVariacaoData.sairam.length > 0) && (
+          {canExport && hubVariacaoData && (hubVariacaoData.entraram.length > 0 || hubVariacaoData.sairam.length > 0) && (
             <div className="flex justify-end px-4 pb-2">
               <Button
                 variant="outline"

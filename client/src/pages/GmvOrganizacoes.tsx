@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
+import { useCanExport } from "@/hooks/useCanExport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -117,6 +118,7 @@ export default function GmvOrganizacoes() {
 
 // ===== VISÃO HISTÓRICO (componente original) =====
 function HistoricoGmv() {
+  const canExport = useCanExport();
   const { data, isLoading } = trpc.analytics.gmvOrganizacoesMensal.useQuery();
   const [viewMode, setViewMode] = useState<ViewMode>("gmv");
   const [sort, setSort] = useState<ColumnSort>({ column: "2026-05", mode: "valor", dir: "desc" });
@@ -264,10 +266,12 @@ function HistoricoGmv() {
                 Pedidos
               </button>
             </div>
+{canExport && (
             <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={copyToClipboard}>
               <ClipboardCopy className="w-3.5 h-3.5" />
               Copiar
             </Button>
+            )}
           </div>
         </div>
       </CardHeader>
@@ -373,6 +377,7 @@ function HistoricoGmv() {
 
 // ===== VISÃO MARKETPLACE =====
 function MarketplaceView() {
+  const canExport = useCanExport();
   const [viewMode, setViewMode] = useState<ViewMode>("gmv");
   const [selectedMes, setSelectedMes] = useState<string>("");
   const [nameFilter, setNameFilter] = useState("");
@@ -525,10 +530,12 @@ function MarketplaceView() {
               </button>
             </div>
 
+{canExport && (
             <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={copyToClipboard}>
               <ClipboardCopy className="w-3.5 h-3.5" />
               Copiar
             </Button>
+            )}
           </div>
         </div>
       </CardHeader>

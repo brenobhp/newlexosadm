@@ -121,7 +121,7 @@ export async function getAllUsers() {
   return db.select().from(users).orderBy(desc(users.createdAt));
 }
 
-export async function createUser(data: { name: string; email: string; role: "admin" | "user" }) {
+export async function createUser(data: { name: string; email: string; role: "admin" | "user" | "viewer" }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   // Generate a placeholder openId based on email (will be replaced on first OAuth login)
@@ -165,7 +165,7 @@ export async function deleteUser(userId: number) {
   await db.delete(users).where(eq(users.id, userId));
 }
 
-export async function updateUserRole(userId: number, role: "admin" | "user") {
+export async function updateUserRole(userId: number, role: "admin" | "user" | "viewer") {
   const db = await getDb();
   if (!db) return;
   await db.update(users).set({ role }).where(eq(users.id, userId));

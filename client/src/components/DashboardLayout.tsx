@@ -147,6 +147,7 @@ function DashboardLayoutContent({
   const sidebarRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const isAdmin = user?.role === "admin";
+  const isViewer = user?.role === "viewer";
   const isAdminSection = location.startsWith("/admin");
 
   useEffect(() => {
@@ -210,7 +211,9 @@ function DashboardLayoutContent({
                 </p>
               )}
               <SidebarMenu>
-                {mainMenuItems.map((item) => {
+                {mainMenuItems
+                  .filter((item) => !(isViewer && item.path === "/analytics"))
+                  .map((item) => {
                   const isActive = location === item.path;
                   return (
                     <SidebarMenuItem key={item.path}>
@@ -325,7 +328,7 @@ function DashboardLayoutContent({
                       {user?.name || "Usuário"}
                     </p>
                     <p className="text-[11px] text-sidebar-foreground/60 truncate mt-1">
-                      {user?.role === "admin" ? "Administrador" : "Usuário"}
+                      {user?.role === "admin" ? "Administrador" : user?.role === "viewer" ? "Visualizador" : "Usuário"}
                     </p>
                   </div>
                 </button>

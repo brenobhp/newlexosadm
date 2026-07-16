@@ -1,5 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
+import { useCanExport } from "@/hooks/useCanExport";
 import { formatCurrency, formatMonthYear, sortReceitaChronologically, MONTH_ORDER } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { MultiSelect } from "@/components/MultiSelect";
 
 export default function Home() {
+  const canExport = useCanExport();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
@@ -255,6 +257,7 @@ export default function Home() {
               {inconsistencia !== "none" ? `${filteredData.length} de ${data.total}` : data.total} {data.total === 1 ? "cliente" : "clientes"}
             </Badge>
           )}
+{canExport && (
           <Button
             variant="outline"
             size="sm"
@@ -265,6 +268,7 @@ export default function Home() {
             <Copy className="h-3.5 w-3.5" />
             {isExporting ? 'Exportando...' : 'Exportar'}
           </Button>
+          )}
         </div>
       </div>
 
