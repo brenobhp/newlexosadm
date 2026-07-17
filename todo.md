@@ -1052,3 +1052,4 @@
 - [x] Criar novo role "viewer" no schema do banco (enum: admin, user, viewer)
 - [x] Ocultar botões de exportação/cópia para perfil viewer em todas as telas
 - [x] Ocultar página de Analytics para perfil viewer (remover do menu e bloquear rota)
+- [x] Importação Faturamento: opção para desabilitar método de fallback (rodar mais rápido para muitos clientes)

@@ -634,6 +634,9 @@ function ImportacaoTab() {
     return localStorage.getItem("ba360_import_jobId");
   });
 
+  // Fallback option
+  const [useFallback, setUseFallback] = useState(true);
+
   // Extension state
   const [extensionInstalled, setExtensionInstalled] = useState(false);
   const [extensionConfigured, setExtensionConfigured] = useState(false);
@@ -881,6 +884,7 @@ function ImportacaoTab() {
       clients: selectedCodes,
       dateFrom,
       dateTo,
+      useFallback,
     }, "*");
   };
 
@@ -1074,6 +1078,16 @@ function ImportacaoTab() {
               {selectedCodes.length} clientes selecionados
               {dateFrom && dateTo && ` • ${dateFrom.replace(/(\d{4})(\d{2})(\d{2})/, "$3/$2/$1")} a ${dateTo.replace(/(\d{4})(\d{2})(\d{2})/, "$3/$2/$1")}`}
             </p>
+            <label className="flex items-center gap-2 mt-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={useFallback}
+                onChange={(e) => setUseFallback(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-gray-300"
+                disabled={isGenerating}
+              />
+              <span className="text-xs text-muted-foreground">Usar fallback NF Consulta (mais lento, recupera falhas)</span>
+            </label>
           </div>
           <div className="flex items-center gap-2">
             {/* Connection Status */}
