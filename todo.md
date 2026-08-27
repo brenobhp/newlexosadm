@@ -1072,3 +1072,12 @@
 - [x] Importar e persistir data final do aviso prévio dos contratos cancelados
 - [x] Organização Hub: ocultar contratos com status TROCADO e mostrar somente última versão de cada item
 - [x] Organização Hub: exibir fim do aviso prévio ao lado da data de cancelamento
+- [x] Faturamento: criar aba "Organizações HUB" com uma linha por organização e meses em colunas
+- [x] Faturamento: criar aba "Clientes ERP" com uma linha por Código T e meses em colunas
+- [x] Matrizes mensais: exibir somente valor de faturamento nas células; usar receita contábil apenas para identificar atividade
+- [x] Matrizes mensais: classificar e sinalizar visualmente isenção, aviso prévio, churn e faturamento residual pós-churn
+- [x] Regra churn: tolerar até 3 meses sem atividade, exceto quando contrato-pai cancelado e aviso prévio encerrado
+- [x] Regra contratos: usar somente contratos-pai para determinar atividade/churn quando faturamento estiver ausente
+- [x] Faturamento residual: sinalizar receita/faturamento após churn, mantendo entidade classificada como churn
+- [x] Matrizes mensais: busca por organização, cliente ou Código T
+- [x] Matrizes mensais: linha final com valor faturado total e quantidade de entidades ativas por mês

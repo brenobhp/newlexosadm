@@ -269,6 +269,14 @@ describe("TOTVS admin procedures - access control", () => {
     expect(result).toHaveProperty("total");
   });
 
+  it("regular user can access the HUB monthly activity matrix", async () => {
+    const caller = appRouter.createCaller(createUserContext());
+    const result = await caller.totvs.monthlyActivityMatrix({ segment: "HUB" });
+    expect(result.segment).toBe("HUB");
+    expect(Array.isArray(result.months)).toBe(true);
+    expect(Array.isArray(result.rows)).toBe(true);
+  });
+
   it("admin can access totvs.distinctProdutos", async () => {
     const caller = appRouter.createCaller(createAdminContext());
     const result = await caller.totvs.distinctProdutos();

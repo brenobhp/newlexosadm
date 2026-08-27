@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useCanExport } from "@/hooks/useCanExport";
+import { FaturamentoActivityMatrix } from "@/components/FaturamentoActivityMatrix";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -161,7 +162,18 @@ export default function TotvsPage() {
 function FaturamentoContent() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [activeTab, setActiveTab] = useState<"faturamento" | "importacao">("faturamento");
+  type BillingTab = "faturamento" | "hub" | "erp" | "importacao";
+  const [activeTab, setActiveTab] = useState<BillingTab>(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return requested === "hub" || requested === "erp" || requested === "importacao" ? requested : "faturamento";
+  });
+  const selectTab = (tab: BillingTab) => {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    if (tab === "faturamento") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", tab);
+    window.history.replaceState({}, "", url);
+  };
 
   return (
     <div className="space-y-6">
@@ -174,10 +186,10 @@ function FaturamentoContent() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b">
+      <div className="flex gap-1 overflow-x-auto border-b">
         <button
-          onClick={() => setActiveTab("faturamento")}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+          onClick={() => selectTab("faturamento")}
+          className={`whitespace-nowrap px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
             activeTab === "faturamento"
               ? "border-primary text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground"
@@ -185,10 +197,30 @@ function FaturamentoContent() {
         >
           Faturamento
         </button>
+        <button
+          onClick={() => selectTab("hub")}
+          className={`whitespace-nowrap px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === "hub"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Organizações HUB
+        </button>
+        <button
+          onClick={() => selectTab("erp")}
+          className={`whitespace-nowrap px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === "erp"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Clientes ERP
+        </button>
         {isAdmin && (
           <button
-            onClick={() => setActiveTab("importacao")}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            onClick={() => selectTab("importacao")}
+            className={`whitespace-nowrap px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
               activeTab === "importacao"
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -200,6 +232,8 @@ function FaturamentoContent() {
       </div>
 
       {activeTab === "faturamento" && <FaturamentoTab />}
+      {activeTab === "hub" && <FaturamentoActivityMatrix segment="HUB" />}
+      {activeTab === "erp" && <FaturamentoActivityMatrix segment="ERP" />}
       {activeTab === "importacao" && isAdmin && <ImportacaoTab />}
     </div>
   );
