@@ -72,19 +72,19 @@ export type Plano = typeof planos.$inferSelect;
 export type InsertPlano = typeof planos.$inferInsert;
 
 /**
- * Contratos - importados via planilha. Upsert por numero_contrato + codigo_produto + codigo_t
+ * Contratos - importados via planilha/extensão. Identidade por cliente + contrato + item + produto.
  */
 export const contratos = mysqlTable(
   "contratos",
   {
     id: serial("id").primaryKey(),
     codigoT: varchar("codigo_t", { length: 50 }).notNull(),
-    numeroContrato: varchar("numero_contrato", { length: 100 }),
+    numeroContrato: varchar("numero_contrato", { length: 100 }).notNull().default(""),
     codigoAgrupador: text("codigo_agrupador"),
     agrupador: text("agrupador"),
     dataAssinaturaItem: date("data_assinatura_item"),
     centroCusto: text("centro_custo"),
-    codigoProduto: varchar("codigo_produto", { length: 100 }),
+    codigoProduto: varchar("codigo_produto", { length: 100 }).notNull().default(""),
     descricaoProduto: text("descricao_produto"),
     descricaoGrupoProduto: text("descricao_grupo_produto"),
     numeroProposta: text("numero_proposta"),
@@ -94,12 +94,16 @@ export const contratos = mysqlTable(
     valorTotalContrato: decimal("valor_total_contrato", { precision: 14, scale: 2 }),
     statusContrato: varchar("status_contrato", { length: 50 }),
     dataSituacao: date("data_situacao"),
-    item: varchar("item", { length: 100 }),
+    dataCancelamento: date("data_cancelamento"),
+    periodoAvisoPrevio: varchar("periodo_aviso_previo", { length: 50 }),
+    inicioAvisoPrevio: varchar("inicio_aviso_previo", { length: 50 }),
+    fimAvisoPrevio: varchar("fim_aviso_previo", { length: 50 }),
+    item: varchar("item", { length: 100 }).notNull().default(""),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
-    uniqueIndex("uq_contrato_v2").on(table.codigoT, table.codigoProduto, table.numeroContrato, table.item, table.dataAssinaturaItem),
+    uniqueIndex("uq_contrato_v3").on(table.codigoT, table.codigoProduto, table.numeroContrato, table.item),
     index("idx_contrato_cliente").on(table.codigoT),
     index("idx_contrato_status").on(table.statusContrato),
   ]

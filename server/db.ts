@@ -1787,9 +1787,10 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
  * Converts a Brazilian date string (dd/mm/yyyy) to a Date object for Drizzle date columns.
  * Returns null if the input is empty or invalid.
  */
-function parseBrDate(value: string | null | undefined): Date | null {
-  if (!value || !value.trim()) return null;
-  const trimmed = value.trim();
+function parseBrDate(value: string | Date | null | undefined): Date | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (!value || !String(value).trim()) return null;
+  const trimmed = String(value).trim();
   // Already in SQL format yyyy-mm-dd?
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
     const [year, month, day] = trimmed.split('-').map(Number);
@@ -1802,6 +1803,31 @@ function parseBrDate(value: string | null | undefined): Date | null {
     return new Date(Number(yearStr), Number(monthStr) - 1, Number(dayStr));
   }
   return null;
+}
+
+function calculateContractNoticeEnd(startValue: unknown, periodValue: unknown): string | null {
+  const start = String(startValue || '').trim();
+  const months = Number.parseInt(String(periodValue || '').match(/\d+/)?.[0] || '0', 10);
+  if (!start || !months) return null;
+  let day: number | null = null;
+  let month: number;
+  let year: number;
+  const fullDate = start.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (fullDate) {
+    day = Number(fullDate[1]);
+    month = Number(fullDate[2]);
+    year = Number(fullDate[3]);
+  } else {
+    const monthYear = start.match(/^(\d{1,2})\/(\d{4})$/);
+    if (!monthYear) return null;
+    month = Number(monthYear[1]);
+    year = Number(monthYear[2]);
+  }
+  const end = new Date(Date.UTC(year, month - 1 + months, day || 1));
+  const mm = String(end.getUTCMonth() + 1).padStart(2, '0');
+  return day
+    ? `${String(end.getUTCDate()).padStart(2, '0')}/${mm}/${end.getUTCFullYear()}`
+    : `${mm}/${end.getUTCFullYear()}`;
 }
 
 /**
@@ -1966,8 +1992,7 @@ export async function upsertContratos(rows: any[]) {
         continue;
       }
 
-      const itemVal = row.item || "";
-      const dataAssinaturaVal = parseBrDate(row.data_assinatura_item) || new Date(1900, 0, 1);
+      const itemVal = String(row.item || "").trim();
 
       const existing = await db
         .select()
@@ -1977,30 +2002,59 @@ export async function upsertContratos(rows: any[]) {
             eq(contratos.codigoT, row.codigo_t),
             eq(contratos.codigoProduto, row.codigo_produto),
             eq(contratos.numeroContrato, row.numero_contrato),
-            eq(contratos.item, itemVal),
-            eq(contratos.dataAssinaturaItem, dataAssinaturaVal)
+            eq(contratos.item, itemVal)
           )
         )
         .limit(1);
 
+      const current = existing[0];
+      const incomingAssinatura = parseBrDate(row.data_assinatura_item);
+      const currentAssinatura = parseBrDate(current?.dataAssinaturaItem);
+      const isRealDate = (date: Date | null) => Boolean(date && date.getFullYear() > 1900);
+      const dataAssinaturaVal = isRealDate(incomingAssinatura)
+        ? incomingAssinatura!
+        : isRealDate(currentAssinatura)
+          ? currentAssinatura!
+          : incomingAssinatura || currentAssinatura || new Date(1900, 0, 1);
+      const dataSituacaoVal = parseBrDate(row.data_situacao) || parseBrDate(current?.dataSituacao);
+      const dataCancelamentoVal = parseBrDate(row.data_cancelamento) || parseBrDate(current?.dataCancelamento);
+      const textValue = (incoming: unknown, previous: unknown) => {
+        if (incoming !== null && incoming !== undefined && String(incoming).trim() !== "") return String(incoming).trim();
+        if (previous !== null && previous !== undefined && String(previous).trim() !== "") return String(previous).trim();
+        return null;
+      };
+      const normalizedStatus = textValue(row.status_contrato, current?.statusContrato)?.toUpperCase() || null;
+      const quantidadeItemVal = normalizeDecimal(row.quantidade_item) ?? current?.quantidadeItem ?? null;
+      const valorUnitarioVal = normalizeDecimal(row.valor_unitario) ?? current?.valorUnitario ?? null;
+      const valorTotalBrutoVal = normalizeDecimal(row.valor_total_bruto) ?? current?.valorTotalBruto ?? null;
+      const valorTotalContratoVal = normalizeDecimal(row.valor_total_contrato) ?? current?.valorTotalContrato ?? null;
+      const periodoAvisoPrevioVal = textValue(row.periodo_aviso_previo, current?.periodoAvisoPrevio);
+      const inicioAvisoPrevioVal = textValue(row.inicio_aviso_previo, current?.inicioAvisoPrevio);
+      const fimAvisoPrevioVal = textValue(row.fim_aviso_previo, current?.fimAvisoPrevio)
+        || calculateContractNoticeEnd(inicioAvisoPrevioVal, periodoAvisoPrevioVal);
+
       const values = {
         codigoT: row.codigo_t,
         numeroContrato: row.numero_contrato,
-        codigoAgrupador: row.codigo_agrupador || null,
-        agrupador: row.agrupador || null,
+        codigoAgrupador: textValue(row.codigo_agrupador, current?.codigoAgrupador),
+        agrupador: textValue(row.agrupador, current?.agrupador),
         dataAssinaturaItem: dataAssinaturaVal,
-        centroCusto: row.centro_custo || null,
+        centroCusto: textValue(row.centro_custo, current?.centroCusto),
         codigoProduto: row.codigo_produto,
-        descricaoProduto: row.descricao_produto || null,
-        descricaoGrupoProduto: row.descricao_grupo_produto || null,
-        numeroProposta: row.numero_proposta || null,
-        quantidadeItem: normalizeDecimal(row.quantidade_item),
-        valorUnitario: normalizeDecimal(row.valor_unitario),
-        valorTotalBruto: normalizeDecimal(row.valor_total_bruto),
-        valorTotalContrato: normalizeDecimal(row.valor_total_contrato),
-        statusContrato: row.status_contrato || null,
-        dataSituacao: parseBrDate(row.data_situacao),
-        item: itemVal || "",
+        descricaoProduto: textValue(row.descricao_produto, current?.descricaoProduto),
+        descricaoGrupoProduto: textValue(row.descricao_grupo_produto, current?.descricaoGrupoProduto),
+        numeroProposta: textValue(row.numero_proposta, current?.numeroProposta),
+        quantidadeItem: quantidadeItemVal,
+        valorUnitario: valorUnitarioVal,
+        valorTotalBruto: valorTotalBrutoVal,
+        valorTotalContrato: valorTotalContratoVal,
+        statusContrato: normalizedStatus,
+        dataSituacao: dataSituacaoVal,
+        dataCancelamento: dataCancelamentoVal,
+        periodoAvisoPrevio: periodoAvisoPrevioVal,
+        inicioAvisoPrevio: inicioAvisoPrevioVal,
+        fimAvisoPrevio: fimAvisoPrevioVal,
+        item: itemVal,
       };
 
       if (existing.length > 0) {
@@ -4020,7 +4074,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
   `);
   const clientes = (clientsResult as any)[0] || [];
 
-  // Get all contratos of clients in this org (linked to a registered plan)
+  // Get latest contract state for each logical item. Replaced items (TROCADO) stay hidden.
   const contratosResult = await db.execute(sql`
     SELECT 
       ct.id,
@@ -4032,21 +4086,39 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       ct.valor_total_contrato as valorTotalContrato,
       ct.status_contrato as statusContrato,
       ct.data_assinatura_item as dataAssinaturaItem,
+      ct.data_situacao as dataSituacao,
+      ct.data_cancelamento as dataCancelamento,
+      ct.periodo_aviso_previo as periodoAvisoPrevio,
+      ct.inicio_aviso_previo as inicioAvisoPrevio,
+      ct.fim_aviso_previo as fimAvisoPrevio,
+      ct.item,
       p.tipo_contrato as tipoContrato
     FROM organizacoes o_ct
     JOIN contratos ct ON ct.codigo_t = o_ct.codigo_t
     INNER JOIN planos p ON p.codigo_produto = ct.codigo_produto
     WHERE o_ct.organizacao_id = ${organizacaoId}
-    AND ct.status_contrato = 'ATIVO'
-    ORDER BY p.agrupador, ct.descricao_produto
+    AND UPPER(COALESCE(ct.status_contrato, '')) <> 'TROCADO'
+    ORDER BY
+      CASE UPPER(COALESCE(ct.status_contrato, ''))
+        WHEN 'ATIVO' THEN 1
+        WHEN 'GRATUITO' THEN 2
+        WHEN 'SUSPENSO' THEN 3
+        WHEN 'CANCELADO' THEN 4
+        ELSE 5
+      END,
+      COALESCE(ct.data_cancelamento, ct.data_situacao) DESC,
+      p.agrupador,
+      ct.descricao_produto
   `);
   const contratos = (contratosResult as any)[0] || [];
+  const contratosAtivos = contratos.filter((c: any) => String(c.statusContrato || '').toUpperCase() === 'ATIVO');
+  const contratosCancelados = contratos.filter((c: any) => String(c.statusContrato || '').toUpperCase() === 'CANCELADO');
 
   // Compute agrupador totals (excluding Pedido Full and Pedido Coleta)
   const agrupadorMap: Record<string, number> = {};
   let pedidoFull = 0;
   let pedidoColeta = 0;
-  contratos.forEach((c: any) => {
+  contratosAtivos.forEach((c: any) => {
     const agr = c.agrupador || 'Sem agrupador';
     const val = parseFloat(c.valorTotalContrato || '0');
     if (agr === 'Pedido Full') {
@@ -4187,6 +4259,8 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     categoriaPrincipal,
     clientes,
     contratos,
+    contratosAtivosCount: contratosAtivos.length,
+    contratosCanceladosCount: contratosCancelados.length,
     agrupadorTotals,
     pedidoFull,
     pedidoColeta,

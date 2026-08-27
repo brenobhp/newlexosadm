@@ -39,7 +39,7 @@ async function startServer() {
 
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/totvs-connector-v5.8.0_8c087302.zip");
+    res.redirect("/manus-storage/totvs-connector-v5.9.0_3e5671bf.zip");
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension
@@ -355,6 +355,10 @@ async function startServer() {
           valor_total_contrato: r.valorTotalContrato || null,
           status_contrato: r.statusContrato || null,
           data_situacao: r.dataSituacao || null,
+          data_cancelamento: r.dataCancelamento || null,
+          periodo_aviso_previo: r.periodoAvisoPrevio || null,
+          inicio_aviso_previo: r.inicioAvisoPrevio || null,
+          fim_aviso_previo: r.fimAvisoPrevio || null,
           item: r.item || "",
         }));
 

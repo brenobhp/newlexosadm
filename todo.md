@@ -1064,8 +1064,11 @@
 - [x] Gerar planilha Jan-Jul/2026 com atividade mensal de organizações HUB por faturamento ou receita contábil
 - [x] Gerar aba Jan-Jul/2026 com atividade mensal de clientes ERP por faturamento ou receita contábil
 - [x] Gerar aba Resumo Churn de fev-jul, tratando retorno em até 3 meses como isenção e períodos finais inconclusivos como observação
-- [ ] Auditar contratos de TDCLXQ e TDCLYP comparando Empodera, banco e Organização Hub
-- [ ] Verificar se importação atual exclui contratos cancelados e quais campos de cancelamento não são persistidos
-- [ ] Corrigir deduplicação de contratos para preservar registros distintos e manter reimportação idempotente
-- [ ] Exibir contratos ativos e cancelados na Organização Hub com status e data de cancelamento claros
-- [ ] Validar contratos, contagens e ausência de duplicidades nos casos TDCLXQ e TDCLYP
+- [x] Auditar contratos de TDCLXQ e TDCLYP comparando Empodera, banco e Organização Hub
+- [x] Verificar se importação atual exclui contratos cancelados e quais campos de cancelamento não são persistidos
+- [x] Corrigir deduplicação de contratos para preservar registros distintos e manter reimportação idempotente
+- [x] Exibir contratos ativos e cancelados na Organização Hub com status e data de cancelamento claros
+- [x] Validar contratos, contagens e ausência de duplicidades nos casos TDCLXQ e TDCLYP
+- [x] Importar e persistir data final do aviso prévio dos contratos cancelados
+- [x] Organização Hub: ocultar contratos com status TROCADO e mostrar somente última versão de cada item
+- [x] Organização Hub: exibir fim do aviso prévio ao lado da data de cancelamento

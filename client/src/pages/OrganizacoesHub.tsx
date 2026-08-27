@@ -95,6 +95,28 @@ function isContratoNovo(o: any, latestFatCompet: string): boolean {
   return assinMM === fatMM && assinYYYY === fatYYYY;
 }
 
+function formatContractDate(value: unknown): string {
+  if (!value) return "—";
+  if (value instanceof Date) {
+    if (value.getFullYear() <= 1900) return "—";
+    return value.toLocaleDateString("pt-BR", { timeZone: "UTC" });
+  }
+  const text = String(value).trim();
+  if (!text || text.startsWith("1900-01-01")) return "—";
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  return text;
+}
+
+function contractStatusClass(status: unknown): string {
+  const normalized = String(status || "").toUpperCase();
+  if (normalized === "ATIVO") return "border-emerald-300 bg-emerald-50 text-emerald-700";
+  if (normalized === "CANCELADO") return "border-red-300 bg-red-50 text-red-700";
+  if (normalized === "SUSPENSO") return "border-amber-300 bg-amber-50 text-amber-700";
+  if (normalized === "GRATUITO") return "border-blue-300 bg-blue-50 text-blue-700";
+  return "border-slate-300 bg-slate-50 text-slate-700";
+}
+
 // Helper: checks if org qualifies for "Sem fat último mês" tag
 // Criteria: has contrato ativo (plano principal) AND has pedidos in latest month AND already had Lexos faturamento before (tem_fat_lexos=1) AND no Lexos faturamento in latest month (fat_principal=0)
 function isSemFatUltimoMes(o: any): boolean {
@@ -1423,7 +1445,7 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
       {/* Contatos Internos - Collapsible */}
       <ContatosInternosSection clientes={data.clientes} />
 
-      {/* Contratos Ativos - Collapsible */}
+      {/* Contratos vigentes/históricos - Collapsible */}
       {data.contratos && data.contratos.length > 0 && (
         <div>
           <button
@@ -1434,7 +1456,17 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
             }}
           >
             <FileText className="h-3.5 w-3.5" />
-            Contratos Ativos ({data.contratos.length})
+            Contratos ({data.contratos.length})
+            {Number(data.contratosAtivosCount) > 0 && (
+              <Badge variant="outline" className="text-[9px] normal-case tracking-normal border-emerald-300 bg-emerald-50 text-emerald-700">
+                {data.contratosAtivosCount} ativos
+              </Badge>
+            )}
+            {Number(data.contratosCanceladosCount) > 0 && (
+              <Badge variant="outline" className="text-[9px] normal-case tracking-normal border-red-300 bg-red-50 text-red-700">
+                {data.contratosCanceladosCount} cancelados
+              </Badge>
+            )}
             {showContratos ? (
               <ChevronDown className="h-3 w-3" />
             ) : (
@@ -1452,6 +1484,8 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                       <TableHead className="text-[10px] whitespace-nowrap">Tipo Contrato</TableHead>
                       <TableHead className="text-[10px] whitespace-nowrap hidden md:table-cell">Assinatura</TableHead>
                       <TableHead className="text-[10px] whitespace-nowrap">Status</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Cancelamento</TableHead>
+                      <TableHead className="text-[10px] whitespace-nowrap">Fim aviso prévio</TableHead>
                       <TableHead className="text-[10px] text-right whitespace-nowrap">Valor</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -1468,12 +1502,22 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                           {c.tipoContrato || "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground hidden md:table-cell whitespace-nowrap">
-                          {c.dataAssinaturaItem ? new Date(c.dataAssinaturaItem).toLocaleDateString("pt-BR") : "—"}
+                          {formatContractDate(c.dataAssinaturaItem)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="secondary" className="text-[10px]">
-                            {c.statusContrato}
+                          <Badge variant="outline" className={`text-[10px] ${contractStatusClass(c.statusContrato)}`}>
+                            {c.statusContrato || "SEM STATUS"}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO"
+                            ? formatContractDate(c.dataCancelamento)
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO"
+                            ? formatContractDate(c.fimAvisoPrevio)
+                            : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-right tabular-nums whitespace-nowrap">
                           {formatCurrency(c.valorTotalContrato)}
