@@ -1081,3 +1081,5 @@
 - [x] Faturamento residual: sinalizar receita/faturamento após churn, mantendo entidade classificada como churn
 - [x] Matrizes mensais: busca por organização, cliente ou Código T
 - [x] Matrizes mensais: linha final com valor faturado total e quantidade de entidades ativas por mês
+- [x] Fix: link "Baixar extensão (.zip)" na tela Contratos não inicia download da extensão v5.9.0
+- [x] Validar endpoint, arquivo ZIP, cabeçalhos HTTP e download no domínio adm.lexos.com.br

@@ -1341,7 +1341,7 @@ function ImportacaoTab() {
               Configurar Extensão TOTVS
             </DialogTitle>
             <DialogDescription>
-              A extensão Chrome faz as requisições diretamente ao portal TOTVS e envia os resultados para o Base Ativa 360.
+              A extensão Chrome faz as requisições diretamente ao portal TOTVS e envia os resultados para o ADM Lexos.
             </DialogDescription>
           </DialogHeader>
 
@@ -1370,12 +1370,9 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
+                    download="adm-lexos-extension-v5.9.0.zip"
                     className="text-xs text-primary underline hover:no-underline"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      toast.info("Baixe o .zip, descompacte e instale em chrome://extensions com Modo Desenvolvedor.");
-                      window.open("/api/totvs-extension/download", "_blank");
-                    }}
+                    onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
                     Baixar extensão (.zip)
                   </a>
