@@ -1511,7 +1511,16 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
                           {String(c.statusContrato || "").toUpperCase() === "CANCELADO"
-                            ? formatContractDate(c.dataCancelamento)
+                            ? (
+                              <div className="flex flex-col gap-0.5">
+                                <span>{formatContractDate(c.dataCancelamento)}</span>
+                                {Boolean(c.dataCancelamentoInferida) && c.dataCancelamento ? (
+                                  <span className="text-[9px] text-amber-700" title="Data específica de cancelamento ausente; usando data da situação do contrato.">
+                                    data da situação
+                                  </span>
+                                ) : null}
+                              </div>
+                            )
                             : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">

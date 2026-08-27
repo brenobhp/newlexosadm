@@ -2016,14 +2016,16 @@ export async function upsertContratos(rows: any[]) {
         : isRealDate(currentAssinatura)
           ? currentAssinatura!
           : incomingAssinatura || currentAssinatura || new Date(1900, 0, 1);
-      const dataSituacaoVal = parseBrDate(row.data_situacao) || parseBrDate(current?.dataSituacao);
-      const dataCancelamentoVal = parseBrDate(row.data_cancelamento) || parseBrDate(current?.dataCancelamento);
       const textValue = (incoming: unknown, previous: unknown) => {
         if (incoming !== null && incoming !== undefined && String(incoming).trim() !== "") return String(incoming).trim();
         if (previous !== null && previous !== undefined && String(previous).trim() !== "") return String(previous).trim();
         return null;
       };
       const normalizedStatus = textValue(row.status_contrato, current?.statusContrato)?.toUpperCase() || null;
+      const dataSituacaoVal = parseBrDate(row.data_situacao) || parseBrDate(current?.dataSituacao);
+      const dataCancelamentoVal = parseBrDate(row.data_cancelamento)
+        || parseBrDate(current?.dataCancelamento)
+        || (normalizedStatus?.includes("CANCEL") ? dataSituacaoVal : null);
       const quantidadeItemVal = normalizeDecimal(row.quantidade_item) ?? current?.quantidadeItem ?? null;
       const valorUnitarioVal = normalizeDecimal(row.valor_unitario) ?? current?.valorUnitario ?? null;
       const valorTotalBrutoVal = normalizeDecimal(row.valor_total_bruto) ?? current?.valorTotalBruto ?? null;
@@ -4087,7 +4089,17 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       ct.status_contrato as statusContrato,
       ct.data_assinatura_item as dataAssinaturaItem,
       ct.data_situacao as dataSituacao,
-      ct.data_cancelamento as dataCancelamento,
+      CASE
+        WHEN UPPER(COALESCE(ct.status_contrato, '')) = 'CANCELADO'
+          THEN COALESCE(ct.data_cancelamento, ct.data_situacao)
+        ELSE ct.data_cancelamento
+      END as dataCancelamento,
+      CASE
+        WHEN UPPER(COALESCE(ct.status_contrato, '')) = 'CANCELADO'
+          AND ct.data_cancelamento IS NULL
+          AND ct.data_situacao IS NOT NULL
+        THEN 1 ELSE 0
+      END as dataCancelamentoInferida,
       ct.periodo_aviso_previo as periodoAvisoPrevio,
       ct.inicio_aviso_previo as inicioAvisoPrevio,
       ct.fim_aviso_previo as fimAvisoPrevio,

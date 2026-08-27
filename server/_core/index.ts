@@ -8,6 +8,10 @@ import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { storageGetSignedUrl } from "../storage";
+
+const EXTENSION_STORAGE_KEY = "totvs-connector-v5.9.0_3e5671bf.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.0.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -38,8 +42,25 @@ async function startServer() {
   registerOAuthRoutes(app);
 
   // TOTVS Extension - download the extension zip
-  app.get("/api/totvs-extension/download", (req, res) => {
-    res.redirect("/manus-storage/totvs-connector-v5.9.0_3e5671bf.zip");
+  app.get("/api/totvs-extension/download", async (_req, res) => {
+    try {
+      const signedUrl = await storageGetSignedUrl(EXTENSION_STORAGE_KEY);
+      const upstream = await fetch(signedUrl);
+      if (!upstream.ok) {
+        throw new Error(`Storage returned HTTP ${upstream.status}`);
+      }
+
+      const file = Buffer.from(await upstream.arrayBuffer());
+      res.status(200);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", `attachment; filename="${EXTENSION_DOWNLOAD_NAME}"`);
+      res.setHeader("Content-Length", String(file.length));
+      res.setHeader("Cache-Control", "private, no-store");
+      res.end(file);
+    } catch (error) {
+      console.error("[TOTVS Extension] Download failed:", error);
+      res.status(502).json({ error: "Não foi possível baixar a extensão. Tente novamente." });
+    }
   });
 
   // TOTVS Extension - generate a short-lived JWT token for the extension

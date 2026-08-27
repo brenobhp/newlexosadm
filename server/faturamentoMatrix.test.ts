@@ -67,4 +67,23 @@ describe("classifyBillingTimeline", () => {
     expect(result[5].kind).toBe("churn");
     expect(result[6].kind).toBe("churn");
   });
+
+  it("usa data da situação como fallback quando contrato cancelado não tem data específica", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "CANCELADO",
+      signedAt: "2025-05-30",
+      cancelledAt: null,
+      situationAt: "2025-11-06",
+      noticeMonths: null,
+      noticeStart: null,
+      noticeEnd: null,
+    }];
+    const result = classifyBillingTimeline(activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [0, 0], [0, 0],
+    ]), contracts, months);
+
+    expect(result[5].kind).toBe("churn");
+    expect(result[6].kind).toBe("churn");
+    expect(result[5].reason).toContain("Contrato-pai cancelado");
+  });
 });

@@ -26,6 +26,7 @@ export type ParentContractPeriod = {
   status: string | null;
   signedAt: string | Date | null;
   cancelledAt: string | Date | null;
+  situationAt?: string | Date | null;
   noticeMonths: string | null;
   noticeStart: string | null;
   noticeEnd: string | null;
@@ -88,7 +89,7 @@ function normalizeStatus(value: string | null): string {
 }
 
 function contractNoticeRange(contract: ParentContractPeriod): { start: number | null; end: number | null } {
-  const cancelled = monthKeyToIndex(contract.cancelledAt);
+  const cancelled = monthKeyToIndex(contract.cancelledAt) ?? monthKeyToIndex(contract.situationAt);
   let start = monthKeyToIndex(contract.noticeStart);
   let end = monthKeyToIndex(contract.noticeEnd);
   const noticeMonths = Number.parseInt(toText(contract.noticeMonths).match(/\d+/)?.[0] || "0", 10);
@@ -282,6 +283,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       ct.status_contrato,
       ct.data_assinatura_item,
       ct.data_cancelamento,
+      ct.data_situacao,
       ct.periodo_aviso_previo,
       ct.inicio_aviso_previo,
       ct.fim_aviso_previo
@@ -366,6 +368,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       status: row.status_contrato,
       signedAt: row.data_assinatura_item,
       cancelledAt: row.data_cancelamento,
+      situationAt: row.data_situacao,
       noticeMonths: row.periodo_aviso_previo,
       noticeStart: row.inicio_aviso_previo,
       noticeEnd: row.fim_aviso_previo,

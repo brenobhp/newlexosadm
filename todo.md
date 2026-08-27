@@ -1083,3 +1083,9 @@
 - [x] Matrizes mensais: linha final com valor faturado total e quantidade de entidades ativas por mês
 - [x] Fix: link "Baixar extensão (.zip)" na tela Contratos não inicia download da extensão v5.9.0
 - [x] Validar endpoint, arquivo ZIP, cabeçalhos HTTP e download no domínio adm.lexos.com.br
+- [x] Auditar TDCL1M/TDCL37: contrato-pai cancelado sem data de cancelamento e fim do aviso prévio
+- [x] Corrigir importação para capturar datas de cancelamento/aviso disponíveis no Empodera nesses contratos
+- [x] Matriz mensal: evitar "Em observação" quando contrato-pai está cancelado e término pode ser determinado com segurança
+- [x] Validar exibição das datas e classificação mensal da organização BOLD PACK
+- [x] Fix definitivo: endpoint deve entregar ZIP diretamente com Content-Disposition, sem redirect para storage
+- [x] Validar download completo da extensão v5.9.0 no Chrome após remover redirect
