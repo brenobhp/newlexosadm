@@ -113,7 +113,7 @@ export async function appendJobResults(
           clienteFatu: trunc(cleanCustomerCode(r.CLIEN_FATU || r.clienteFatu || r.cliente_fatu || clientCode), 50) || clientCode,
           nomeClien: trunc(r.NOME_CLIEN || r.nomeClien || r.nome_clien, 500),
           contrato: trunc(r.CONTRATO || r.contrato, 50) || '',
-          proposta: trunc(r.PROPOSTA || r.proposta, 50),
+          proposta: trunc(r.PROPOSTA || r.proposta, 50) || '',
           condPagto: trunc(r.COND_PAGTO || r.condPagto || r.cond_pagto, 50),
           produto: trunc(r.PRODUTO || r.produto, 100) || '',
           descpro: trunc(r.DESCPRO || r.descpro, 500),
@@ -138,7 +138,7 @@ export async function appendJobResults(
 
         try {
           // Use INSERT ... ON DUPLICATE KEY UPDATE to prevent duplicates
-          // Unique key: (cliente_fatu, compet, contrato, produto, nf_eletr, parcela)
+          // Unique key: (cliente_fatu, compet, contrato, proposta, produto, nf_eletr, parcela)
           await db.insert(totvsFaturamento).values(values)
             .onDuplicateKeyUpdate({
               set: {

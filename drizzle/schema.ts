@@ -299,7 +299,7 @@ export const totvsFaturamento = mysqlTable(
     clienteFatu: varchar("cliente_fatu", { length: 50 }).notNull(),
     nomeClien: text("nome_clien"),
     contrato: varchar("contrato", { length: 50 }).notNull().default(''),
-    proposta: varchar("proposta", { length: 50 }),
+    proposta: varchar("proposta", { length: 50 }).notNull().default(''),
     condPagto: varchar("cond_pagto", { length: 50 }),
     produto: varchar("produto", { length: 100 }).notNull().default(''),
     descpro: text("descpro"),
@@ -326,7 +326,7 @@ export const totvsFaturamento = mysqlTable(
   (table) => [
     index("idx_totvs_fat_user_job").on(table.userId, table.jobId),
     index("idx_totvs_fat_cliente").on(table.clienteFatu),
-    uniqueIndex("uq_fat_natural_key").on(table.clienteFatu, table.compet, table.contrato, table.produto, table.nfEletr, table.parcela),
+    uniqueIndex("uq_fat_natural_key").on(table.clienteFatu, table.compet, table.contrato, table.proposta, table.produto, table.nfEletr, table.parcela),
   ]
 );
 

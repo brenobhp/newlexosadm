@@ -95,7 +95,7 @@ export default function DashboardLayout({
               <Shield className="h-6 w-6 text-primary" />
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-center text-foreground">
-              Base Ativa 360
+              ADM Lexos
             </h1>
             <p className="text-sm text-muted-foreground text-center max-w-sm leading-relaxed">
               Acesse sua conta para gerenciar clientes, contratos e receitas.
@@ -196,7 +196,7 @@ function DashboardLayoutContent({
               </button>
               {!isCollapsed ? (
                 <span className="font-semibold text-sm tracking-tight text-sidebar-foreground truncate">
-                  Base Ativa 360
+                  ADM Lexos
                 </span>
               ) : null}
             </div>

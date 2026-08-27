@@ -1053,3 +1053,7 @@
 - [x] Ocultar botões de exportação/cópia para perfil viewer em todas as telas
 - [x] Ocultar página de Analytics para perfil viewer (remover do menu e bloquear rota)
 - [x] Importação Faturamento: opção para desabilitar método de fallback (rodar mais rápido para muitos clientes)
+- [x] Renomear aplicação exibida de "Base Ativa 360" para "ADM Lexos"
+- [x] Investigar divergência entre a ficha de faturamento do cliente TDCLRT e os registros importados de julho
+- [x] Corrigir a chave de deduplicação do faturamento para preservar linhas legítimas com campos atualmente ignorados
+- [x] Validar reimportação idempotente: manter registros distintos e ignorar apenas reenvios realmente idênticos
