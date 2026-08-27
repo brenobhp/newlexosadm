@@ -49,6 +49,7 @@ import {
 import { toast } from "sonner";
 import { ClipboardCopy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import GmvOrganizacoes from "@/pages/GmvOrganizacoes";
 
 const COLORS = [
@@ -197,6 +198,7 @@ export default function Analytics() {
   const [hubDataFim, setHubDataFim] = useState<string>('');
   const [selectedCanais, setSelectedCanais] = useState<string[]>([]);
   const [hubVariacaoMes, setHubVariacaoMes] = useState<{ mes: string; ano: number } | null>(null);
+  const [includeGmvOrgsAtivas, setIncludeGmvOrgsAtivas] = useState(true);
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
@@ -209,7 +211,9 @@ export default function Analytics() {
 
   const { data: distribuicaoCategorias, isLoading: loadingDistCategorias } = trpc.analytics.hubDistribuicaoCategorias.useQuery();
   const { data: gmvSegmentado, isLoading: loadingGmvSegmentado } = trpc.analytics.hubGmvMensalSegmentado.useQuery();
-  const { data: orgsAtivasReceitaFat, isLoading: loadingOrgsAtivasRF } = trpc.analytics.hubOrgsAtivasPorMesReceitaFat.useQuery();
+  const { data: orgsAtivasReceitaFat, isLoading: loadingOrgsAtivasRF } = trpc.analytics.hubOrgsAtivasPorMesReceitaFat.useQuery({
+    includeGmv: includeGmvOrgsAtivas,
+  });
   const { data: erpsAtivosPorMes, isLoading: loadingErpsAtivos } = trpc.analytics.erpsAtivosPorMes.useQuery();
   const { data: pedidosPorMes, isLoading: loadingPedidosMes } = trpc.analytics.hubPedidosPorMes.useQuery();
 
@@ -1096,8 +1100,25 @@ export default function Analytics() {
           {/* ===== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ===== */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Organizações Ativas por Mês (Receita/Faturamento/GMV)</CardTitle>
-              <p className="text-xs text-muted-foreground">Organizações vinculadas a clientes com receita contábil, faturamento HUB ou GMV no período (a partir de Jan/2026)</p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="space-y-1">
+                  <CardTitle className="text-base">
+                    Organizações Ativas por Mês (Receita/Faturamento{includeGmvOrgsAtivas ? '/GMV' : ''})
+                  </CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    Organizações vinculadas a clientes com receita contábil ou faturamento HUB
+                    {includeGmvOrgsAtivas ? ' ou com GMV no período' : ''} (a partir de Jan/2026)
+                  </p>
+                </div>
+                <label htmlFor="considerar-gmv-orgs-ativas" className="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
+                  <Checkbox
+                    id="considerar-gmv-orgs-ativas"
+                    checked={includeGmvOrgsAtivas}
+                    onCheckedChange={(checked) => setIncludeGmvOrgsAtivas(checked === true)}
+                  />
+                  Considerar GMV
+                </label>
+              </div>
             </CardHeader>
             <CardContent>
               {loadingOrgsAtivasRF ? (

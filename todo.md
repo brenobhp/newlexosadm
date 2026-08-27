@@ -1057,3 +1057,7 @@
 - [x] Investigar divergência entre a ficha de faturamento do cliente TDCLRT e os registros importados de julho
 - [x] Corrigir a chave de deduplicação do faturamento para preservar linhas legítimas com campos atualmente ignorados
 - [x] Validar reimportação idempotente: manter registros distintos e ignorar apenas reenvios realmente idênticos
+- [x] Gerar relatório das 490 organizações HUB de julho/2026 com Códigos T relacionados separados por ponto e vírgula
+- [x] Gerar relatório dos clientes ERP distintos com faturamento ou receita contábil em julho/2026, sem agrupamento por organização
+- [x] Analytics HUB: adicionar checkbox "Considerar GMV" no gráfico de Organizações Ativas por Mês
+- [x] Analytics HUB: desmarcado deve recalcular gráfico usando somente receita contábil e faturamento HUB

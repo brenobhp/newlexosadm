@@ -8215,10 +8215,10 @@ export async function searchUnidadesByContatoOrName(query: string) {
  * Filtra APENAS clientes que possuem contratos/faturamento com produto "HUB" (via tabela planos).
  * Critério: organização vinculada a cliente que teve receita_contabil.valor > 0 no mês
  *           OU faturamento (totvs_faturamento) com competência efetiva no mês
- *           OU GMV > 0 no mês (via gmv_hub pelo tenant_id da organização).
+ *           OU, opcionalmente, GMV > 0 no mês (via vendas_diarias pelo tenant_id da organização).
  * Retorna: [{ mes: string, ano: number, ativos: number }]
  */
-export async function getOrgsAtivasPorMesReceitaFat() {
+export async function getOrgsAtivasPorMesReceitaFat(includeGmv = true) {
   const db = await getDb();
   if (!db) return [];
 
@@ -8248,6 +8248,16 @@ export async function getOrgsAtivasPorMesReceitaFat() {
     const { mes, ano, mesNum } = period;
     const competMes = `${String(mesNum).padStart(2, '0')}/${ano}`;
     const mesUpperStr = mesesUpper[mesNum - 1];
+    const gmvUnion = includeGmv ? `
+        UNION
+        -- Critério 3: GMV > 0 no mês (via vendas_diarias pelo tenant_id da organização)
+        SELECT DISTINCT o2.organizacao_id as org_id
+        FROM vendas_diarias vd
+        JOIN organizacoes o2 ON o2.tenant_id = vd.tenant_id
+        WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mesNum).padStart(2, '0')}'
+        AND vd.gmv_total_rateado > 0
+        AND o2.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+    ` : '';
 
     const countResult = await db.execute(sql.raw(`
       SELECT COUNT(DISTINCT org_id) as total FROM (
@@ -8275,14 +8285,7 @@ export async function getOrgsAtivasPorMesReceitaFat() {
         JOIN organizacoes o ON o.codigo_t = clientes_ativos.codigo_t
         WHERE o.tenant_id IS NOT NULL
         AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-        UNION
-        -- Critério 3: GMV > 0 no mês (via vendas_diarias pelo tenant_id da organização)
-        SELECT DISTINCT o2.organizacao_id as org_id
-        FROM vendas_diarias vd
-        JOIN organizacoes o2 ON o2.tenant_id = vd.tenant_id
-        WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${ano}-${String(mesNum).padStart(2, '0')}'
-        AND vd.gmv_total_rateado > 0
-        AND o2.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+        ${gmvUnion}
       ) all_orgs
     `));
 

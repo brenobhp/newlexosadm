@@ -832,9 +832,11 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return getGmvByMarketplace(input.mes);
       }),
-    hubOrgsAtivasPorMesReceitaFat: protectedProcedure.query(async () => {
-      return getOrgsAtivasPorMesReceitaFat();
-    }),
+    hubOrgsAtivasPorMesReceitaFat: protectedProcedure
+      .input(z.object({ includeGmv: z.boolean().default(true) }).optional())
+      .query(async ({ input }) => {
+        return getOrgsAtivasPorMesReceitaFat(input?.includeGmv ?? true);
+      }),
     erpsAtivosPorMes: protectedProcedure.query(async () => {
       return getErpsAtivosPorMes();
     }),

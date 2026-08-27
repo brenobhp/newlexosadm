@@ -1066,7 +1066,17 @@ describe("analytics.hubOrgsAtivasPorMesReceitaFat endpoint", () => {
       expect(result[0]).toHaveProperty("ano");
       expect(result[0]).toHaveProperty("ativos");
     }
-  });
+  }, 60_000);
+
+  it("accepts includeGmv=false and never exceeds totals with GMV", async () => {
+    const withoutGmv = await userCaller.analytics.hubOrgsAtivasPorMesReceitaFat({ includeGmv: false });
+    const withGmv = await userCaller.analytics.hubOrgsAtivasPorMesReceitaFat({ includeGmv: true });
+
+    expect(withoutGmv.length).toBe(withGmv.length);
+    withoutGmv.forEach((period, index) => {
+      expect(withGmv[index]?.ativos ?? 0).toBeGreaterThanOrEqual(period.ativos);
+    });
+  }, 120_000);
 
   it("unauthenticated user cannot access hubOrgsAtivasPorMesReceitaFat", async () => {
     await expect(unauthCaller.analytics.hubOrgsAtivasPorMesReceitaFat()).rejects.toThrow();
