@@ -1089,3 +1089,6 @@
 - [x] Validar exibição das datas e classificação mensal da organização BOLD PACK
 - [x] Fix definitivo: endpoint deve entregar ZIP diretamente com Content-Disposition, sem redirect para storage
 - [x] Validar download completo da extensão v5.9.0 no Chrome após remover redirect
+- [x] Fix extensão v5.9.0: ZIP não contém content.js referenciado no manifest.json
+- [x] Validar automaticamente que todos scripts do manifest existem, têm sintaxe válida e estão no ZIP
+- [x] Reempacotar, reenviar e atualizar endpoint para extensão instalável no Chrome
