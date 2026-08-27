@@ -1061,3 +1061,11 @@
 - [x] Gerar relatório dos clientes ERP distintos com faturamento ou receita contábil em julho/2026, sem agrupamento por organização
 - [x] Analytics HUB: adicionar checkbox "Considerar GMV" no gráfico de Organizações Ativas por Mês
 - [x] Analytics HUB: desmarcado deve recalcular gráfico usando somente receita contábil e faturamento HUB
+- [x] Gerar planilha Jan-Jul/2026 com atividade mensal de organizações HUB por faturamento ou receita contábil
+- [x] Gerar aba Jan-Jul/2026 com atividade mensal de clientes ERP por faturamento ou receita contábil
+- [x] Gerar aba Resumo Churn de fev-jul, tratando retorno em até 3 meses como isenção e períodos finais inconclusivos como observação
+- [ ] Auditar contratos de TDCLXQ e TDCLYP comparando Empodera, banco e Organização Hub
+- [ ] Verificar se importação atual exclui contratos cancelados e quais campos de cancelamento não são persistidos
+- [ ] Corrigir deduplicação de contratos para preservar registros distintos e manter reimportação idempotente
+- [ ] Exibir contratos ativos e cancelados na Organização Hub com status e data de cancelamento claros
+- [ ] Validar contratos, contagens e ausência de duplicidades nos casos TDCLXQ e TDCLYP
