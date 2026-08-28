@@ -1103,3 +1103,6 @@
 - [x] Matrizes HUB/ERP: classificar mês sem faturamento dentro da bonificação como isenção programada, não observação/churn
 - [x] Matrizes HUB/ERP: exibir estilo/legenda específica para bonificação contratual
 - [x] Validar TFELXW: bonificação 02/06/2026–02/09/2026 e vencimento 14/10/2026
+- [x] Incidente v5.9.2: importação de contratos retorna erro ou zero registros para todos os clientes
+- [x] Comparar extração v5.9.2 com versão anterior e remover regressão no filtro/mapeamento
+- [x] Publicar extensão emergencial corrigida e validar importação real de contratos
