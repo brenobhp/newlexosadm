@@ -45,6 +45,7 @@ export type BillingMatrixCell = BillingActivity & {
   kind: BillingCellKind;
   label: string;
   reason: string;
+  billingStarted?: boolean;
   futureBillingMonth?: string;
   futureBillingMonthLabel?: string;
   futureBillingAmount?: number;
@@ -57,6 +58,9 @@ export type BillingMatrixRow = {
   tenantId: string | null;
   codes: string[];
   clientNames: string[];
+  contractedMonths: string[];
+  cancelledMonths: string[];
+  billingStartedMonth: string | null;
   cells: BillingMatrixCell[];
 };
 
@@ -289,10 +293,59 @@ function sourceLabel(activity: BillingActivity): string {
   return "Receita contábil";
 }
 
+export function billingTimelineMetadata(
+  activity: BillingActivity[],
+  parentContracts: ParentContractPeriod[],
+  monthIndexes: number[],
+  knownBillingStartedMonth?: string | null,
+) {
+  const parentCandidates = parentContracts.some((contract) => contract.isParent)
+    ? parentContracts.filter((contract) => contract.isParent)
+    : parentContracts;
+  const validParents = parentCandidates.filter((contract) => {
+    const status = normalizeStatus(contract.status);
+    return !status.includes("TROC") && !status.includes("SUBSTIT");
+  });
+  const uniqueMonths = (values: Array<number | null>) => Array.from(new Set(
+    values.filter((value): value is number => value !== null).map(monthIndexToKey),
+  )).sort((left, right) => (monthKeyToIndex(left) ?? 0) - (monthKeyToIndex(right) ?? 0));
+  const contractedMonths = uniqueMonths(validParents.map((contract) => monthKeyToIndex(contract.signedAt)));
+  const cancelledMonths = uniqueMonths(validParents
+    .filter(contractHasCancellation)
+    .map((contract) => monthKeyToIndex(contract.cancelledAt) ?? monthKeyToIndex(contract.situationAt)));
+  const knownBillingStartedIndex = monthKeyToIndex(knownBillingStartedMonth);
+  const detectedBillingStartedPosition = activity.findIndex((item) => item.faturamento > 0);
+  const detectedBillingStartedIndex = detectedBillingStartedPosition >= 0
+    ? monthIndexes[detectedBillingStartedPosition]
+    : null;
+  const signedInKnownStartMonth = knownBillingStartedIndex !== null && validParents.some(
+    (contract) => monthKeyToIndex(contract.signedAt) === knownBillingStartedIndex,
+  );
+  const boundaryStartUnconfirmed = knownBillingStartedIndex !== null
+    && knownBillingStartedIndex === monthIndexes[0]
+    && !signedInKnownStartMonth;
+  const billingStartedIndex = boundaryStartUnconfirmed
+    ? null
+    : knownBillingStartedIndex ?? detectedBillingStartedIndex;
+  const billingStartedPosition = billingStartedIndex === null
+    ? -1
+    : monthIndexes.indexOf(billingStartedIndex);
+
+  return {
+    contractedMonths,
+    cancelledMonths,
+    billingStartedMonth: billingStartedIndex !== null
+      ? monthIndexToKey(billingStartedIndex)
+      : null,
+    billingStartedPosition,
+  };
+}
+
 export function classifyBillingTimeline(
   activity: BillingActivity[],
   parentContracts: ParentContractPeriod[],
   monthIndexes: number[],
+  knownBillingStartedMonth?: string | null,
 ): BillingMatrixCell[] {
   const activeIndexes = activity
     .map((item, index) => ({ item, index }))
@@ -365,7 +418,7 @@ export function classifyBillingTimeline(
 
   const classified: BillingMatrixCell[] = result.map((cell, index): BillingMatrixCell => {
     const parentState = parentStateAtMonth(parentContracts, monthIndexes[index]);
-    if (parentState.inNotice && parentState.inBonus) {
+    if (parentState.inNotice && parentState.inBonus && cell.faturamento <= 0) {
       return {
         ...cell,
         kind: "bonus_notice",
@@ -392,7 +445,7 @@ export function classifyBillingTimeline(
           : "Contrato-pai cancelado e período de aviso prévio encerrado.",
       };
     }
-    if (parentState.inBonus) {
+    if (parentState.inBonus && cell.faturamento <= 0) {
       return {
         ...cell,
         kind: "bonus",
@@ -414,8 +467,8 @@ export function classifyBillingTimeline(
       return {
         ...cell,
         kind: "contracted_no_billing",
-        label: "Contratado sem faturamento",
-        reason: "Contrato-pai vigente, sem faturamento ou receita contábil identificados neste mês.",
+        label: "Faturamento não iniciado",
+        reason: "Contrato-pai vigente, mas o faturamento ainda não foi iniciado neste mês.",
       };
     }
     return cell;
@@ -434,6 +487,14 @@ export function classifyBillingTimeline(
         futureBillingReason: projection.reason,
       };
     }
+  }
+
+  const { billingStartedPosition } = billingTimelineMetadata(activity, parentContracts, monthIndexes, knownBillingStartedMonth);
+  if (billingStartedPosition >= 0) {
+    classified[billingStartedPosition] = {
+      ...classified[billingStartedPosition],
+      billingStarted: true,
+    };
   }
 
   return classified;
@@ -464,6 +525,19 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
     WHERE STR_TO_DATE(CONCAT('01/', ${sql.raw(`(${competenciaExpr})`)}), '%d/%m/%Y') >= '2026-01-01'
       AND ${sql.raw(duplicateExclusion)}
     GROUP BY tf.cliente_fatu, competencia
+  `);
+
+  const billingStartResult = await db.execute(sql`
+    SELECT
+      tf.cliente_fatu AS codigo_t,
+      DATE_FORMAT(
+        MIN(STR_TO_DATE(CONCAT('01/', ${sql.raw(`(${competenciaExpr})`)}), '%d/%m/%Y')),
+        '%m/%Y'
+      ) AS inicio_faturamento
+    FROM totvs_faturamento tf
+    INNER JOIN planos p ON p.codigo_produto = tf.produto AND UPPER(p.produto) = ${segment}
+    WHERE ${sql.raw(duplicateExclusion)}
+    GROUP BY tf.cliente_fatu
   `);
 
   const revenueResult = await db.execute(sql`
@@ -530,6 +604,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   `);
 
   const billingRows = ((billingResult as any)[0] || []) as any[];
+  const billingStartRows = ((billingStartResult as any)[0] || []) as any[];
   const revenueRows = ((revenueResult as any)[0] || []) as any[];
   const contractRows = ((contractsResult as any)[0] || []) as any[];
   const clientRows = ((clientsResult as any)[0] || []) as any[];
@@ -553,6 +628,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   const monthPosition = new Map(months.map((month, index) => [month.key, index]));
 
   const clientNames = new Map(clientRows.map((row) => [toText(row.codigo_t), toText(row.cliente)]));
+  const billingStartedByCode = new Map(billingStartRows.map((row) => [toText(row.codigo_t), toText(row.inicio_faturamento)]));
   const codeActivity = new Map<string, BillingActivity[]>();
   const ensureActivity = (code: string) => {
     if (!codeActivity.has(code)) {
@@ -613,26 +689,43 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         { faturamento: 0, receita: 0 },
       ));
       const parentContracts = codes.flatMap((code) => contractsByCode.get(code) || []);
+      const organizationBillingStartedIndex = codes
+        .map((code) => monthKeyToIndex(billingStartedByCode.get(code)))
+        .filter((value): value is number => value !== null)
+        .sort((left, right) => left - right)[0] ?? null;
+      const organizationBillingStartedMonth = organizationBillingStartedIndex === null
+        ? null
+        : monthIndexToKey(organizationBillingStartedIndex);
+      const metadata = billingTimelineMetadata(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth);
       rows.push({
         id: toText(organization.organizacao_id),
         name: toText(organization.organizacao) || toText(organization.organizacao_id),
         tenantId: toText(organization.tenant_id) || null,
         codes,
         clientNames: toText(organization.clientes).split(";").map((value) => value.trim()).filter(Boolean),
-        cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index)),
+        contractedMonths: metadata.contractedMonths,
+        cancelledMonths: metadata.cancelledMonths,
+        billingStartedMonth: metadata.billingStartedMonth,
+        cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth),
       });
     }
   } else {
     const allCodes = new Set([...codeActivity.keys(), ...contractsByCode.keys()]);
     for (const code of allCodes) {
       const activity = codeActivity.get(code) || months.map(() => ({ faturamento: 0, receita: 0 }));
+      const parentContracts = contractsByCode.get(code) || [];
+      const knownBillingStartedMonth = billingStartedByCode.get(code) || null;
+      const metadata = billingTimelineMetadata(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth);
       rows.push({
         id: code,
         name: clientNames.get(code) || code,
         tenantId: null,
         codes: [code],
         clientNames: [clientNames.get(code) || code],
-        cells: classifyBillingTimeline(activity, contractsByCode.get(code) || [], months.map((month) => month.index)),
+        contractedMonths: metadata.contractedMonths,
+        cancelledMonths: metadata.cancelledMonths,
+        billingStartedMonth: metadata.billingStartedMonth,
+        cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth),
       });
     }
   }

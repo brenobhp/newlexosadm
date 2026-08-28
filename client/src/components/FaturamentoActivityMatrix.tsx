@@ -1,11 +1,17 @@
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, Ban, CalendarClock, CircleOff, Clock3, FileWarning, Gift, Loader2, RotateCcw, Search } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AlertTriangle, Ban, CalendarClock, CircleOff, Clock3, FileWarning, Gift, Loader2, PlayCircle, RotateCcw, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  matchesFaturamentoMatrixFilters,
+  type MatrixSituationFilter,
+} from "@shared/faturamentoMatrixFilters";
 
 type Segment = "HUB" | "ERP";
 
@@ -56,7 +62,7 @@ function MatrixCell({ cell }: { cell: any }) {
     : cell.kind === "before"
       ? cell.label
     : cell.kind === "contracted_no_billing"
-      ? "Contratado sem faturamento"
+      ? "Faturamento não iniciado"
     : cell.kind === "bonus"
       ? "Bonificação"
     : cell.kind === "bonus_notice"
@@ -80,13 +86,20 @@ function MatrixCell({ cell }: { cell: any }) {
       className={cn(
         "min-w-[148px] border-l px-2.5 py-2 align-top",
         cellStyle(cell.kind),
+        cell.billingStarted && "bg-teal-100/90 text-teal-950 ring-2 ring-inset ring-teal-500 dark:bg-teal-950/45 dark:text-teal-100 dark:ring-teal-400",
         cell.futureBillingMonth && "ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400",
       )}
-      title={`${cell.label}. ${cell.reason}${cell.futureBillingReason ? ` ${cell.futureBillingReason} Valor mensal previsto dos contratos: ${formatCurrency(Number(cell.futureBillingAmount || 0))}.` : ""}${cell.receita > 0 ? ` Receita contábil: ${formatCurrency(Number(cell.receita))}` : ""}`}
+      title={`${cell.label}. ${cell.reason}${cell.billingStarted ? " Primeiro mês com faturamento identificado no histórico exibido." : ""}${cell.futureBillingReason ? ` ${cell.futureBillingReason} Valor mensal previsto dos contratos: ${formatCurrency(Number(cell.futureBillingAmount || 0))}.` : ""}${cell.receita > 0 ? ` Receita contábil: ${formatCurrency(Number(cell.receita))}` : ""}`}
     >
       {hasBilling ? (
         <div className="space-y-1">
           <div className="text-right font-semibold tabular-nums text-[12px]">{formatCurrency(Number(cell.faturamento))}</div>
+          {cell.billingStarted && (
+            <div className="flex items-center justify-end gap-1 text-[10px] font-semibold text-teal-900 dark:text-teal-100">
+              <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>Início faturamento</span>
+            </div>
+          )}
           {cell.kind !== "active" && (
             <div className="flex items-center justify-end gap-1 text-[10px] font-medium">
               <CellMarker kind={cell.kind} />
@@ -114,6 +127,10 @@ function MatrixCell({ cell }: { cell: any }) {
 
 export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
+  const [situationFilter, setSituationFilter] = useState<MatrixSituationFilter>("all");
+  const [cancelledMonth, setCancelledMonth] = useState("all");
+  const [contractedMonth, setContractedMonth] = useState("all");
+  const [billingStartedMonth, setBillingStartedMonth] = useState("all");
   const matrix = trpc.totvs.monthlyActivityMatrix.useQuery(
     { segment },
     { staleTime: 5 * 60 * 1000 },
@@ -121,14 +138,21 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
 
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("pt-BR");
-    if (!term) return matrix.data?.rows || [];
-    return (matrix.data?.rows || []).filter((row: any) => [
-      row.name,
-      row.tenantId,
-      ...(row.codes || []),
-      ...(row.clientNames || []),
-    ].some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term)));
-  }, [matrix.data?.rows, search]);
+    return (matrix.data?.rows || []).filter((row: any) => {
+      const matchesSearch = !term || [
+        row.name,
+        row.tenantId,
+        ...(row.codes || []),
+        ...(row.clientNames || []),
+      ].some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term));
+      return matchesSearch && matchesFaturamentoMatrixFilters(row, {
+        situation: situationFilter,
+        cancelledMonth,
+        contractedMonth,
+        billingStartedMonth,
+      });
+    });
+  }, [billingStartedMonth, cancelledMonth, contractedMonth, matrix.data?.rows, search, situationFilter]);
 
   const totals = useMemo(() => (matrix.data?.months || []).map((_: any, index: number) => ({
     faturamento: rows.reduce((sum: number, row: any) => sum + Number(row.cells[index]?.faturamento || 0), 0),
@@ -137,6 +161,13 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
 
   const isHub = segment === "HUB";
   const monthCount = (matrix.data as any)?.months?.length || 0;
+  const hasFilters = situationFilter !== "all" || cancelledMonth !== "all" || contractedMonth !== "all" || billingStartedMonth !== "all";
+  const clearFilters = () => {
+    setSituationFilter("all");
+    setCancelledMonth("all");
+    setContractedMonth("all");
+    setBillingStartedMonth("all");
+  };
 
   return (
     <div className="space-y-4">
@@ -155,24 +186,60 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         </p>
       </div>
 
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr_auto]">
+        <Select value={situationFilter} onValueChange={(value) => setSituationFilter(value as MatrixSituationFilter)}>
+          <SelectTrigger><SelectValue placeholder="Situação" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos os clientes</SelectItem>
+            <SelectItem value="residual">Clientes com cobrança residual</SelectItem>
+            <SelectItem value="notice">Clientes em aviso prévio</SelectItem>
+            <SelectItem value="active">Clientes ativos</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={cancelledMonth} onValueChange={setCancelledMonth}>
+          <SelectTrigger><SelectValue placeholder="Cancelados em" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Cancelados em: todos</SelectItem>
+            {(matrix.data?.months || []).map((month: any) => <SelectItem key={`cancel-${month.key}`} value={month.key}>Cancelados em: {month.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={contractedMonth} onValueChange={setContractedMonth}>
+          <SelectTrigger><SelectValue placeholder="Contratados em" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Contratados em: todos</SelectItem>
+            {(matrix.data?.months || []).map((month: any) => <SelectItem key={`contract-${month.key}`} value={month.key}>Contratados em: {month.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={billingStartedMonth} onValueChange={setBillingStartedMonth}>
+          <SelectTrigger><SelectValue placeholder="Início faturamento em" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Início faturamento em: todos</SelectItem>
+            {(matrix.data?.months || []).map((month: any) => <SelectItem key={`billing-${month.key}`} value={month.key}>Início faturamento em: {month.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasFilters} className="gap-2">
+          <X className="h-4 w-4" /> Limpar
+        </Button>
+      </div>
+
       <Card className="overflow-hidden border shadow-sm">
-        <div className="overflow-auto max-h-[68vh]">
-          <Table className="min-w-max border-separate border-spacing-0">
-            <TableHeader className="sticky top-0 z-30 bg-background shadow-sm">
+        <div className="max-h-[68vh] overflow-auto [scrollbar-gutter:stable] [&::-webkit-scrollbar]:h-3 [&::-webkit-scrollbar]:w-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-track]:bg-slate-100">
+          <table className="w-max min-w-full caption-bottom border-separate border-spacing-0 text-sm">
+            <TableHeader className="bg-background shadow-sm">
               <TableRow>
                 {isHub ? (
                   <>
-                    <TableHead className="sticky left-0 z-40 min-w-[280px] max-w-[280px] bg-background">Organização</TableHead>
-                    <TableHead className="sticky left-[280px] z-40 min-w-[180px] max-w-[180px] border-r bg-background">Códigos T</TableHead>
+                    <TableHead className="sticky left-0 top-0 z-50 min-w-[280px] max-w-[280px] bg-background">Organização</TableHead>
+                    <TableHead className="sticky left-[280px] top-0 z-50 min-w-[180px] max-w-[180px] border-r bg-background">Códigos T</TableHead>
                   </>
                 ) : (
                   <>
-                    <TableHead className="sticky left-0 z-40 min-w-[130px] max-w-[130px] bg-background">Código T</TableHead>
-                    <TableHead className="sticky left-[130px] z-40 min-w-[280px] max-w-[280px] border-r bg-background">Cliente</TableHead>
+                    <TableHead className="sticky left-0 top-0 z-50 min-w-[130px] max-w-[130px] bg-background">Código T</TableHead>
+                    <TableHead className="sticky left-[130px] top-0 z-50 min-w-[280px] max-w-[280px] border-r bg-background">Cliente</TableHead>
                   </>
                 )}
                 {(matrix.data?.months || []).map((month: any) => (
-                  <TableHead key={month.key} className="min-w-[148px] border-l text-center">{month.label}</TableHead>
+                  <TableHead key={month.key} className="sticky top-0 z-40 min-w-[148px] border-l bg-background text-center">{month.label}</TableHead>
                 ))}
               </TableRow>
             </TableHeader>
@@ -238,14 +305,15 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
                 </TableRow>
               </TableFooter>
             )}
-          </Table>
+          </table>
         </div>
       </Card>
 
       <div className="flex flex-wrap gap-2 text-[11px]">
         <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800">Ativo</Badge>
         <Badge variant="outline" className="border-zinc-300 bg-zinc-50 text-zinc-700"><CircleOff className="mr-1 h-3 w-3" />Ainda não contratado</Badge>
-        <Badge variant="outline" className="border-indigo-300 bg-indigo-50 text-indigo-900"><FileWarning className="mr-1 h-3 w-3" />Contratado sem faturamento</Badge>
+        <Badge variant="outline" className="border-indigo-300 bg-indigo-50 text-indigo-900"><FileWarning className="mr-1 h-3 w-3" />Faturamento não iniciado</Badge>
+        <Badge variant="outline" className="border-teal-400 bg-teal-100 text-teal-900"><PlayCircle className="mr-1 h-3 w-3" />Início do faturamento</Badge>
         <Badge variant="outline" className="border-emerald-400 bg-emerald-50 text-emerald-900"><CalendarClock className="mr-1 h-3 w-3" />Cobrança futura no último mês</Badge>
         <Badge variant="outline" className="border-cyan-300 bg-cyan-100 text-cyan-900"><Gift className="mr-1 h-3 w-3" />Bonificação programada</Badge>
         <Badge variant="outline" className="border-sky-500 bg-cyan-100 text-cyan-950"><Gift className="mr-1 h-3 w-3" />Bonificação + aviso prévio</Badge>
@@ -257,7 +325,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Contratado sem faturamento" indica contrato vigente sem faturamento/receita. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Bonificação e primeiro vencimento evitam falso churn. Contrato-pai antecipa churn após cancelamento + fim do aviso.
+        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Faturamento não iniciado" indica contrato vigente antes da primeira cobrança. Bonificação só é destacada quando não existe faturamento no mês. Primeiro faturamento do histórico exibido recebe marcação própria. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Contrato-pai antecipa churn após cancelamento + fim do aviso.
       </p>
     </div>
   );

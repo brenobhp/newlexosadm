@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  billingTimelineMetadata,
   classifyBillingTimeline,
   monthKeyToIndex,
   type BillingActivity,
@@ -179,7 +180,7 @@ describe("classifyBillingTimeline", () => {
 
     expect(result[0]).toMatchObject({ kind: "before", label: "Ainda não contratado" });
     expect(result[1]).toMatchObject({ kind: "before", label: "Ainda não contratado" });
-    expect(result[2]).toMatchObject({ kind: "contracted_no_billing", label: "Contratado sem faturamento" });
+    expect(result[2]).toMatchObject({ kind: "contracted_no_billing", label: "Faturamento não iniciado" });
   });
 
   it("marca contrato antigo vigente sem faturamento desde o primeiro mês da matriz", () => {
@@ -216,6 +217,7 @@ describe("classifyBillingTimeline", () => {
 
     expect(result[6]).toMatchObject({
       kind: "contracted_no_billing",
+      label: "Faturamento não iniciado",
       futureBillingMonth: "08/2026",
       futureBillingMonthLabel: "AGO/2026",
       futureBillingAmount: 1637.84,
@@ -274,5 +276,104 @@ describe("classifyBillingTimeline", () => {
       futureBillingAmount: 900,
     });
     expect(result[6].futureBillingReason).toContain("primeiro vencimento em 14/10/2026");
+  });
+
+  it("não exibe bonificação quando o mês possui faturamento", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "ATIVO",
+      isParent: true,
+      signedAt: "2026-01-10",
+      cancelledAt: null,
+      noticeMonths: null,
+      noticeStart: null,
+      noticeEnd: null,
+      bonusStart: "2026-01-01",
+      bonusEnd: "2026-03-31",
+    }];
+    const result = classifyBillingTimeline(activity([
+      [100, 0], [110, 0], [120, 0], [0, 0], [0, 0], [0, 0], [0, 0],
+    ]), contracts, months);
+
+    expect(result[0]).toMatchObject({ kind: "active", billingStarted: true });
+    expect(result[1].kind).toBe("active");
+    expect(result[2].kind).toBe("active");
+  });
+
+  it("mantém aviso prévio, mas omite bonificação quando existe faturamento", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "ATIVO",
+      cancellationStatus: "PROGRAMADO",
+      isParent: true,
+      signedAt: "2026-01-10",
+      cancelledAt: "2026-03-15",
+      noticeMonths: null,
+      noticeStart: "03/2026",
+      noticeEnd: "07/2026",
+      bonusStart: "2026-03-01",
+      bonusEnd: "2026-07-31",
+    }];
+    const result = classifyBillingTimeline(activity([
+      [100, 0], [100, 0], [80, 0], [80, 0], [80, 0], [80, 0], [80, 0],
+    ]), contracts, months);
+
+    expect(result[2].kind).toBe("notice");
+    expect(result[6].kind).toBe("notice");
+    expect(result[6].reason).not.toContain("Bonificação");
+  });
+
+  it("deriva meses de contratação, cancelamento e primeiro faturamento", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "CANCELADO",
+      cancellationStatus: "PROGRAMADO",
+      isParent: true,
+      signedAt: "2026-03-24",
+      cancelledAt: "2026-06-15",
+      noticeMonths: null,
+      noticeStart: "06/2026",
+      noticeEnd: "07/2026",
+    }];
+    const metadata = billingTimelineMetadata(activity([
+      [0, 0], [0, 0], [0, 0], [250, 0], [200, 0], [0, 0], [0, 0],
+    ]), contracts, months);
+
+    expect(metadata).toMatchObject({
+      contractedMonths: ["03/2026"],
+      cancelledMonths: ["06/2026"],
+      billingStartedMonth: "04/2026",
+      billingStartedPosition: 3,
+    });
+  });
+
+  it("não marca início dentro da matriz quando o primeiro faturamento histórico é anterior", () => {
+    const result = classifyBillingTimeline(activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0],
+    ]), [], months, "12/2025");
+    const metadata = billingTimelineMetadata(activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0],
+    ]), [], months, "12/2025");
+
+    expect(result.some((cell) => cell.billingStarted)).toBe(false);
+    expect(metadata).toMatchObject({ billingStartedMonth: "12/2025", billingStartedPosition: -1 });
+  });
+
+  it("não presume início no primeiro mês exibido para contrato antigo", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "ATIVO",
+      isParent: true,
+      signedAt: "2024-06-10",
+      cancelledAt: null,
+      noticeMonths: null,
+      noticeStart: null,
+      noticeEnd: null,
+    }];
+    const result = classifyBillingTimeline(activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0],
+    ]), contracts, months, "01/2026");
+    const metadata = billingTimelineMetadata(activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0],
+    ]), contracts, months, "01/2026");
+
+    expect(result.some((cell) => cell.billingStarted)).toBe(false);
+    expect(metadata).toMatchObject({ billingStartedMonth: null, billingStartedPosition: -1 });
   });
 });

@@ -1121,3 +1121,12 @@
 - [x] Extensão: corrigir falha de reinjeção quando o ID persistido da aba do Empodera não existe mais (`No tab with id`)
 - [x] Extensão: localizar automaticamente uma aba aberta válida do Empodera e atualizar o ID persistido antes de reinjetar scripts
 - [x] Extensão: validar pacote completo, importação de contratos e endpoint de download após a correção
+- [x] Matrizes HUB/ERP: disponibilizar barra de rolagem horizontal visível para acessar todos os meses, inclusive julho
+- [x] Matrizes HUB/ERP: manter o cabeçalho mensal fixo durante a rolagem vertical da tabela
+- [x] Matrizes HUB/ERP: substituir o rótulo "Contratado sem faturamento" por "Faturamento não iniciado"
+- [x] Matrizes HUB/ERP: não marcar bonificação em meses que possuem faturamento
+- [x] Matrizes HUB/ERP: destacar e identificar o primeiro mês com faturamento de cada organização ou cliente ERP
+- [x] Matrizes HUB/ERP: adicionar filtro de situação com cobrança residual, aviso prévio vigente no último mês exibido e clientes ativos incluindo aviso prévio
+- [x] Matrizes HUB/ERP: adicionar filtro "Cancelados em" por mês de cancelamento
+- [x] Matrizes HUB/ERP: adicionar filtro "Contratados em" por mês de assinatura do contrato-pai
+- [x] Matrizes HUB/ERP: adicionar filtro "Início Faturamento em" por primeiro mês faturado
