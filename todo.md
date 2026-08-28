@@ -1130,3 +1130,7 @@
 - [x] Matrizes HUB/ERP: adicionar filtro "Cancelados em" por mês de cancelamento
 - [x] Matrizes HUB/ERP: adicionar filtro "Contratados em" por mês de assinatura do contrato-pai
 - [x] Matrizes HUB/ERP: adicionar filtro "Início Faturamento em" por primeiro mês faturado
+- [x] Matrizes HUB/ERP: fazer "Cancelados em" filtrar somente churn efetivo, excluindo aviso prévio
+- [x] Matrizes HUB/ERP: adicionar filtro "Solicitação Cancelamento em" pela data do pedido/programação de cancelamento
+- [x] Matrizes HUB/ERP: corrigir "Contratados em" para excluir organizações que já faturavam antes da data contratual informada
+- [x] Matrizes HUB/ERP: excluir faturamento residual do cálculo e da marcação de início do faturamento

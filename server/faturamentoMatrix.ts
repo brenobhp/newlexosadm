@@ -60,6 +60,7 @@ export type BillingMatrixRow = {
   clientNames: string[];
   contractedMonths: string[];
   cancelledMonths: string[];
+  cancellationRequestMonths: string[];
   billingStartedMonth: string | null;
   cells: BillingMatrixCell[];
 };
@@ -309,11 +310,22 @@ export function billingTimelineMetadata(
   const uniqueMonths = (values: Array<number | null>) => Array.from(new Set(
     values.filter((value): value is number => value !== null).map(monthIndexToKey),
   )).sort((left, right) => (monthKeyToIndex(left) ?? 0) - (monthKeyToIndex(right) ?? 0));
-  const contractedMonths = uniqueMonths(validParents.map((contract) => monthKeyToIndex(contract.signedAt)));
-  const cancelledMonths = uniqueMonths(validParents
+  const knownBillingStartedIndex = monthKeyToIndex(knownBillingStartedMonth);
+  const cancellationRequestMonths = uniqueMonths(validParents
     .filter(contractHasCancellation)
     .map((contract) => monthKeyToIndex(contract.cancelledAt) ?? monthKeyToIndex(contract.situationAt)));
-  const knownBillingStartedIndex = monthKeyToIndex(knownBillingStartedMonth);
+  const endedParentRanges = validParents.map((contract) => ({
+    hasCancellation: contractHasCancellation(contract),
+    end: contractNoticeRange(contract).end,
+  }));
+  const effectiveChurnIndex = endedParentRanges.length > 0
+    && endedParentRanges.every((range) => range.hasCancellation && range.end !== null)
+    ? Math.max(...endedParentRanges.map((range) => range.end!)) + 1
+    : null;
+  const cancelledMonths = effectiveChurnIndex === null ? [] : [monthIndexToKey(effectiveChurnIndex)];
+  const contractedMonths = uniqueMonths(validParents
+    .map((contract) => monthKeyToIndex(contract.signedAt))
+    .filter((signedIndex) => signedIndex !== null && (knownBillingStartedIndex === null || knownBillingStartedIndex >= signedIndex)));
   const detectedBillingStartedPosition = activity.findIndex((item) => item.faturamento > 0);
   const detectedBillingStartedIndex = detectedBillingStartedPosition >= 0
     ? monthIndexes[detectedBillingStartedPosition]
@@ -327,15 +339,20 @@ export function billingTimelineMetadata(
   const billingStartedIndex = boundaryStartUnconfirmed
     ? null
     : knownBillingStartedIndex ?? detectedBillingStartedIndex;
-  const billingStartedPosition = billingStartedIndex === null
+  const residualOnlyStart = billingStartedIndex !== null
+    && effectiveChurnIndex !== null
+    && billingStartedIndex >= effectiveChurnIndex;
+  const validBillingStartedIndex = residualOnlyStart ? null : billingStartedIndex;
+  const billingStartedPosition = validBillingStartedIndex === null
     ? -1
-    : monthIndexes.indexOf(billingStartedIndex);
+    : monthIndexes.indexOf(validBillingStartedIndex);
 
   return {
     contractedMonths,
     cancelledMonths,
-    billingStartedMonth: billingStartedIndex !== null
-      ? monthIndexToKey(billingStartedIndex)
+    cancellationRequestMonths,
+    billingStartedMonth: validBillingStartedIndex !== null
+      ? monthIndexToKey(validBillingStartedIndex)
       : null,
     billingStartedPosition,
   };
@@ -705,6 +722,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         clientNames: toText(organization.clientes).split(";").map((value) => value.trim()).filter(Boolean),
         contractedMonths: metadata.contractedMonths,
         cancelledMonths: metadata.cancelledMonths,
+        cancellationRequestMonths: metadata.cancellationRequestMonths,
         billingStartedMonth: metadata.billingStartedMonth,
         cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth),
       });
@@ -724,6 +742,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         clientNames: [clientNames.get(code) || code],
         contractedMonths: metadata.contractedMonths,
         cancelledMonths: metadata.cancelledMonths,
+        cancellationRequestMonths: metadata.cancellationRequestMonths,
         billingStartedMonth: metadata.billingStartedMonth,
         cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth),
       });

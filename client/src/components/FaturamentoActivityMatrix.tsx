@@ -129,6 +129,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const [situationFilter, setSituationFilter] = useState<MatrixSituationFilter>("all");
   const [cancelledMonth, setCancelledMonth] = useState("all");
+  const [cancellationRequestMonth, setCancellationRequestMonth] = useState("all");
   const [contractedMonth, setContractedMonth] = useState("all");
   const [billingStartedMonth, setBillingStartedMonth] = useState("all");
   const matrix = trpc.totvs.monthlyActivityMatrix.useQuery(
@@ -148,11 +149,12 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
       return matchesSearch && matchesFaturamentoMatrixFilters(row, {
         situation: situationFilter,
         cancelledMonth,
+        cancellationRequestMonth,
         contractedMonth,
         billingStartedMonth,
       });
     });
-  }, [billingStartedMonth, cancelledMonth, contractedMonth, matrix.data?.rows, search, situationFilter]);
+  }, [billingStartedMonth, cancellationRequestMonth, cancelledMonth, contractedMonth, matrix.data?.rows, search, situationFilter]);
 
   const totals = useMemo(() => (matrix.data?.months || []).map((_: any, index: number) => ({
     faturamento: rows.reduce((sum: number, row: any) => sum + Number(row.cells[index]?.faturamento || 0), 0),
@@ -161,10 +163,11 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
 
   const isHub = segment === "HUB";
   const monthCount = (matrix.data as any)?.months?.length || 0;
-  const hasFilters = situationFilter !== "all" || cancelledMonth !== "all" || contractedMonth !== "all" || billingStartedMonth !== "all";
+  const hasFilters = situationFilter !== "all" || cancelledMonth !== "all" || cancellationRequestMonth !== "all" || contractedMonth !== "all" || billingStartedMonth !== "all";
   const clearFilters = () => {
     setSituationFilter("all");
     setCancelledMonth("all");
+    setCancellationRequestMonth("all");
     setContractedMonth("all");
     setBillingStartedMonth("all");
   };
@@ -186,7 +189,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         </p>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr_auto]">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[1.1fr_1fr_1.15fr_1fr_1fr_auto]">
         <Select value={situationFilter} onValueChange={(value) => setSituationFilter(value as MatrixSituationFilter)}>
           <SelectTrigger><SelectValue placeholder="Situação" /></SelectTrigger>
           <SelectContent>
@@ -201,6 +204,13 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
           <SelectContent>
             <SelectItem value="all">Cancelados em: todos</SelectItem>
             {(matrix.data?.months || []).map((month: any) => <SelectItem key={`cancel-${month.key}`} value={month.key}>Cancelados em: {month.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={cancellationRequestMonth} onValueChange={setCancellationRequestMonth}>
+          <SelectTrigger><SelectValue placeholder="Solicitação Cancelamento em" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Solicitação cancelamento: todas</SelectItem>
+            {(matrix.data?.months || []).map((month: any) => <SelectItem key={`request-cancel-${month.key}`} value={month.key}>Solicitação cancelamento: {month.label}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={contractedMonth} onValueChange={setContractedMonth}>

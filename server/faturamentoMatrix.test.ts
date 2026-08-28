@@ -338,7 +338,8 @@ describe("classifyBillingTimeline", () => {
 
     expect(metadata).toMatchObject({
       contractedMonths: ["03/2026"],
-      cancelledMonths: ["06/2026"],
+      cancelledMonths: ["08/2026"],
+      cancellationRequestMonths: ["06/2026"],
       billingStartedMonth: "04/2026",
       billingStartedPosition: 3,
     });
@@ -375,5 +376,48 @@ describe("classifyBillingTimeline", () => {
 
     expect(result.some((cell) => cell.billingStarted)).toBe(false);
     expect(metadata).toMatchObject({ billingStartedMonth: null, billingStartedPosition: -1 });
+  });
+
+  it("ignora contratação informada depois de faturamento já existente", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "ATIVO",
+      isParent: true,
+      signedAt: "2026-07-10",
+      cancelledAt: null,
+      noticeMonths: null,
+      noticeStart: null,
+      noticeEnd: null,
+    }];
+    const metadata = billingTimelineMetadata(activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0],
+    ]), contracts, months, "01/2026");
+
+    expect(metadata.contractedMonths).toEqual([]);
+  });
+
+  it("não considera faturamento pós-churn como início do faturamento", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "CANCELADO",
+      isParent: true,
+      signedAt: "2025-01-10",
+      cancelledAt: "2026-05-15",
+      noticeMonths: null,
+      noticeStart: "05/2026",
+      noticeEnd: "05/2026",
+    }];
+    const values = activity([
+      [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [100, 0], [0, 0],
+    ]);
+    const result = classifyBillingTimeline(values, contracts, months, "06/2026");
+    const metadata = billingTimelineMetadata(values, contracts, months, "06/2026");
+
+    expect(result[5].kind).toBe("residual");
+    expect(result[5].billingStarted).not.toBe(true);
+    expect(metadata).toMatchObject({
+      cancelledMonths: ["06/2026"],
+      cancellationRequestMonths: ["05/2026"],
+      billingStartedMonth: null,
+      billingStartedPosition: -1,
+    });
   });
 });

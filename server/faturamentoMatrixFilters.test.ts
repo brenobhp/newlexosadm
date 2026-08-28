@@ -4,13 +4,15 @@ import { matchesFaturamentoMatrixFilters } from "../shared/faturamentoMatrixFilt
 const baseRow = {
   cells: [{ kind: "active" }, { kind: "notice" }],
   contractedMonths: ["03/2026"],
-  cancelledMonths: ["06/2026"],
+  cancelledMonths: ["08/2026"],
+  cancellationRequestMonths: ["06/2026"],
   billingStartedMonth: "04/2026",
 };
 
 const filters = {
   situation: "all" as const,
   cancelledMonth: "all",
+  cancellationRequestMonth: "all",
   contractedMonth: "all",
   billingStartedMonth: "all",
 };
@@ -34,10 +36,12 @@ describe("matchesFaturamentoMatrixFilters", () => {
   it("combina meses de cancelamento, contratação e início do faturamento", () => {
     expect(matchesFaturamentoMatrixFilters(baseRow, {
       ...filters,
-      cancelledMonth: "06/2026",
+      cancelledMonth: "08/2026",
+      cancellationRequestMonth: "06/2026",
       contractedMonth: "03/2026",
       billingStartedMonth: "04/2026",
     })).toBe(true);
-    expect(matchesFaturamentoMatrixFilters(baseRow, { ...filters, cancelledMonth: "05/2026" })).toBe(false);
+    expect(matchesFaturamentoMatrixFilters(baseRow, { ...filters, cancelledMonth: "06/2026" })).toBe(false);
+    expect(matchesFaturamentoMatrixFilters(baseRow, { ...filters, cancellationRequestMonth: "05/2026" })).toBe(false);
   });
 });
