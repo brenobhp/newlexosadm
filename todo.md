@@ -1116,3 +1116,5 @@
 - [x] Validar distinção em clientes com aviso iniciado antes de 2026 e clientes recém-contratados
 - [x] Matrizes HUB/ERP: identificar na célula do mês mais recente quando a cobrança começará em mês futuro, distinguindo bonificação de contratação recente
 - [x] Tooltip de cobrança futura: informar o primeiro mês de cobrança e o valor total mensal previsto dos contratos da organização ou cliente ERP
+- [x] Transferir o Código T TFEFLM de CVL MODA FITNESS - TOTVS para CVL - SOULTEX TECIDOS LTDA sem duplicidade
+- [x] Transferir os Códigos T TB4084 e TFDR29 de BIOPAPER COMERCIO DE DESCARTAVEIS para SIMM SUPRIMENTOS sem duplicidade
