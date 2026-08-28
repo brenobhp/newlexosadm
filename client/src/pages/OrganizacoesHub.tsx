@@ -1505,12 +1505,19 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                           {formatContractDate(c.dataAssinaturaItem)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className={`text-[10px] ${contractStatusClass(c.statusContrato)}`}>
-                            {c.statusContrato || "SEM STATUS"}
-                          </Badge>
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge variant="outline" className={`text-[10px] ${contractStatusClass(c.statusContrato)}`}>
+                              {c.statusContrato || "SEM STATUS"}
+                            </Badge>
+                            {c.statusCancelamento ? (
+                              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[9px] text-amber-800">
+                                CANCELAMENTO {String(c.statusCancelamento).toUpperCase()}
+                              </Badge>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO"
+                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO" || Boolean(c.statusCancelamento)
                             ? (
                               <div className="flex flex-col gap-0.5">
                                 <span>{formatContractDate(c.dataCancelamento)}</span>
@@ -1524,7 +1531,7 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                             : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO"
+                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO" || Boolean(c.statusCancelamento)
                             ? formatContractDate(c.fimAvisoPrevio)
                             : "—"}
                         </TableCell>

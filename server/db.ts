@@ -2022,10 +2022,11 @@ export async function upsertContratos(rows: any[]) {
         return null;
       };
       const normalizedStatus = textValue(row.status_contrato, current?.statusContrato)?.toUpperCase() || null;
+      const statusCancelamentoVal = textValue(row.status_cancelamento, current?.statusCancelamento)?.toUpperCase() || null;
       const dataSituacaoVal = parseBrDate(row.data_situacao) || parseBrDate(current?.dataSituacao);
       const dataCancelamentoVal = parseBrDate(row.data_cancelamento)
         || parseBrDate(current?.dataCancelamento)
-        || (normalizedStatus?.includes("CANCEL") ? dataSituacaoVal : null);
+        || (normalizedStatus?.includes("CANCEL") || statusCancelamentoVal?.includes("PROGRAM") ? dataSituacaoVal : null);
       const quantidadeItemVal = normalizeDecimal(row.quantidade_item) ?? current?.quantidadeItem ?? null;
       const valorUnitarioVal = normalizeDecimal(row.valor_unitario) ?? current?.valorUnitario ?? null;
       const valorTotalBrutoVal = normalizeDecimal(row.valor_total_bruto) ?? current?.valorTotalBruto ?? null;
@@ -2059,6 +2060,7 @@ export async function upsertContratos(rows: any[]) {
         statusContrato: normalizedStatus,
         dataSituacao: dataSituacaoVal,
         dataCancelamento: dataCancelamentoVal,
+        statusCancelamento: statusCancelamentoVal,
         periodoAvisoPrevio: periodoAvisoPrevioVal,
         inicioAvisoPrevio: inicioAvisoPrevioVal,
         fimAvisoPrevio: fimAvisoPrevioVal,
@@ -4099,6 +4101,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       ct.descricao_produto as descricaoProduto,
       ct.valor_total_contrato as valorTotalContrato,
       ct.status_contrato as statusContrato,
+      ct.status_cancelamento as statusCancelamento,
       ct.data_assinatura_item as dataAssinaturaItem,
       ct.data_situacao as dataSituacao,
       CASE
@@ -4115,6 +4118,10 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       ct.periodo_aviso_previo as periodoAvisoPrevio,
       ct.inicio_aviso_previo as inicioAvisoPrevio,
       ct.fim_aviso_previo as fimAvisoPrevio,
+      ct.tipo_bonificacao as tipoBonificacao,
+      ct.inicio_bonificacao as inicioBonificacao,
+      ct.fim_bonificacao as fimBonificacao,
+      ct.valor_bonificacao as valorBonificacao,
       ct.item,
       p.tipo_contrato as tipoContrato
     FROM organizacoes o_ct

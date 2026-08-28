@@ -9,8 +9,10 @@ import {
 export type BillingSegment = "HUB" | "ERP";
 export type BillingCellKind =
   | "before"
+  | "contracted_no_billing"
   | "active"
   | "bonus"
+  | "bonus_notice"
   | "exemption"
   | "notice"
   | "observation"
@@ -25,6 +27,9 @@ export type BillingActivity = {
 
 export type ParentContractPeriod = {
   status: string | null;
+  cancellationStatus?: string | null;
+  isParent?: boolean;
+  contractValue?: number | string | null;
   signedAt: string | Date | null;
   cancelledAt: string | Date | null;
   situationAt?: string | Date | null;
@@ -40,6 +45,10 @@ export type BillingMatrixCell = BillingActivity & {
   kind: BillingCellKind;
   label: string;
   reason: string;
+  futureBillingMonth?: string;
+  futureBillingMonthLabel?: string;
+  futureBillingAmount?: number;
+  futureBillingReason?: string;
 };
 
 export type BillingMatrixRow = {
@@ -114,26 +123,59 @@ function contractNoticeRange(contract: ParentContractPeriod): { start: number | 
   return { start, end };
 }
 
+function contractHasCancellation(contract: ParentContractPeriod): boolean {
+  const status = normalizeStatus(contract.status);
+  const cancellationStatus = normalizeStatus(contract.cancellationStatus ?? null);
+  return status.includes("CANCEL") || cancellationStatus.includes("PROGRAM") || cancellationStatus.includes("CANCEL");
+}
+
 function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: number) {
+  const parentCandidates = contracts.some((contract) => contract.isParent)
+    ? contracts.filter((contract) => contract.isParent)
+    : contracts;
+  const hasStartedContract = parentCandidates.some((contract) => {
+    const signed = monthKeyToIndex(contract.signedAt);
+    return signed === null || signed <= monthIndex;
+  });
+  const hasFutureContract = parentCandidates.some((contract) => {
+    const signed = monthKeyToIndex(contract.signedAt);
+    return signed !== null && signed > monthIndex;
+  });
   const started = contracts.filter((contract) => {
     const signed = monthKeyToIndex(contract.signedAt);
     return signed === null || signed <= monthIndex;
   });
-  if (started.length === 0) return { inNotice: false, clearlyEnded: false, inBonus: false, bonusReason: "" };
+  if (started.length === 0) {
+    return {
+      inNotice: false,
+      clearlyEnded: false,
+      inBonus: false,
+      partialBonus: false,
+      bonusReason: "",
+      noticeReason: "",
+      hasStartedContract,
+      hasFutureContract,
+      hasAnyContract: parentCandidates.length > 0,
+    };
+  }
 
-  const inNotice = started.some((contract) => {
-    if (!normalizeStatus(contract.status).includes("CANCEL")) return false;
+  const parents = started.some((contract) => contract.isParent)
+    ? started.filter((contract) => contract.isParent)
+    : started;
+  const noticeContract = parents.find((contract) => {
+    if (!contractHasCancellation(contract)) return false;
     const range = contractNoticeRange(contract);
     return range.start !== null && range.end !== null && monthIndex >= range.start && monthIndex <= range.end;
   });
+  const inNotice = Boolean(noticeContract);
 
-  const clearlyEnded = started.every((contract) => {
-    if (!normalizeStatus(contract.status).includes("CANCEL")) return false;
+  const clearlyEnded = parents.every((contract) => {
+    if (!contractHasCancellation(contract)) return false;
     const { end } = contractNoticeRange(contract);
     return end !== null && monthIndex > end;
   });
 
-  const bonusContract = started.find((contract) => {
+  const bonusContracts = started.filter((contract) => {
     const start = monthKeyToIndex(contract.bonusStart);
     const due = monthKeyToIndex(contract.billingDueAt);
     let end = monthKeyToIndex(contract.bonusEnd);
@@ -141,12 +183,104 @@ function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: numbe
     if (start === null || end === null) return false;
     return monthIndex >= start && monthIndex <= end;
   });
-
+  const bonusContract = bonusContracts[0];
+  const partialBonus = bonusContracts.length > 0 && bonusContracts.length < started.length;
   const bonusReason = bonusContract
-    ? `Bonificação contratual de ${displayDate(bonusContract.bonusStart)} a ${displayDate(bonusContract.bonusEnd)}${bonusContract.billingDueAt ? `; primeiro vencimento em ${displayDate(bonusContract.billingDueAt)}` : ""}.`
+    ? `${partialBonus ? `Bonificação parcial (${bonusContracts.length}/${started.length} itens)` : "Bonificação contratual"} de ${displayDate(bonusContract.bonusStart)} a ${displayDate(bonusContract.bonusEnd)}${bonusContract.billingDueAt ? `; primeiro vencimento em ${displayDate(bonusContract.billingDueAt)}` : ""}.`
+    : "";
+  const noticeReason = noticeContract
+    ? `${normalizeStatus(noticeContract.cancellationStatus ?? null).includes("PROGRAM") ? "Cancelamento programado" : "Cancelamento"}${noticeContract.cancelledAt ? ` em ${displayDate(noticeContract.cancelledAt)}` : ""}${noticeContract.noticeEnd ? `; aviso prévio até ${displayDate(noticeContract.noticeEnd)}` : ""}.`
     : "";
 
-  return { inNotice, clearlyEnded, inBonus: Boolean(bonusContract), bonusReason };
+  return {
+    inNotice,
+    clearlyEnded,
+    inBonus: Boolean(bonusContract),
+    partialBonus,
+    bonusReason,
+    noticeReason,
+    hasStartedContract,
+    hasFutureContract,
+    hasAnyContract: parentCandidates.length > 0,
+  };
+}
+
+function futureBillingProjection(contracts: ParentContractPeriod[], monthIndex: number) {
+  const parentCandidates = contracts.some((contract) => contract.isParent)
+    ? contracts.filter((contract) => contract.isParent)
+    : contracts;
+  const liveParents = parentCandidates.filter((contract) => {
+    const status = normalizeStatus(contract.status);
+    const signed = monthKeyToIndex(contract.signedAt);
+    if (status.includes("TROC") || status.includes("SUBSTIT")) return false;
+    if (signed !== null && signed > monthIndex) return false;
+    if (contractHasCancellation(contract)) return false;
+    return true;
+  });
+  if (liveParents.length === 0) return null;
+
+  const withinProjectionWindow = (candidate: number | null) => (
+    candidate !== null && candidate > monthIndex && candidate - monthIndex <= 24
+  );
+  const dueContract = liveParents
+    .map((contract) => ({ contract, index: monthKeyToIndex(contract.billingDueAt) }))
+    .filter(({ index }) => withinProjectionWindow(index))
+    .sort((left, right) => left.index! - right.index!)[0];
+
+  let projectedMonth = dueContract?.index ?? null;
+  let source: "due" | "bonus_end" | "new_contract" = "due";
+  let sourceContract = dueContract?.contract ?? null;
+
+  if (projectedMonth === null) {
+    const bonusContract = liveParents
+      .map((contract) => ({
+        contract,
+        start: monthKeyToIndex(contract.bonusStart),
+        end: monthKeyToIndex(contract.bonusEnd),
+      }))
+      .filter(({ start, end }) => start !== null && end !== null && monthIndex >= start && monthIndex <= end && withinProjectionWindow(end + 1))
+      .sort((left, right) => left.end! - right.end!)[0];
+    if (bonusContract) {
+      projectedMonth = bonusContract.end! + 1;
+      source = "bonus_end";
+      sourceContract = bonusContract.contract;
+    }
+  }
+
+  if (projectedMonth === null) {
+    const newContract = liveParents.find((contract) => monthKeyToIndex(contract.signedAt) === monthIndex);
+    if (newContract) {
+      projectedMonth = monthIndex + 1;
+      source = "new_contract";
+      sourceContract = newContract;
+    }
+  }
+  if (projectedMonth === null || !sourceContract) return null;
+
+  const amount = contracts
+    .filter((contract) => {
+      const status = normalizeStatus(contract.status);
+      const signed = monthKeyToIndex(contract.signedAt);
+      if (status.includes("TROC") || status.includes("SUBSTIT")) return false;
+      if (signed !== null && signed > monthIndex) return false;
+      if (!contractHasCancellation(contract)) return true;
+      const { end } = contractNoticeRange(contract);
+      return end !== null && monthIndex <= end;
+    })
+    .reduce((sum, contract) => sum + toNumber(contract.contractValue), 0);
+  const projectedLabel = monthIndexToLabel(projectedMonth);
+  const reason = source === "due"
+    ? `Cobrança prevista para ${projectedLabel}; primeiro vencimento em ${displayDate(sourceContract.billingDueAt)}.`
+    : source === "bonus_end"
+      ? `Cobrança prevista para ${projectedLabel} após o término da bonificação em ${displayDate(sourceContract.bonusEnd)}.`
+      : `Cobrança prevista para ${projectedLabel} após a contratação em ${displayDate(sourceContract.signedAt)}.`;
+
+  return {
+    month: monthIndexToKey(projectedMonth),
+    monthLabel: projectedLabel,
+    amount,
+    reason,
+  };
 }
 
 function sourceLabel(activity: BillingActivity): string {
@@ -229,16 +363,22 @@ export function classifyBillingTimeline(
     }
   }
 
-  return result.map((cell, index) => {
+  const classified: BillingMatrixCell[] = result.map((cell, index): BillingMatrixCell => {
     const parentState = parentStateAtMonth(parentContracts, monthIndexes[index]);
+    if (parentState.inNotice && parentState.inBonus) {
+      return {
+        ...cell,
+        kind: "bonus_notice",
+        label: "Bonificação + aviso prévio",
+        reason: `${parentState.noticeReason} ${parentState.bonusReason}`.trim(),
+      };
+    }
     if (parentState.inNotice) {
       return {
         ...cell,
         kind: "notice",
         label: "Aviso prévio",
-        reason: cell.faturamento > 0
-          ? "Contrato-pai em aviso prévio; faturamento mantido."
-          : "Contrato-pai em aviso prévio.",
+        reason: `${parentState.noticeReason}${cell.faturamento > 0 ? " Faturamento mantido." : ""}`.trim(),
       };
     }
     if (parentState.clearlyEnded) {
@@ -260,8 +400,43 @@ export function classifyBillingTimeline(
         reason: parentState.bonusReason || "Mês coberto por bonificação contratual.",
       };
     }
+    if (cell.faturamento <= 0 && cell.receita <= 0 && !parentState.hasStartedContract && parentState.hasAnyContract) {
+      return {
+        ...cell,
+        kind: "before",
+        label: parentState.hasFutureContract ? "Ainda não contratado" : "Sem contrato identificado",
+        reason: parentState.hasFutureContract
+          ? "Mês anterior à assinatura do contrato-pai."
+          : "Nenhum contrato-pai vigente identificado neste mês.",
+      };
+    }
+    if (cell.faturamento <= 0 && cell.receita <= 0 && parentState.hasStartedContract && cell.kind === "before") {
+      return {
+        ...cell,
+        kind: "contracted_no_billing",
+        label: "Contratado sem faturamento",
+        reason: "Contrato-pai vigente, sem faturamento ou receita contábil identificados neste mês.",
+      };
+    }
     return cell;
   });
+
+  const latestIndex = classified.length - 1;
+  const latestCell = classified[latestIndex];
+  if (latestCell && latestCell.faturamento <= 0 && latestCell.receita <= 0) {
+    const projection = futureBillingProjection(parentContracts, monthIndexes[latestIndex]);
+    if (projection) {
+      classified[latestIndex] = {
+        ...latestCell,
+        futureBillingMonth: projection.month,
+        futureBillingMonthLabel: projection.monthLabel,
+        futureBillingAmount: projection.amount,
+        futureBillingReason: projection.reason,
+      };
+    }
+  }
+
+  return classified;
 }
 
 function monthFromRevenue(mes: unknown, ano: unknown): string | null {
@@ -314,7 +489,9 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   const contractsResult = await db.execute(sql`
     SELECT
       ct.codigo_t,
+      p.contrato_pai,
       ct.status_contrato,
+      ct.status_cancelamento,
       ct.data_assinatura_item,
       ct.data_cancelamento,
       ct.data_situacao,
@@ -324,10 +501,10 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       ct.inicio_bonificacao,
       ct.fim_bonificacao,
       ct.data_vencimento_item
+      ,ct.valor_total_contrato
     FROM contratos ct
     INNER JOIN planos p ON p.codigo_produto = ct.codigo_produto
       AND UPPER(p.produto) = ${segment}
-      AND p.contrato_pai = 1
     WHERE UPPER(COALESCE(ct.status_contrato, '')) <> 'TROCADO'
   `);
 
@@ -403,6 +580,8 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
     if (!contractsByCode.has(code)) contractsByCode.set(code, []);
     contractsByCode.get(code)!.push({
       status: row.status_contrato,
+      cancellationStatus: row.status_cancelamento,
+      isParent: Number(row.contrato_pai) === 1,
       signedAt: row.data_assinatura_item,
       cancelledAt: row.data_cancelamento,
       situationAt: row.data_situacao,
@@ -412,6 +591,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       bonusStart: row.inicio_bonificacao,
       bonusEnd: row.fim_bonificacao,
       billingDueAt: row.data_vencimento_item,
+      contractValue: row.valor_total_contrato,
     });
   }
 

@@ -1106,3 +1106,13 @@
 - [x] Incidente v5.9.2: importação de contratos retorna erro ou zero registros para todos os clientes
 - [x] Comparar extração v5.9.2 com versão anterior e remover regressão no filtro/mapeamento
 - [x] Publicar extensão emergencial corrigida e validar importação real de contratos
+- [x] Auditar TFEQR9: cancelamento programado, aviso até 12/2026 e bonificação parcial dos contratos-pai
+- [x] Matrizes HUB/ERP: distinguir cancelamento programado de cancelamento concluído
+- [x] Matrizes HUB/ERP: sinalizar todos os meses do aviso prévio programado
+- [x] Matrizes HUB/ERP: indicar bonificação parcial quando apenas parte dos contratos-pai está bonificada
+- [x] Tooltip mensal: explicar faturamento, bonificação, cancelamento programado e aviso prévio aplicáveis
+- [x] Matrizes HUB/ERP: substituir traço por "Ainda não contratado" nos meses anteriores à assinatura do contrato-pai
+- [x] Matrizes HUB/ERP: mostrar "Contratado sem faturamento" quando contrato-pai já vigora, mas não há faturamento nem receita
+- [x] Validar distinção em clientes com aviso iniciado antes de 2026 e clientes recém-contratados
+- [x] Matrizes HUB/ERP: identificar na célula do mês mais recente quando a cobrança começará em mês futuro, distinguindo bonificação de contratação recente
+- [x] Tooltip de cobrança futura: informar o primeiro mês de cobrança e o valor total mensal previsto dos contratos da organização ou cliente ERP

@@ -95,6 +95,7 @@ export const contratos = mysqlTable(
     statusContrato: varchar("status_contrato", { length: 50 }),
     dataSituacao: date("data_situacao"),
     dataCancelamento: date("data_cancelamento"),
+    statusCancelamento: varchar("status_cancelamento", { length: 50 }),
     periodoAvisoPrevio: varchar("periodo_aviso_previo", { length: 50 }),
     inicioAvisoPrevio: varchar("inicio_aviso_previo", { length: 50 }),
     fimAvisoPrevio: varchar("fim_aviso_previo", { length: 50 }),

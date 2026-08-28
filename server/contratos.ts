@@ -317,6 +317,7 @@ export const contratosRouter = router({
           status_contrato: r.statusContrato || null,
           data_situacao: r.dataSituacao || null,
           data_cancelamento: r.dataCancelamento || null,
+          status_cancelamento: r.statusCancelamento || null,
           periodo_aviso_previo: r.periodoAvisoPrevio || null,
           inicio_aviso_previo: r.inicioAvisoPrevio || null,
           fim_aviso_previo: r.fimAvisoPrevio || null,

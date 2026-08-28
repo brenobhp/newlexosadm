@@ -31,6 +31,7 @@ describe("contratos natural key and cancellation metadata", () => {
 
     expect(names).toEqual(expect.arrayContaining([
       "data_cancelamento",
+      "status_cancelamento",
       "periodo_aviso_previo",
       "inicio_aviso_previo",
       "fim_aviso_previo",

@@ -1,0 +1,1 @@
+ALTER TABLE `contratos` ADD `status_cancelamento` varchar(50);

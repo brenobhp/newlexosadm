@@ -4,12 +4,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, Ban, Clock3, Gift, Loader2, RotateCcw, Search } from "lucide-react";
+import { AlertTriangle, Ban, CalendarClock, CircleOff, Clock3, FileWarning, Gift, Loader2, RotateCcw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Segment = "HUB" | "ERP";
 
-const ACTIVE_BASE_KINDS = new Set(["active", "bonus", "exemption", "notice", "observation", "reactivated"]);
+const ACTIVE_BASE_KINDS = new Set(["active", "contracted_no_billing", "bonus", "bonus_notice", "exemption", "notice", "observation", "reactivated"]);
 
 function formatCurrency(value: number) {
   return value.toLocaleString("pt-BR", {
@@ -22,7 +22,10 @@ function formatCurrency(value: number) {
 function cellStyle(kind: string) {
   switch (kind) {
     case "active": return "bg-emerald-50/70 dark:bg-emerald-950/25";
+    case "before": return "bg-zinc-50 dark:bg-zinc-900/35 text-zinc-500 dark:text-zinc-400";
+    case "contracted_no_billing": return "bg-indigo-50/90 dark:bg-indigo-950/35 text-indigo-900 dark:text-indigo-200 ring-1 ring-inset ring-indigo-200 dark:ring-indigo-800";
     case "bonus": return "bg-cyan-100/90 dark:bg-cyan-950/45 text-cyan-950 dark:text-cyan-100 ring-1 ring-inset ring-cyan-300 dark:ring-cyan-800";
+    case "bonus_notice": return "bg-cyan-100/90 dark:bg-cyan-950/45 text-cyan-950 dark:text-cyan-100 ring-2 ring-inset ring-sky-500 dark:ring-sky-500";
     case "exemption": return "bg-amber-100/80 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200";
     case "notice": return "bg-sky-100/90 dark:bg-sky-950/40 text-sky-900 dark:text-sky-200";
     case "observation": return "bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200";
@@ -35,9 +38,12 @@ function cellStyle(kind: string) {
 
 function CellMarker({ kind }: { kind: string }) {
   if (kind === "residual") return <AlertTriangle className="h-3.5 w-3.5 shrink-0" />;
+  if (kind === "before") return <CircleOff className="h-3.5 w-3.5 shrink-0" />;
+  if (kind === "contracted_no_billing") return <FileWarning className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "churn") return <Ban className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "notice") return <Clock3 className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "bonus") return <Gift className="h-3.5 w-3.5 shrink-0" />;
+  if (kind === "bonus_notice") return <Gift className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "reactivated") return <RotateCcw className="h-3.5 w-3.5 shrink-0" />;
   return null;
 }
@@ -47,8 +53,14 @@ function MatrixCell({ cell }: { cell: any }) {
   const revenueOnly = !hasBilling && Number(cell.receita || 0) > 0;
   const compactLabel = cell.kind === "exemption"
     ? "Isenção"
+    : cell.kind === "before"
+      ? cell.label
+    : cell.kind === "contracted_no_billing"
+      ? "Contratado sem faturamento"
     : cell.kind === "bonus"
       ? "Bonificação"
+    : cell.kind === "bonus_notice"
+      ? "Bonificação + aviso"
     : cell.kind === "observation"
       ? "Observação"
       : cell.kind === "churn"
@@ -65,8 +77,12 @@ function MatrixCell({ cell }: { cell: any }) {
 
   return (
     <TableCell
-      className={cn("min-w-[148px] border-l px-2.5 py-2 align-top", cellStyle(cell.kind))}
-      title={`${cell.label}. ${cell.reason}${cell.receita > 0 ? ` Receita contábil: ${formatCurrency(Number(cell.receita))}` : ""}`}
+      className={cn(
+        "min-w-[148px] border-l px-2.5 py-2 align-top",
+        cellStyle(cell.kind),
+        cell.futureBillingMonth && "ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400",
+      )}
+      title={`${cell.label}. ${cell.reason}${cell.futureBillingReason ? ` ${cell.futureBillingReason} Valor mensal previsto dos contratos: ${formatCurrency(Number(cell.futureBillingAmount || 0))}.` : ""}${cell.receita > 0 ? ` Receita contábil: ${formatCurrency(Number(cell.receita))}` : ""}`}
     >
       {hasBilling ? (
         <div className="space-y-1">
@@ -79,9 +95,17 @@ function MatrixCell({ cell }: { cell: any }) {
           )}
         </div>
       ) : (
-        <div className="flex min-h-9 items-center justify-center gap-1 text-center text-[10px] font-semibold leading-tight">
-          <CellMarker kind={cell.kind} />
-          <span>{compactLabel}</span>
+        <div className="flex min-h-9 flex-col items-center justify-center gap-1 text-center text-[10px] font-semibold leading-tight">
+          <div className="flex items-center justify-center gap-1">
+            <CellMarker kind={cell.kind} />
+            <span>{compactLabel}</span>
+          </div>
+          {cell.futureBillingMonthLabel && (
+            <div className="flex items-center justify-center gap-1 text-emerald-800 dark:text-emerald-200">
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+              <span>Cobrança em {cell.futureBillingMonthLabel}</span>
+            </div>
+          )}
         </div>
       )}
     </TableCell>
@@ -220,7 +244,11 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
 
       <div className="flex flex-wrap gap-2 text-[11px]">
         <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800">Ativo</Badge>
+        <Badge variant="outline" className="border-zinc-300 bg-zinc-50 text-zinc-700"><CircleOff className="mr-1 h-3 w-3" />Ainda não contratado</Badge>
+        <Badge variant="outline" className="border-indigo-300 bg-indigo-50 text-indigo-900"><FileWarning className="mr-1 h-3 w-3" />Contratado sem faturamento</Badge>
+        <Badge variant="outline" className="border-emerald-400 bg-emerald-50 text-emerald-900"><CalendarClock className="mr-1 h-3 w-3" />Cobrança futura no último mês</Badge>
         <Badge variant="outline" className="border-cyan-300 bg-cyan-100 text-cyan-900"><Gift className="mr-1 h-3 w-3" />Bonificação programada</Badge>
+        <Badge variant="outline" className="border-sky-500 bg-cyan-100 text-cyan-950"><Gift className="mr-1 h-3 w-3" />Bonificação + aviso prévio</Badge>
         <Badge variant="outline" className="border-amber-300 bg-amber-100 text-amber-900">Isenção ≤ 3 meses</Badge>
         <Badge variant="outline" className="border-sky-300 bg-sky-100 text-sky-900"><Clock3 className="mr-1 h-3 w-3" />Aviso prévio</Badge>
         <Badge variant="outline" className="border-slate-300 bg-slate-100 text-slate-800">Em observação</Badge>
@@ -229,7 +257,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. Bonificação e primeiro vencimento evitam falso churn durante período programado. Contrato-pai antecipa churn quando cancelamento + fim do aviso prévio estão confirmados. Faturamento após esse ponto permanece residual, sem reativar entidade.
+        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Contratado sem faturamento" indica contrato vigente sem faturamento/receita. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Bonificação e primeiro vencimento evitam falso churn. Contrato-pai antecipa churn após cancelamento + fim do aviso.
       </p>
     </div>
   );
