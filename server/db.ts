@@ -15,6 +15,7 @@ import {
   contatosInternosClientes,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { annotateContractContinuity } from "../shared/contractContinuity";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -4096,6 +4097,8 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       ct.id,
       ct.codigo_t as codigoT,
       ct.numero_contrato as numeroContrato,
+      p.produto as produto,
+      p.contrato_pai as contratoPai,
       p.agrupador as agrupador,
       ct.codigo_produto as codigoProduto,
       ct.descricao_produto as descricaoProduto,
@@ -4141,7 +4144,21 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       p.agrupador,
       ct.descricao_produto
   `);
-  const contratos = (contratosResult as any)[0] || [];
+  const contratosRaw = (contratosResult as any)[0] || [];
+  const contratos = annotateContractContinuity(contratosRaw.map((contract: any) => ({
+    original: contract,
+    code: String(contract.codigoT || ''),
+    contractNumber: contract.numeroContrato,
+    segment: contract.produto,
+    isParent: Number(contract.contratoPai) === 1,
+    status: contract.statusContrato,
+    signedAt: contract.dataAssinaturaItem,
+    cancelledAt: contract.dataCancelamento,
+    situationAt: contract.dataSituacao,
+    noticeEnd: contract.fimAvisoPrevio,
+  })))
+    .filter(({ replacementStart }) => replacementStart === null)
+    .map(({ record }) => (record as any).original);
   const contratosAtivos = contratos.filter((c: any) => String(c.statusContrato || '').toUpperCase() === 'ATIVO');
   const contratosCancelados = contratos.filter((c: any) => String(c.statusContrato || '').toUpperCase() === 'CANCELADO');
 

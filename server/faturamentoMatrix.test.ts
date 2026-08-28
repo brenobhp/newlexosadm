@@ -473,4 +473,43 @@ describe("classifyBillingTimeline", () => {
     expect(metadata.cancelledMonths).toEqual([]);
     expect(metadata.cancellationRequestMonths).toEqual([]);
   });
+
+  it("trata troca contínua de contrato-pai como isenção, sem churn ou cancelamento", () => {
+    const contracts: ParentContractPeriod[] = [
+      {
+        contractNumber: "CONTDCLKB",
+        segment: "HUB",
+        status: "CANCELADO",
+        isParent: true,
+        signedAt: "2023-10-31",
+        cancelledAt: "2026-05-13",
+        noticeMonths: null,
+        noticeStart: null,
+        noticeEnd: "06/2026",
+        replacementStart: monthKeyToIndex("07/2026"),
+      },
+      {
+        contractNumber: "CONTDCLKB",
+        segment: "HUB",
+        status: "ATIVO",
+        isParent: true,
+        signedAt: "2026-07-01",
+        cancelledAt: null,
+        noticeMonths: null,
+        noticeStart: null,
+        noticeEnd: null,
+      },
+    ];
+    const values = activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [0, 0], [120, 0],
+    ]);
+    const result = classifyBillingTimeline(values, contracts, months);
+    const metadata = billingTimelineMetadata(values, contracts, months);
+
+    expect(result[4].kind).toBe("active");
+    expect(result[5].kind).toBe("exemption");
+    expect(result[6].kind).toBe("active");
+    expect(metadata.cancelledMonths).toEqual([]);
+    expect(metadata.cancellationRequestMonths).toEqual([]);
+  });
 });

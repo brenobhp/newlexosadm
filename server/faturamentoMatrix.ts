@@ -5,6 +5,7 @@ import {
   getDb,
   getExcecoesCompetenciaSet,
 } from "./db";
+import { annotateContractContinuity } from "../shared/contractContinuity";
 
 export type BillingSegment = "HUB" | "ERP";
 export type BillingCellKind =
@@ -26,6 +27,8 @@ export type BillingActivity = {
 };
 
 export type ParentContractPeriod = {
+  contractNumber?: string | null;
+  segment?: string | null;
   status: string | null;
   cancellationStatus?: string | null;
   isParent?: boolean;
@@ -39,6 +42,7 @@ export type ParentContractPeriod = {
   bonusStart?: string | Date | null;
   bonusEnd?: string | Date | null;
   billingDueAt?: string | Date | null;
+  replacementStart?: number | null;
 };
 
 export type BillingMatrixCell = BillingActivity & {
@@ -130,6 +134,7 @@ function contractNoticeRange(contract: ParentContractPeriod): { start: number | 
 }
 
 function contractHasCancellation(contract: ParentContractPeriod): boolean {
+  if (contract.replacementStart !== null && contract.replacementStart !== undefined) return false;
   const status = normalizeStatus(contract.status);
   const cancellationStatus = normalizeStatus(contract.cancellationStatus ?? null);
   if (cancellationStatus === "CANCELADO" && !status.includes("CANCEL")) return false;
@@ -148,6 +153,7 @@ export function contractValueAtMonth(contracts: ParentContractPeriod[], monthInd
         ? signedIndex
         : Math.min(signedIndex, bonusStartIndex);
     if (effectiveStart !== null && effectiveStart > monthIndex) return total;
+    if (contract.replacementStart !== null && contract.replacementStart !== undefined && monthIndex >= contract.replacementStart) return total;
     if (contractHasCancellation(contract)) {
       const { end } = contractNoticeRange(contract);
       if (end !== null && monthIndex > end) return total;
@@ -246,7 +252,7 @@ function futureBillingProjection(contracts: ParentContractPeriod[], monthIndex: 
   const liveParents = parentCandidates.filter((contract) => {
     const status = normalizeStatus(contract.status);
     const signed = monthKeyToIndex(contract.signedAt);
-    if (status.includes("TROC") || status.includes("SUBSTIT")) return false;
+    if (status.includes("TROC") || status.includes("SUBSTIT") || status.includes("CANCEL")) return false;
     if (signed !== null && signed > monthIndex) return false;
     if (contractHasCancellation(contract)) return false;
     return true;
@@ -297,6 +303,7 @@ function futureBillingProjection(contracts: ParentContractPeriod[], monthIndex: 
       const signed = monthKeyToIndex(contract.signedAt);
       if (status.includes("TROC") || status.includes("SUBSTIT")) return false;
       if (signed !== null && signed > monthIndex) return false;
+      if (contract.replacementStart !== null && contract.replacementStart !== undefined && monthIndex >= contract.replacementStart) return false;
       if (!contractHasCancellation(contract)) return true;
       const { end } = contractNoticeRange(contract);
       return end !== null && monthIndex <= end;
@@ -635,7 +642,9 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   const contractsResult = await db.execute(sql`
     SELECT
       ct.codigo_t,
+      ct.numero_contrato,
       p.contrato_pai,
+      p.produto,
       ct.status_contrato,
       ct.status_cancelamento,
       ct.data_assinatura_item,
@@ -722,11 +731,13 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
     ensureActivity(code)[position].receita += toNumber(row.receita);
   }
 
-  const contractsByCode = new Map<string, ParentContractPeriod[]>();
+  const rawContractsByCode = new Map<string, ParentContractPeriod[]>();
   for (const row of contractRows) {
     const code = toText(row.codigo_t);
-    if (!contractsByCode.has(code)) contractsByCode.set(code, []);
-    contractsByCode.get(code)!.push({
+    if (!rawContractsByCode.has(code)) rawContractsByCode.set(code, []);
+    rawContractsByCode.get(code)!.push({
+      contractNumber: row.numero_contrato,
+      segment: row.produto,
       status: row.status_contrato,
       cancellationStatus: row.status_cancelamento,
       isParent: Number(row.contrato_pai) === 1,
@@ -741,6 +752,17 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       billingDueAt: row.data_vencimento_item,
       contractValue: row.valor_total_contrato,
     });
+  }
+  const contractsByCode = new Map<string, ParentContractPeriod[]>();
+  for (const [code, records] of rawContractsByCode) {
+    const annotated = annotateContractContinuity(records.map((record) => ({
+      ...record,
+      code,
+    })));
+    contractsByCode.set(code, annotated.map(({ record, replacementStart }) => ({
+      ...record,
+      replacementStart,
+    })));
   }
 
   const rows: BillingMatrixRow[] = [];

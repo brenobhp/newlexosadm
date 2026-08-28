@@ -1142,3 +1142,7 @@
 - [x] Analytics HUB: corrigir Organizações Ativas por Mês com as mesmas regras contratuais das matrizes
 - [x] Analytics ERP: corrigir ERPs Ativos por Mês com as mesmas regras contratuais das matrizes
 - [x] Analytics: adicionar regressões para bonificação inicial, isenção temporária, aviso prévio e faturamento residual
+- [x] Analytics: auditar e corrigir eventual inflação dos totais de janeiro em Organizações HUB Ativas e ERPs Ativos
+- [x] Contratos: tratar cancelamento de contrato-pai seguido por novo contrato-pai no mês seguinte como troca de plano, sem churn
+- [x] Organização HUB: ocultar contratos-pai cancelados que foram substituídos com continuidade por novo contrato-pai
+- [x] Analytics e matrizes: impedir que troca contínua de plano apareça como cancelamento, churn ou nova venda
