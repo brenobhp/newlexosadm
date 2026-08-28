@@ -149,7 +149,7 @@ function WaterfallTooltip({ active, payload }: any) {
         </p>
         {data.breakdown && data.breakdown.length > 0 && (
           <div className="mt-2 pt-2 border-t border-border">
-            <p className="text-xs font-medium mb-1">Por tipo de contrato:</p>
+            <p className="text-xs font-medium mb-1">Por produto:</p>
             {data.breakdown.map((b: any, i: number) => (
               <div key={i} className="flex justify-between text-xs gap-4">
                 <span className="text-muted-foreground truncate">{b.tipoContrato}</span>
@@ -500,7 +500,10 @@ export default function Analytics() {
           {/* Waterfall MRR Decomposition */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-3">
-              <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
+              <div>
+                <CardTitle className="text-lg">Decomposição MRR (Waterfall)</CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">Isenção, bonificação e aviso preservam MRR; faturamento residual pós-churn é excluído.</p>
+              </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs text-muted-foreground whitespace-nowrap">De:</span>
@@ -1106,8 +1109,8 @@ export default function Analytics() {
                     Organizações Ativas por Mês (Receita/Faturamento{includeGmvOrgsAtivas ? '/GMV' : ''})
                   </CardTitle>
                   <p className="text-xs text-muted-foreground">
-                    Organizações vinculadas a clientes com receita contábil ou faturamento HUB
-                    {includeGmvOrgsAtivas ? ' ou com GMV no período' : ''} (a partir de Jan/2026)
+                    Atividade HUB conforme contratos-pai: receita/faturamento, isenção, bonificação e aviso; residual pós-churn é excluído
+                    {includeGmvOrgsAtivas ? ' e GMV também conta como atividade' : ''} (a partir de Jan/2026)
                   </p>
                 </div>
                 <label htmlFor="considerar-gmv-orgs-ativas" className="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
@@ -1841,7 +1844,7 @@ export default function Analytics() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">ERPs Ativos por Mês</CardTitle>
-              <p className="text-xs text-muted-foreground">Clientes distintos com receita contábil ou faturamento no período (independente de organização)</p>
+              <p className="text-xs text-muted-foreground">Clientes ERP ativos conforme contratos-pai, incluindo isenção, bonificação e aviso; residual pós-churn é excluído</p>
             </CardHeader>
             <CardContent>
               {loadingErpsAtivos ? (

@@ -62,6 +62,7 @@ export type BillingMatrixRow = {
   cancelledMonths: string[];
   cancellationRequestMonths: string[];
   billingStartedMonth: string | null;
+  contractValues: number[];
   cells: BillingMatrixCell[];
 };
 
@@ -133,6 +134,26 @@ function contractHasCancellation(contract: ParentContractPeriod): boolean {
   const cancellationStatus = normalizeStatus(contract.cancellationStatus ?? null);
   if (cancellationStatus === "CANCELADO" && !status.includes("CANCEL")) return false;
   return status.includes("CANCEL") || cancellationStatus.includes("PROGRAM") || cancellationStatus.includes("CANCEL");
+}
+
+export function contractValueAtMonth(contracts: ParentContractPeriod[], monthIndex: number): number {
+  return contracts.reduce((total, contract) => {
+    const status = normalizeStatus(contract.status);
+    if (status.includes("TROC") || status.includes("SUBSTIT")) return total;
+    const signedIndex = monthKeyToIndex(contract.signedAt);
+    const bonusStartIndex = monthKeyToIndex(contract.bonusStart);
+    const effectiveStart = signedIndex === null
+      ? bonusStartIndex
+      : bonusStartIndex === null
+        ? signedIndex
+        : Math.min(signedIndex, bonusStartIndex);
+    if (effectiveStart !== null && effectiveStart > monthIndex) return total;
+    if (contractHasCancellation(contract)) {
+      const { end } = contractNoticeRange(contract);
+      if (end !== null && monthIndex > end) return total;
+    }
+    return total + toNumber(contract.contractValue);
+  }, 0);
 }
 
 function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: number) {
@@ -758,6 +779,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         cancelledMonths: metadata.cancelledMonths,
         cancellationRequestMonths: metadata.cancellationRequestMonths,
         billingStartedMonth: metadata.billingStartedMonth,
+        contractValues: months.map((month) => contractValueAtMonth(parentContracts, month.index)),
         cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth),
       });
     }
@@ -778,6 +800,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         cancelledMonths: metadata.cancelledMonths,
         cancellationRequestMonths: metadata.cancellationRequestMonths,
         billingStartedMonth: metadata.billingStartedMonth,
+        contractValues: months.map((month) => contractValueAtMonth(parentContracts, month.index)),
         cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth),
       });
     }

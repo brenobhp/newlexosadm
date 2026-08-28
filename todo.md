@@ -1138,3 +1138,7 @@
 - [x] Matrizes HUB/ERP: considerar início da bonificação anterior à assinatura ao filtrar o mês de contratação
 - [x] Organização HUB: corrigir exibição contraditória de status CANCELADO junto com badge "CANCELAMENTO CANCELADO"
 - [x] Organização HUB: esclarecer visualmente quando uma solicitação de cancelamento foi desfeita
+- [x] Analytics: corrigir Decomposição MRR para preservar isenção/bonificação, excluir residual pós-churn e incluir bonificação inicial
+- [x] Analytics HUB: corrigir Organizações Ativas por Mês com as mesmas regras contratuais das matrizes
+- [x] Analytics ERP: corrigir ERPs Ativos por Mês com as mesmas regras contratuais das matrizes
+- [x] Analytics: adicionar regressões para bonificação inicial, isenção temporária, aviso prévio e faturamento residual

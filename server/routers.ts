@@ -54,8 +54,6 @@ import {
   upsertErpIntegracoes,
   getDistinctErps,
   getDistinctFatMonths,
-  getMrrWaterfallData,
-  getMrrWaterfallDrillDown,
   getFaturamentoPorProdutoMensal,
   getReceitaContabilList,
   getImpostos,
@@ -104,8 +102,6 @@ import {
   getGmvOrganizacoesMensal,
   getGmvByMarketplace,
   getPedidosPorMesHub,
-  getOrgsAtivasPorMesReceitaFat,
-  getErpsAtivosPorMes,
   createImportJob,
   getImportJob,
   getActiveImportJob,
@@ -123,6 +119,12 @@ import {
   getContatosInternosByUnidade,
   getAllContatosInternos,
 } from "./db";
+import {
+  getErpsAtivosPorMesAligned,
+  getMrrWaterfallDataAligned,
+  getMrrWaterfallDrillDownAligned,
+  getOrgsAtivasPorMesReceitaFatAligned,
+} from "./analyticsActivity";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -765,7 +767,7 @@ export const appRouter = router({
         tipoFaturamento: z.enum(['liquido', 'bruto']).default('liquido'),
       }))
       .query(async ({ input }) => {
-        return getMrrWaterfallData(input.mesInicial, input.mesFinal, input.tipoFaturamento);
+        return getMrrWaterfallDataAligned(input.mesInicial, input.mesFinal, input.tipoFaturamento);
       }),
     mrrWaterfallDrillDown: protectedProcedure
       .input(z.object({
@@ -775,7 +777,7 @@ export const appRouter = router({
         tipoFaturamento: z.enum(['liquido', 'bruto']).default('liquido'),
       }))
       .query(async ({ input }) => {
-        return getMrrWaterfallDrillDown(input.mesInicial, input.mesFinal, input.componente, input.tipoFaturamento);
+        return getMrrWaterfallDrillDownAligned(input.mesInicial, input.mesFinal, input.componente, input.tipoFaturamento);
       }),
     hubDecil: protectedProcedure
       .input(z.object({
@@ -835,10 +837,10 @@ export const appRouter = router({
     hubOrgsAtivasPorMesReceitaFat: protectedProcedure
       .input(z.object({ includeGmv: z.boolean().default(true) }).optional())
       .query(async ({ input }) => {
-        return getOrgsAtivasPorMesReceitaFat(input?.includeGmv ?? true);
+        return getOrgsAtivasPorMesReceitaFatAligned(input?.includeGmv ?? true);
       }),
     erpsAtivosPorMes: protectedProcedure.query(async () => {
-      return getErpsAtivosPorMes();
+      return getErpsAtivosPorMesAligned();
     }),
     hubPedidosPorMes: protectedProcedure.query(async () => {
       return getPedidosPorMesHub();
