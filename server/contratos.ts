@@ -320,6 +320,12 @@ export const contratosRouter = router({
           periodo_aviso_previo: r.periodoAvisoPrevio || null,
           inicio_aviso_previo: r.inicioAvisoPrevio || null,
           fim_aviso_previo: r.fimAvisoPrevio || null,
+          tipo_bonificacao: r.tipoBonificacao || null,
+          inicio_bonificacao: r.inicioBonificacao || null,
+          fim_bonificacao: r.fimBonificacao || null,
+          valor_bonificacao: r.valorBonificacao || null,
+          tipo_faturamento: r.tipoFaturamento || null,
+          data_vencimento_item: r.dataVencimentoItem || null,
           item: r.item || null,
         }));
 

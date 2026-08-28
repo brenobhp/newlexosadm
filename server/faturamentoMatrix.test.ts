@@ -86,4 +86,25 @@ describe("classifyBillingTimeline", () => {
     expect(result[6].kind).toBe("churn");
     expect(result[5].reason).toContain("Contrato-pai cancelado");
   });
+
+  it("classifica meses cobertos por bonificação como ativos sem falso churn", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "ATIVO",
+      signedAt: "2026-06-24",
+      cancelledAt: null,
+      noticeMonths: null,
+      noticeStart: null,
+      noticeEnd: null,
+      bonusStart: "2026-06-02",
+      bonusEnd: "2026-09-02",
+      billingDueAt: "2026-10-14",
+    }];
+    const result = classifyBillingTimeline(activity([
+      [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0],
+    ]), contracts, months);
+
+    expect(result[5].kind).toBe("bonus");
+    expect(result[6].kind).toBe("bonus");
+    expect(result[5].reason).toContain("02/06/2026");
+  });
 });

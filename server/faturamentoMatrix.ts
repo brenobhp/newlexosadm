@@ -10,6 +10,7 @@ export type BillingSegment = "HUB" | "ERP";
 export type BillingCellKind =
   | "before"
   | "active"
+  | "bonus"
   | "exemption"
   | "notice"
   | "observation"
@@ -30,6 +31,9 @@ export type ParentContractPeriod = {
   noticeMonths: string | null;
   noticeStart: string | null;
   noticeEnd: string | null;
+  bonusStart?: string | Date | null;
+  bonusEnd?: string | Date | null;
+  billingDueAt?: string | Date | null;
 };
 
 export type BillingMatrixCell = BillingActivity & {
@@ -88,6 +92,15 @@ function normalizeStatus(value: string | null): string {
   return toText(value).toUpperCase();
 }
 
+function displayDate(value: string | Date | null | undefined): string {
+  if (value instanceof Date) {
+    return `${String(value.getUTCDate()).padStart(2, "0")}/${String(value.getUTCMonth() + 1).padStart(2, "0")}/${value.getUTCFullYear()}`;
+  }
+  const text = toText(value);
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : text;
+}
+
 function contractNoticeRange(contract: ParentContractPeriod): { start: number | null; end: number | null } {
   const cancelled = monthKeyToIndex(contract.cancelledAt) ?? monthKeyToIndex(contract.situationAt);
   let start = monthKeyToIndex(contract.noticeStart);
@@ -106,7 +119,7 @@ function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: numbe
     const signed = monthKeyToIndex(contract.signedAt);
     return signed === null || signed <= monthIndex;
   });
-  if (started.length === 0) return { inNotice: false, clearlyEnded: false };
+  if (started.length === 0) return { inNotice: false, clearlyEnded: false, inBonus: false, bonusReason: "" };
 
   const inNotice = started.some((contract) => {
     if (!normalizeStatus(contract.status).includes("CANCEL")) return false;
@@ -120,7 +133,20 @@ function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: numbe
     return end !== null && monthIndex > end;
   });
 
-  return { inNotice, clearlyEnded };
+  const bonusContract = started.find((contract) => {
+    const start = monthKeyToIndex(contract.bonusStart);
+    const due = monthKeyToIndex(contract.billingDueAt);
+    let end = monthKeyToIndex(contract.bonusEnd);
+    if (end === null && due !== null) end = due - 1;
+    if (start === null || end === null) return false;
+    return monthIndex >= start && monthIndex <= end;
+  });
+
+  const bonusReason = bonusContract
+    ? `Bonificação contratual de ${displayDate(bonusContract.bonusStart)} a ${displayDate(bonusContract.bonusEnd)}${bonusContract.billingDueAt ? `; primeiro vencimento em ${displayDate(bonusContract.billingDueAt)}` : ""}.`
+    : "";
+
+  return { inNotice, clearlyEnded, inBonus: Boolean(bonusContract), bonusReason };
 }
 
 function sourceLabel(activity: BillingActivity): string {
@@ -226,6 +252,14 @@ export function classifyBillingTimeline(
           : "Contrato-pai cancelado e período de aviso prévio encerrado.",
       };
     }
+    if (parentState.inBonus) {
+      return {
+        ...cell,
+        kind: "bonus",
+        label: "Bonificação",
+        reason: parentState.bonusReason || "Mês coberto por bonificação contratual.",
+      };
+    }
     return cell;
   });
 }
@@ -286,7 +320,10 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       ct.data_situacao,
       ct.periodo_aviso_previo,
       ct.inicio_aviso_previo,
-      ct.fim_aviso_previo
+      ct.fim_aviso_previo,
+      ct.inicio_bonificacao,
+      ct.fim_bonificacao,
+      ct.data_vencimento_item
     FROM contratos ct
     INNER JOIN planos p ON p.codigo_produto = ct.codigo_produto
       AND UPPER(p.produto) = ${segment}
@@ -372,6 +409,9 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       noticeMonths: row.periodo_aviso_previo,
       noticeStart: row.inicio_aviso_previo,
       noticeEnd: row.fim_aviso_previo,
+      bonusStart: row.inicio_bonificacao,
+      bonusEnd: row.fim_bonificacao,
+      billingDueAt: row.data_vencimento_item,
     });
   }
 
@@ -380,7 +420,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
     const organizationRows = (((organizationsResult as any)?.[0]) || []) as any[];
     for (const organization of organizationRows) {
       const codes = toText(organization.codigos_t).split(";").map((value) => value.trim()).filter(Boolean);
-      const hasActivity = codes.some((code) => codeActivity.has(code));
+      const hasActivity = codes.some((code) => codeActivity.has(code) || contractsByCode.has(code));
       if (!hasActivity) continue;
       const activity = months.map((_, index) => codes.reduce(
         (total, code) => {
@@ -403,7 +443,9 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       });
     }
   } else {
-    for (const [code, activity] of codeActivity) {
+    const allCodes = new Set([...codeActivity.keys(), ...contractsByCode.keys()]);
+    for (const code of allCodes) {
+      const activity = codeActivity.get(code) || months.map(() => ({ faturamento: 0, receita: 0 }));
       rows.push({
         id: code,
         name: clientNames.get(code) || code,

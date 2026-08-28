@@ -1092,3 +1092,14 @@
 - [x] Fix extensão v5.9.0: ZIP não contém content.js referenciado no manifest.json
 - [x] Validar automaticamente que todos scripts do manifest existem, têm sintaxe válida e estão no ZIP
 - [x] Reempacotar, reenviar e atualizar endpoint para extensão instalável no Chrome
+- [x] Investigar job interrompido de contratos com 3.520 selecionados, 2.722 processados e erro TFEHY8
+- [x] Identificar lista de Códigos T processados, pendentes e com erro na importação interrompida
+- [x] Entregar lista pendente pronta para colar e retomar importação sem repetir clientes desnecessariamente
+- [x] Auditar TFELXW: aplicação usa primeira assinatura 30/11/2023 em vez da assinatura dos itens 24/06/2026
+- [x] Corrigir extensão/importação para priorizar Data de Assinatura do Item do Empodera
+- [x] Identificar contratos existentes afetados e corrigir dados sem criar duplicatas
+- [x] Validar TFELXW após reimportação e confirmar quatro itens com assinatura 24/06/2026
+- [x] Contratos: importar início/fim da bonificação e data de vencimento do item no faturamento
+- [x] Matrizes HUB/ERP: classificar mês sem faturamento dentro da bonificação como isenção programada, não observação/churn
+- [x] Matrizes HUB/ERP: exibir estilo/legenda específica para bonificação contratual
+- [x] Validar TFELXW: bonificação 02/06/2026–02/09/2026 e vencimento 14/10/2026

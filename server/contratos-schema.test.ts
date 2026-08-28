@@ -36,4 +36,18 @@ describe("contratos natural key and cancellation metadata", () => {
       "fim_aviso_previo",
     ]));
   });
+
+  it("persists bonification and billing schedule metadata", () => {
+    const config = getTableConfig(contratos);
+    const names = config.columns.map((column) => column.name);
+
+    expect(names).toEqual(expect.arrayContaining([
+      "tipo_bonificacao",
+      "inicio_bonificacao",
+      "fim_bonificacao",
+      "valor_bonificacao",
+      "tipo_faturamento",
+      "data_vencimento_item",
+    ]));
+  });
 });

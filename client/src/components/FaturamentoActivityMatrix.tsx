@@ -4,12 +4,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, Ban, Clock3, Loader2, RotateCcw, Search } from "lucide-react";
+import { AlertTriangle, Ban, Clock3, Gift, Loader2, RotateCcw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Segment = "HUB" | "ERP";
 
-const ACTIVE_BASE_KINDS = new Set(["active", "exemption", "notice", "observation", "reactivated"]);
+const ACTIVE_BASE_KINDS = new Set(["active", "bonus", "exemption", "notice", "observation", "reactivated"]);
 
 function formatCurrency(value: number) {
   return value.toLocaleString("pt-BR", {
@@ -22,6 +22,7 @@ function formatCurrency(value: number) {
 function cellStyle(kind: string) {
   switch (kind) {
     case "active": return "bg-emerald-50/70 dark:bg-emerald-950/25";
+    case "bonus": return "bg-cyan-100/90 dark:bg-cyan-950/45 text-cyan-950 dark:text-cyan-100 ring-1 ring-inset ring-cyan-300 dark:ring-cyan-800";
     case "exemption": return "bg-amber-100/80 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200";
     case "notice": return "bg-sky-100/90 dark:bg-sky-950/40 text-sky-900 dark:text-sky-200";
     case "observation": return "bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200";
@@ -36,6 +37,7 @@ function CellMarker({ kind }: { kind: string }) {
   if (kind === "residual") return <AlertTriangle className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "churn") return <Ban className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "notice") return <Clock3 className="h-3.5 w-3.5 shrink-0" />;
+  if (kind === "bonus") return <Gift className="h-3.5 w-3.5 shrink-0" />;
   if (kind === "reactivated") return <RotateCcw className="h-3.5 w-3.5 shrink-0" />;
   return null;
 }
@@ -45,6 +47,8 @@ function MatrixCell({ cell }: { cell: any }) {
   const revenueOnly = !hasBilling && Number(cell.receita || 0) > 0;
   const compactLabel = cell.kind === "exemption"
     ? "Isenção"
+    : cell.kind === "bonus"
+      ? "Bonificação"
     : cell.kind === "observation"
       ? "Observação"
       : cell.kind === "churn"
@@ -85,7 +89,7 @@ function MatrixCell({ cell }: { cell: any }) {
 }
 
 export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const matrix = trpc.totvs.monthlyActivityMatrix.useQuery(
     { segment },
     { staleTime: 5 * 60 * 1000 },
@@ -216,6 +220,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
 
       <div className="flex flex-wrap gap-2 text-[11px]">
         <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800">Ativo</Badge>
+        <Badge variant="outline" className="border-cyan-300 bg-cyan-100 text-cyan-900"><Gift className="mr-1 h-3 w-3" />Bonificação programada</Badge>
         <Badge variant="outline" className="border-amber-300 bg-amber-100 text-amber-900">Isenção ≤ 3 meses</Badge>
         <Badge variant="outline" className="border-sky-300 bg-sky-100 text-sky-900"><Clock3 className="mr-1 h-3 w-3" />Aviso prévio</Badge>
         <Badge variant="outline" className="border-slate-300 bg-slate-100 text-slate-800">Em observação</Badge>
@@ -224,7 +229,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. Contrato-pai é usado apenas para antecipar churn quando cancelamento + fim do aviso prévio estão confirmados. Faturamento após esse ponto permanece sinalizado como residual, sem reativar entidade.
+        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. Bonificação e primeiro vencimento evitam falso churn durante período programado. Contrato-pai antecipa churn quando cancelamento + fim do aviso prévio estão confirmados. Faturamento após esse ponto permanece residual, sem reativar entidade.
       </p>
     </div>
   );

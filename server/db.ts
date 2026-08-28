@@ -2034,6 +2034,12 @@ export async function upsertContratos(rows: any[]) {
       const inicioAvisoPrevioVal = textValue(row.inicio_aviso_previo, current?.inicioAvisoPrevio);
       const fimAvisoPrevioVal = textValue(row.fim_aviso_previo, current?.fimAvisoPrevio)
         || calculateContractNoticeEnd(inicioAvisoPrevioVal, periodoAvisoPrevioVal);
+      const tipoBonificacaoVal = textValue(row.tipo_bonificacao, current?.tipoBonificacao);
+      const inicioBonificacaoVal = parseBrDate(row.inicio_bonificacao) || parseBrDate(current?.inicioBonificacao);
+      const fimBonificacaoVal = parseBrDate(row.fim_bonificacao) || parseBrDate(current?.fimBonificacao);
+      const valorBonificacaoVal = normalizeDecimal(row.valor_bonificacao) ?? current?.valorBonificacao ?? null;
+      const tipoFaturamentoVal = textValue(row.tipo_faturamento, current?.tipoFaturamento);
+      const dataVencimentoItemVal = parseBrDate(row.data_vencimento_item) || parseBrDate(current?.dataVencimentoItem);
 
       const values = {
         codigoT: row.codigo_t,
@@ -2056,6 +2062,12 @@ export async function upsertContratos(rows: any[]) {
         periodoAvisoPrevio: periodoAvisoPrevioVal,
         inicioAvisoPrevio: inicioAvisoPrevioVal,
         fimAvisoPrevio: fimAvisoPrevioVal,
+        tipoBonificacao: tipoBonificacaoVal,
+        inicioBonificacao: inicioBonificacaoVal,
+        fimBonificacao: fimBonificacaoVal,
+        valorBonificacao: valorBonificacaoVal,
+        tipoFaturamento: tipoFaturamentoVal,
+        dataVencimentoItem: dataVencimentoItemVal,
         item: itemVal,
       };
 
