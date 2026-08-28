@@ -1118,3 +1118,6 @@
 - [x] Tooltip de cobrança futura: informar o primeiro mês de cobrança e o valor total mensal previsto dos contratos da organização ou cliente ERP
 - [x] Transferir o Código T TFEFLM de CVL MODA FITNESS - TOTVS para CVL - SOULTEX TECIDOS LTDA sem duplicidade
 - [x] Transferir os Códigos T TB4084 e TFDR29 de BIOPAPER COMERCIO DE DESCARTAVEIS para SIMM SUPRIMENTOS sem duplicidade
+- [x] Extensão: corrigir falha de reinjeção quando o ID persistido da aba do Empodera não existe mais (`No tab with id`)
+- [x] Extensão: localizar automaticamente uma aba aberta válida do Empodera e atualizar o ID persistido antes de reinjetar scripts
+- [x] Extensão: validar pacote completo, importação de contratos e endpoint de download após a correção
