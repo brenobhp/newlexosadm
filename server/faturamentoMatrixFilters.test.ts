@@ -4,7 +4,7 @@ import { matchesFaturamentoMatrixFilters } from "../shared/faturamentoMatrixFilt
 const baseRow = {
   cells: [{ kind: "active" }, { kind: "notice" }],
   contractedMonths: ["03/2026"],
-  cancelledMonths: ["08/2026"],
+  cancelledMonths: ["07/2026"],
   cancellationRequestMonths: ["06/2026"],
   billingStartedMonth: "04/2026",
 };
@@ -36,7 +36,7 @@ describe("matchesFaturamentoMatrixFilters", () => {
   it("combina meses de cancelamento, contratação e início do faturamento", () => {
     expect(matchesFaturamentoMatrixFilters(baseRow, {
       ...filters,
-      cancelledMonth: "08/2026",
+      cancelledMonth: "07/2026",
       cancellationRequestMonth: "06/2026",
       contractedMonth: "03/2026",
       billingStartedMonth: "04/2026",

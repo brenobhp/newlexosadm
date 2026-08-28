@@ -145,7 +145,7 @@ describe("classifyBillingTimeline", () => {
     expect(result[5].reason).toContain("Bonificação parcial (1/2 itens)");
   });
 
-  it("confirma churn somente depois do fim do aviso programado", () => {
+  it("confirma churn no último mês do aviso quando já não existe atividade", () => {
     const extendedMonths = ["11/2026", "12/2026", "01/2027"].map((value) => monthKeyToIndex(value)!);
     const contracts: ParentContractPeriod[] = [{
       status: "ATIVO",
@@ -160,7 +160,8 @@ describe("classifyBillingTimeline", () => {
     const result = classifyBillingTimeline(activity([[0, 0], [0, 0], [0, 0]]), contracts, extendedMonths);
 
     expect(result[0].kind).toBe("notice");
-    expect(result[1].kind).toBe("notice");
+    expect(result[1].kind).toBe("churn");
+    expect(result[1].reason).toContain("Último mês do aviso prévio sem faturamento");
     expect(result[2].kind).toBe("churn");
   });
 
@@ -338,7 +339,7 @@ describe("classifyBillingTimeline", () => {
 
     expect(metadata).toMatchObject({
       contractedMonths: ["03/2026"],
-      cancelledMonths: ["08/2026"],
+      cancelledMonths: ["07/2026"],
       cancellationRequestMonths: ["06/2026"],
       billingStartedMonth: "04/2026",
       billingStartedPosition: 3,
@@ -414,10 +415,62 @@ describe("classifyBillingTimeline", () => {
     expect(result[5].kind).toBe("residual");
     expect(result[5].billingStarted).not.toBe(true);
     expect(metadata).toMatchObject({
-      cancelledMonths: ["06/2026"],
+      cancelledMonths: ["05/2026"],
       cancellationRequestMonths: ["05/2026"],
       billingStartedMonth: null,
       billingStartedPosition: -1,
     });
+  });
+
+  it("usa início da bonificação quando anterior à assinatura para o mês de contratação", () => {
+    const contracts: ParentContractPeriod[] = [
+      {
+        status: "ATIVO",
+        signedAt: "2026-07-31",
+        cancelledAt: null,
+        noticeMonths: null,
+        noticeStart: null,
+        noticeEnd: null,
+        bonusStart: "2026-06-02",
+        bonusEnd: "2026-08-02",
+      },
+      {
+        status: "ATIVO",
+        signedAt: "2026-07-31",
+        cancelledAt: null,
+        noticeMonths: null,
+        noticeStart: null,
+        noticeEnd: null,
+        bonusStart: "2026-08-02",
+        bonusEnd: "2049-12-02",
+      },
+    ];
+    const metadata = billingTimelineMetadata(activity([
+      [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0],
+    ]), contracts, months);
+
+    expect(metadata.contractedMonths).toEqual(["06/2026"]);
+  });
+
+  it("trata status de cancelamento CANCELADO em contrato ativo como solicitação desfeita", () => {
+    const contracts: ParentContractPeriod[] = [{
+      status: "ATIVO",
+      cancellationStatus: "CANCELADO",
+      isParent: true,
+      signedAt: "2026-01-10",
+      cancelledAt: "2026-04-10",
+      noticeMonths: null,
+      noticeStart: "04/2026",
+      noticeEnd: "05/2026",
+    }];
+    const values = activity([
+      [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0],
+    ]);
+    const result = classifyBillingTimeline(values, contracts, months);
+    const metadata = billingTimelineMetadata(values, contracts, months);
+
+    expect(result.every((cell) => cell.kind === "active")).toBe(true);
+    expect(metadata.cancelledMonths).toEqual([]);
+    expect(metadata.cancellationRequestMonths).toEqual([]);
   });
 });

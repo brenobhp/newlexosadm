@@ -1509,15 +1509,28 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                             <Badge variant="outline" className={`text-[10px] ${contractStatusClass(c.statusContrato)}`}>
                               {c.statusContrato || "SEM STATUS"}
                             </Badge>
-                            {c.statusCancelamento ? (
-                              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[9px] text-amber-800">
-                                CANCELAMENTO {String(c.statusCancelamento).toUpperCase()}
+                            {c.statusCancelamento && !(
+                              String(c.statusContrato || "").toUpperCase() === "CANCELADO"
+                              && String(c.statusCancelamento).toUpperCase() === "CANCELADO"
+                            ) ? (
+                              <Badge
+                                variant="outline"
+                                className={`text-[9px] ${String(c.statusCancelamento).toUpperCase() === "CANCELADO"
+                                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                  : "border-amber-300 bg-amber-50 text-amber-800"}`}
+                              >
+                                {String(c.statusCancelamento).toUpperCase() === "CANCELADO"
+                                  ? "SOLICITAÇÃO DE CANCELAMENTO DESFEITA"
+                                  : `CANCELAMENTO ${String(c.statusCancelamento).toUpperCase()}`}
                               </Badge>
                             ) : null}
                           </div>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO" || Boolean(c.statusCancelamento)
+                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO" || (
+                            Boolean(c.statusCancelamento)
+                            && String(c.statusCancelamento).toUpperCase() !== "CANCELADO"
+                          )
                             ? (
                               <div className="flex flex-col gap-0.5">
                                 <span>{formatContractDate(c.dataCancelamento)}</span>
@@ -1531,7 +1544,10 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
                             : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO" || Boolean(c.statusCancelamento)
+                          {String(c.statusContrato || "").toUpperCase() === "CANCELADO" || (
+                            Boolean(c.statusCancelamento)
+                            && String(c.statusCancelamento).toUpperCase() !== "CANCELADO"
+                          )
                             ? formatContractDate(c.fimAvisoPrevio)
                             : "—"}
                         </TableCell>

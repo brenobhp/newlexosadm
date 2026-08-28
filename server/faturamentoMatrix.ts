@@ -131,6 +131,7 @@ function contractNoticeRange(contract: ParentContractPeriod): { start: number | 
 function contractHasCancellation(contract: ParentContractPeriod): boolean {
   const status = normalizeStatus(contract.status);
   const cancellationStatus = normalizeStatus(contract.cancellationStatus ?? null);
+  if (cancellationStatus === "CANCELADO" && !status.includes("CANCEL")) return false;
   return status.includes("CANCEL") || cancellationStatus.includes("PROGRAM") || cancellationStatus.includes("CANCEL");
 }
 
@@ -153,6 +154,7 @@ function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: numbe
   if (started.length === 0) {
     return {
       inNotice: false,
+      noticeFinalMonth: false,
       clearlyEnded: false,
       inBonus: false,
       partialBonus: false,
@@ -173,6 +175,11 @@ function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: numbe
     return range.start !== null && range.end !== null && monthIndex >= range.start && monthIndex <= range.end;
   });
   const inNotice = Boolean(noticeContract);
+  const noticeFinalMonth = inNotice && parents.every((contract) => {
+    if (!contractHasCancellation(contract)) return false;
+    const { end } = contractNoticeRange(contract);
+    return end !== null && end <= monthIndex;
+  });
 
   const clearlyEnded = parents.every((contract) => {
     if (!contractHasCancellation(contract)) return false;
@@ -199,6 +206,7 @@ function parentStateAtMonth(contracts: ParentContractPeriod[], monthIndex: numbe
 
   return {
     inNotice,
+    noticeFinalMonth,
     clearlyEnded,
     inBonus: Boolean(bonusContract),
     partialBonus,
@@ -318,14 +326,32 @@ export function billingTimelineMetadata(
     hasCancellation: contractHasCancellation(contract),
     end: contractNoticeRange(contract).end,
   }));
-  const effectiveChurnIndex = endedParentRanges.length > 0
+  const latestNoticeEnd = endedParentRanges.length > 0
     && endedParentRanges.every((range) => range.hasCancellation && range.end !== null)
-    ? Math.max(...endedParentRanges.map((range) => range.end!)) + 1
+    ? Math.max(...endedParentRanges.map((range) => range.end!))
     : null;
+  const latestNoticePosition = latestNoticeEnd === null ? -1 : monthIndexes.indexOf(latestNoticeEnd);
+  const latestNoticeHasNoActivity = latestNoticePosition >= 0
+    && activity[latestNoticePosition].faturamento <= 0
+    && activity[latestNoticePosition].receita <= 0;
+  const effectiveChurnIndex = latestNoticeEnd === null
+    ? null
+    : latestNoticeEnd + (latestNoticeHasNoActivity ? 0 : 1);
   const cancelledMonths = effectiveChurnIndex === null ? [] : [monthIndexToKey(effectiveChurnIndex)];
-  const contractedMonths = uniqueMonths(validParents
-    .map((contract) => monthKeyToIndex(contract.signedAt))
-    .filter((signedIndex) => signedIndex !== null && (knownBillingStartedIndex === null || knownBillingStartedIndex >= signedIndex)));
+  const firstContractedIndex = validParents
+    .map((contract) => {
+      const signedIndex = monthKeyToIndex(contract.signedAt);
+      const bonusStartIndex = monthKeyToIndex(contract.bonusStart);
+      if (signedIndex === null) return bonusStartIndex;
+      if (bonusStartIndex === null) return signedIndex;
+      return Math.min(signedIndex, bonusStartIndex);
+    })
+    .filter((value): value is number => value !== null)
+    .sort((left, right) => left - right)[0] ?? null;
+  const contractedMonths = firstContractedIndex !== null
+    && (knownBillingStartedIndex === null || knownBillingStartedIndex >= firstContractedIndex)
+    ? [monthIndexToKey(firstContractedIndex)]
+    : [];
   const detectedBillingStartedPosition = activity.findIndex((item) => item.faturamento > 0);
   const detectedBillingStartedIndex = detectedBillingStartedPosition >= 0
     ? monthIndexes[detectedBillingStartedPosition]
@@ -435,6 +461,14 @@ export function classifyBillingTimeline(
 
   const classified: BillingMatrixCell[] = result.map((cell, index): BillingMatrixCell => {
     const parentState = parentStateAtMonth(parentContracts, monthIndexes[index]);
+    if (parentState.noticeFinalMonth && cell.faturamento <= 0 && cell.receita <= 0) {
+      return {
+        ...cell,
+        kind: "churn",
+        label: "Churn confirmado",
+        reason: `${parentState.noticeReason} Último mês do aviso prévio sem faturamento ou receita contábil.`.trim(),
+      };
+    }
     if (parentState.inNotice && parentState.inBonus && cell.faturamento <= 0) {
       return {
         ...cell,

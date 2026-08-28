@@ -1134,3 +1134,7 @@
 - [x] Matrizes HUB/ERP: adicionar filtro "Solicitação Cancelamento em" pela data do pedido/programação de cancelamento
 - [x] Matrizes HUB/ERP: corrigir "Contratados em" para excluir organizações que já faturavam antes da data contratual informada
 - [x] Matrizes HUB/ERP: excluir faturamento residual do cálculo e da marcação de início do faturamento
+- [x] Matrizes HUB/ERP: classificar como churn o último mês do aviso prévio quando já não houver faturamento nem receita
+- [x] Matrizes HUB/ERP: considerar início da bonificação anterior à assinatura ao filtrar o mês de contratação
+- [x] Organização HUB: corrigir exibição contraditória de status CANCELADO junto com badge "CANCELAMENTO CANCELADO"
+- [x] Organização HUB: esclarecer visualmente quando uma solicitação de cancelamento foi desfeita
