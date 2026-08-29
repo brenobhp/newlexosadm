@@ -34,46 +34,32 @@ function keyFromYearMonth(value: string) {
   return `${month}/${year}`;
 }
 
+export function countMatrixActiveByMonth(
+  matrix: Pick<MatrixData, "months" | "rows">,
+  includeGmv = true,
+) {
+  return matrix.months.map((month) => ({
+    key: month.key,
+    active: matrix.rows.filter((row) => (
+      includeGmv
+        ? row.analyticsActiveMonths.includes(month.key)
+        : row.analyticsActiveMonthsWithoutGmv.includes(month.key)
+    )).length,
+  }));
+}
+
 export async function getOrgsAtivasPorMesReceitaFatAligned(includeGmv = true) {
   const { hub } = await getAnalyticsMatrices();
-  const gmvByMonth = new Map<string, Set<string>>();
-
-  if (includeGmv) {
-    const db = await getDb();
-    if (db) {
-      const result = await db.execute(sql`
-        SELECT DISTINCT DATE_FORMAT(vd.dia, '%m/%Y') AS periodo, o.organizacao_id
-        FROM vendas_diarias vd
-        INNER JOIN organizacoes o ON o.tenant_id = vd.tenant_id
-        WHERE vd.gmv_total_rateado > 0
-          AND o.tenant_id IS NOT NULL
-          AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-      `);
-      for (const row of ((result as any)[0] || [])) {
-        const key = String(row.periodo || "");
-        if (!gmvByMonth.has(key)) gmvByMonth.set(key, new Set());
-        gmvByMonth.get(key)!.add(String(row.organizacao_id));
-      }
-    }
-  }
-
-  return hub.months.map((month, position) => {
-    const activeIds = new Set(
-      hub.rows
-        .filter((row) => isAnalyticsActiveCell(row.cells[position]))
-        .map((row) => row.id),
-    );
-    for (const organizationId of gmvByMonth.get(month.key) || []) activeIds.add(organizationId);
-    const period = periodFromKey(month.key);
-    return { mes: period.mes, ano: period.ano, ativos: activeIds.size };
+  return countMatrixActiveByMonth(hub, includeGmv).map(({ key, active }) => {
+    const period = periodFromKey(key);
+    return { mes: period.mes, ano: period.ano, ativos: active };
   });
 }
 
 export async function getErpsAtivosPorMesAligned() {
   const { erp } = await getAnalyticsMatrices();
-  return erp.months.map((month, position) => {
-    const active = erp.rows.filter((row) => isAnalyticsActiveCell(row.cells[position])).length;
-    const period = periodFromKey(month.key);
+  return countMatrixActiveByMonth(erp, true).map(({ key, active }) => {
+    const period = periodFromKey(key);
     return { mes: period.mes, ano: period.ano, ativos: active };
   });
 }

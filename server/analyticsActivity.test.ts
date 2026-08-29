@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { effectiveMrrAtMonth, isAnalyticsActiveCell } from "../shared/analyticsActivity";
-import { summarizeAlignedWaterfall, type AlignedWaterfallEntity } from "./analyticsActivity";
+import { countMatrixActiveByMonth, summarizeAlignedWaterfall, type AlignedWaterfallEntity } from "./analyticsActivity";
+import { matchesFaturamentoMatrixFilters } from "../shared/faturamentoMatrixFilters";
 import { contractValueAtMonth, monthKeyToIndex, type ParentContractPeriod } from "./faturamentoMatrix";
 
 describe("analytics activity aligned with billing matrix", () => {
@@ -71,5 +72,29 @@ describe("analytics activity aligned with billing matrix", () => {
     expect(components.find((item) => item.name === "Churn")).toMatchObject({ value: -90, clientCount: 1 });
     expect(components.find((item) => item.name === "Novas Vendas")).toMatchObject({ value: 120, clientCount: 1 });
     expect(components.find((item) => item.name === "MRR Final")).toMatchObject({ value: 220, clientCount: 2 });
+  });
+
+  it("uses the exact same monthly population in Analytics and the Ativo em filter", () => {
+    const rows = [
+      { analyticsActiveMonths: ["01/2026", "02/2026"], analyticsActiveMonthsWithoutGmv: ["01/2026"], cells: [] },
+      { analyticsActiveMonths: ["02/2026"], analyticsActiveMonthsWithoutGmv: ["02/2026"], cells: [] },
+      { analyticsActiveMonths: [], analyticsActiveMonthsWithoutGmv: [], cells: [] },
+    ] as any[];
+    const matrix = { months: [{ key: "01/2026", label: "JAN/2026" }, { key: "02/2026", label: "FEV/2026" }], rows } as any;
+    const filters = {
+      situation: "all" as const,
+      activeMonth: "02/2026",
+      cancelledMonth: "all",
+      cancellationRequestMonth: "all",
+      contractedMonth: "all",
+      billingStartedMonth: "all",
+    };
+
+    const graphCount = countMatrixActiveByMonth(matrix, true).find((item) => item.key === "02/2026")?.active;
+    const filterCount = rows.filter((row) => matchesFaturamentoMatrixFilters(row, filters)).length;
+
+    expect(graphCount).toBe(2);
+    expect(filterCount).toBe(graphCount);
+    expect(countMatrixActiveByMonth(matrix, false)[0].active).toBe(1);
   });
 });

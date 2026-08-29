@@ -128,6 +128,7 @@ function MatrixCell({ cell }: { cell: any }) {
 export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const [situationFilter, setSituationFilter] = useState<MatrixSituationFilter>("all");
+  const [activeMonth, setActiveMonth] = useState("all");
   const [cancelledMonth, setCancelledMonth] = useState("all");
   const [cancellationRequestMonth, setCancellationRequestMonth] = useState("all");
   const [contractedMonth, setContractedMonth] = useState("all");
@@ -148,13 +149,14 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
       ].some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term));
       return matchesSearch && matchesFaturamentoMatrixFilters(row, {
         situation: situationFilter,
+        activeMonth,
         cancelledMonth,
         cancellationRequestMonth,
         contractedMonth,
         billingStartedMonth,
       });
     });
-  }, [billingStartedMonth, cancellationRequestMonth, cancelledMonth, contractedMonth, matrix.data?.rows, search, situationFilter]);
+  }, [activeMonth, billingStartedMonth, cancellationRequestMonth, cancelledMonth, contractedMonth, matrix.data?.rows, search, situationFilter]);
 
   const totals = useMemo(() => (matrix.data?.months || []).map((_: any, index: number) => ({
     faturamento: rows.reduce((sum: number, row: any) => sum + Number(row.cells[index]?.faturamento || 0), 0),
@@ -163,9 +165,10 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
 
   const isHub = segment === "HUB";
   const monthCount = (matrix.data as any)?.months?.length || 0;
-  const hasFilters = situationFilter !== "all" || cancelledMonth !== "all" || cancellationRequestMonth !== "all" || contractedMonth !== "all" || billingStartedMonth !== "all";
+  const hasFilters = situationFilter !== "all" || activeMonth !== "all" || cancelledMonth !== "all" || cancellationRequestMonth !== "all" || contractedMonth !== "all" || billingStartedMonth !== "all";
   const clearFilters = () => {
     setSituationFilter("all");
+    setActiveMonth("all");
     setCancelledMonth("all");
     setCancellationRequestMonth("all");
     setContractedMonth("all");
@@ -189,7 +192,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         </p>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[1.1fr_1fr_1.15fr_1fr_1fr_auto]">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         <Select value={situationFilter} onValueChange={(value) => setSituationFilter(value as MatrixSituationFilter)}>
           <SelectTrigger><SelectValue placeholder="Situação" /></SelectTrigger>
           <SelectContent>
@@ -197,6 +200,13 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
             <SelectItem value="residual">Clientes com cobrança residual</SelectItem>
             <SelectItem value="notice">Clientes em aviso prévio</SelectItem>
             <SelectItem value="active">Clientes ativos</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={activeMonth} onValueChange={setActiveMonth}>
+          <SelectTrigger title={isHub ? "Mesma população do gráfico Analytics, incluindo GMV" : "Mesma população do gráfico Analytics"}><SelectValue placeholder="Ativo em" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Ativo em: todos</SelectItem>
+            {(matrix.data?.months || []).map((month: any) => <SelectItem key={`active-${month.key}`} value={month.key}>Ativo em: {month.label}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={cancelledMonth} onValueChange={setCancelledMonth}>
@@ -227,7 +237,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
             {(matrix.data?.months || []).map((month: any) => <SelectItem key={`billing-${month.key}`} value={month.key}>Início faturamento em: {month.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasFilters} className="gap-2">
+        <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasFilters} className="gap-2 justify-self-start">
           <X className="h-4 w-4" /> Limpar
         </Button>
       </div>
@@ -276,6 +286,9 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
                       <TableCell className="sticky left-0 z-10 max-w-[280px] bg-background font-medium group-hover:bg-muted/40">
                         <div className="truncate" title={row.name}>{row.name}</div>
                         <div className="mt-0.5 text-[10px] font-normal text-muted-foreground">Tenant {row.tenantId || "—"}</div>
+                        {activeMonth !== "all" && row.gmvActiveMonths?.includes(activeMonth) && !row.analyticsActiveMonthsWithoutGmv?.includes(activeMonth) && (
+                          <Badge variant="outline" className="mt-1 border-violet-300 bg-violet-50 px-1.5 py-0 text-[9px] text-violet-800">Ativo via GMV</Badge>
+                        )}
                       </TableCell>
                       <TableCell className="sticky left-[280px] z-10 max-w-[180px] border-r bg-background font-mono text-[10px] group-hover:bg-muted/40">
                         <div className="line-clamp-2" title={row.codes.join("; ")}>{row.codes.join("; ")}</div>
@@ -335,7 +348,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Atividade = faturamento ou receita contábil. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Faturamento não iniciado" indica contrato vigente antes da primeira cobrança. Bonificação só é destacada quando não existe faturamento no mês. Primeiro faturamento do histórico exibido recebe marcação própria. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Contrato-pai antecipa churn após cancelamento + fim do aviso.
+        Atividade = faturamento ou receita contábil. “Ativo em” usa exatamente a população dos gráficos Analytics; no HUB, inclui organizações com GMV no mês. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Faturamento não iniciado" indica contrato vigente antes da primeira cobrança. Bonificação só é destacada quando não existe faturamento no mês. Primeiro faturamento do histórico exibido recebe marcação própria. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Contrato-pai antecipa churn após cancelamento + fim do aviso.
       </p>
     </div>
   );

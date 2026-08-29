@@ -1146,3 +1146,7 @@
 - [x] Contratos: tratar cancelamento de contrato-pai seguido por novo contrato-pai no mês seguinte como troca de plano, sem churn
 - [x] Organização HUB: ocultar contratos-pai cancelados que foram substituídos com continuidade por novo contrato-pai
 - [x] Analytics e matrizes: impedir que troca contínua de plano apareça como cancelamento, churn ou nova venda
+- [x] Matrizes HUB/ERP: adicionar filtro mensal “Ativo em”
+- [x] Matriz HUB: fazer “Ativo em” retornar exatamente as organizações contabilizadas no gráfico Organizações Ativas por Mês, incluindo GMV quando aplicável
+- [x] Matriz ERP: fazer “Ativo em” retornar exatamente os clientes contabilizados no gráfico ERPs Ativos por Mês
+- [x] Adicionar testes de paridade entre as contagens do filtro “Ativo em” e os gráficos Analytics

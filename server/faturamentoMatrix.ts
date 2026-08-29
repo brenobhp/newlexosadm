@@ -6,6 +6,7 @@ import {
   getExcecoesCompetenciaSet,
 } from "./db";
 import { annotateContractContinuity } from "../shared/contractContinuity";
+import { isAnalyticsActiveCell } from "../shared/analyticsActivity";
 
 export type BillingSegment = "HUB" | "ERP";
 export type BillingCellKind =
@@ -66,6 +67,9 @@ export type BillingMatrixRow = {
   cancelledMonths: string[];
   cancellationRequestMonths: string[];
   billingStartedMonth: string | null;
+  analyticsActiveMonths: string[];
+  analyticsActiveMonthsWithoutGmv: string[];
+  gmvActiveMonths: string[];
   contractValues: number[];
   cells: BillingMatrixCell[];
 };
@@ -679,6 +683,17 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       `)
     : null;
 
+  const gmvResult = segment === "HUB"
+    ? await db.execute(sql`
+        SELECT DISTINCT DATE_FORMAT(vd.dia, '%m/%Y') AS periodo, o.organizacao_id
+        FROM vendas_diarias vd
+        INNER JOIN organizacoes o ON o.tenant_id = vd.tenant_id
+        WHERE vd.gmv_total_rateado > 0
+          AND o.tenant_id IS NOT NULL
+          AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      `)
+    : null;
+
   const clientsResult = await db.execute(sql`
     SELECT codigo_t, COALESCE(NULLIF(TRIM(nome_fantasia), ''), NULLIF(TRIM(nome), ''), codigo_t) AS cliente
     FROM clientes
@@ -689,6 +704,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   const revenueRows = ((revenueResult as any)[0] || []) as any[];
   const contractRows = ((contractsResult as any)[0] || []) as any[];
   const clientRows = ((clientsResult as any)[0] || []) as any[];
+  const gmvRows = ((((gmvResult as any)?.[0]) || [])) as any[];
 
   const monthIndexes = new Set<number>();
   for (const row of billingRows) {
@@ -697,6 +713,10 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   }
   for (const row of revenueRows) {
     const index = monthKeyToIndex(monthFromRevenue(row.mes, row.ano));
+    if (index !== null) monthIndexes.add(index);
+  }
+  for (const row of gmvRows) {
+    const index = monthKeyToIndex(row.periodo);
     if (index !== null) monthIndexes.add(index);
   }
 
@@ -765,12 +785,23 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
     })));
   }
 
+  const gmvMonthsByOrganization = new Map<string, Set<string>>();
+  for (const row of gmvRows) {
+    const organizationId = toText(row.organizacao_id);
+    const period = toText(row.periodo);
+    if (!organizationId || !period) continue;
+    if (!gmvMonthsByOrganization.has(organizationId)) gmvMonthsByOrganization.set(organizationId, new Set());
+    gmvMonthsByOrganization.get(organizationId)!.add(period);
+  }
+
   const rows: BillingMatrixRow[] = [];
   if (segment === "HUB") {
     const organizationRows = (((organizationsResult as any)?.[0]) || []) as any[];
     for (const organization of organizationRows) {
+      const organizationId = toText(organization.organizacao_id);
       const codes = toText(organization.codigos_t).split(";").map((value) => value.trim()).filter(Boolean);
-      const hasActivity = codes.some((code) => codeActivity.has(code) || contractsByCode.has(code));
+      const hasActivity = codes.some((code) => codeActivity.has(code) || contractsByCode.has(code))
+        || gmvMonthsByOrganization.has(organizationId);
       if (!hasActivity) continue;
       const activity = months.map((_, index) => codes.reduce(
         (total, code) => {
@@ -791,9 +822,16 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         ? null
         : monthIndexToKey(organizationBillingStartedIndex);
       const metadata = billingTimelineMetadata(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth);
+      const cells = classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth);
+      const analyticsActiveMonthsWithoutGmv = months
+        .filter((_, index) => isAnalyticsActiveCell(cells[index]))
+        .map((month) => month.key);
+      const gmvActiveMonths = months
+        .filter((month) => gmvMonthsByOrganization.get(organizationId)?.has(month.key))
+        .map((month) => month.key);
       rows.push({
-        id: toText(organization.organizacao_id),
-        name: toText(organization.organizacao) || toText(organization.organizacao_id),
+        id: organizationId,
+        name: toText(organization.organizacao) || organizationId,
         tenantId: toText(organization.tenant_id) || null,
         codes,
         clientNames: toText(organization.clientes).split(";").map((value) => value.trim()).filter(Boolean),
@@ -801,8 +839,11 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         cancelledMonths: metadata.cancelledMonths,
         cancellationRequestMonths: metadata.cancellationRequestMonths,
         billingStartedMonth: metadata.billingStartedMonth,
+        analyticsActiveMonthsWithoutGmv,
+        analyticsActiveMonths: Array.from(new Set([...analyticsActiveMonthsWithoutGmv, ...gmvActiveMonths])),
+        gmvActiveMonths,
         contractValues: months.map((month) => contractValueAtMonth(parentContracts, month.index)),
-        cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), organizationBillingStartedMonth),
+        cells,
       });
     }
   } else {
@@ -812,6 +853,10 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
       const parentContracts = contractsByCode.get(code) || [];
       const knownBillingStartedMonth = billingStartedByCode.get(code) || null;
       const metadata = billingTimelineMetadata(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth);
+      const cells = classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth);
+      const analyticsActiveMonths = months
+        .filter((_, index) => isAnalyticsActiveCell(cells[index]))
+        .map((month) => month.key);
       rows.push({
         id: code,
         name: clientNames.get(code) || code,
@@ -822,8 +867,11 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         cancelledMonths: metadata.cancelledMonths,
         cancellationRequestMonths: metadata.cancellationRequestMonths,
         billingStartedMonth: metadata.billingStartedMonth,
+        analyticsActiveMonths,
+        analyticsActiveMonthsWithoutGmv: analyticsActiveMonths,
+        gmvActiveMonths: [],
         contractValues: months.map((month) => contractValueAtMonth(parentContracts, month.index)),
-        cells: classifyBillingTimeline(activity, parentContracts, months.map((month) => month.index), knownBillingStartedMonth),
+        cells,
       });
     }
   }
