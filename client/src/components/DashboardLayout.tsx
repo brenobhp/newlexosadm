@@ -38,6 +38,7 @@ import {
   Receipt,
   Settings,
   Activity,
+  CircleDollarSign,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -249,6 +250,17 @@ function DashboardLayoutContent({
                   >
                     <FileSpreadsheet className={`h-4 w-4 ${location === "/totvs" ? "text-sidebar-primary" : ""}`} />
                     <span>Faturamento</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={location === "/mrr"}
+                    onClick={() => setLocation("/mrr")}
+                    tooltip="MRR"
+                    className="h-9 transition-all font-normal"
+                  >
+                    <CircleDollarSign className={`h-4 w-4 ${location === "/mrr" ? "text-sidebar-primary" : ""}`} />
+                    <span>MRR</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>

@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { buildMrrMatrixFromBilling } from "./mrrMatrix";
+import { matchesMrrMatrixFilters } from "../shared/mrrMatrixFilters";
+
+function row(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "org-1",
+    name: "Cliente",
+    tenantId: "1",
+    codes: ["T1"],
+    clientNames: ["Cliente"],
+    contractedMonths: ["01/2026"],
+    cancelledMonths: ["04/2026"],
+    cancellationRequestMonths: [],
+    billingStartedMonth: "01/2026",
+    analyticsActiveMonths: [],
+    analyticsActiveMonthsWithoutGmv: [],
+    gmvActiveMonths: [],
+    contractValues: [150, 150, 150, 0],
+    cells: [
+      { kind: "active", label: "Ativo", reason: "Faturamento", faturamento: 100, receita: 0 },
+      { kind: "exemption", label: "Isenção", reason: "Sem faturamento", faturamento: 0, receita: 0 },
+      { kind: "notice", label: "Aviso", reason: "Aviso prévio", faturamento: 0, receita: 0 },
+      { kind: "churn", label: "Churn", reason: "Cancelado", faturamento: 0, receita: 0 },
+    ],
+    ...overrides,
+  } as any;
+}
+
+describe("MRR activity matrix", () => {
+  const months = ["01/2026", "02/2026", "03/2026", "04/2026"].map((key) => ({ key, label: key }));
+
+  it("prioritizes billing, carries prior billing and marks NMRR, churn and missing billing", () => {
+    const result = buildMrrMatrixFromBilling({ segment: "HUB" as const, months, rows: [row()] });
+    const item = result.rows[0];
+    expect(item.cells.map((cell) => cell.mrr)).toEqual([100, 100, 100, 0]);
+    expect(item.cells[0]).toMatchObject({ nmrr: true, mrrSource: "billing", mrrWithoutBilling: false });
+    expect(item.cells[1]).toMatchObject({ mrrSource: "prior_billing", mrrWithoutBilling: true });
+    expect(item.cells[3]).toMatchObject({ churnStarted: true, mrr: 0 });
+    expect(item.nmrrMonths).toEqual(["01/2026"]);
+    expect(item.churnMonths).toEqual(["04/2026"]);
+    expect(item.mrrWithoutBillingMonths).toEqual(["02/2026", "03/2026"]);
+  });
+
+  it("uses contract value for initial bonus and never treats residual as MRR", () => {
+    const result = buildMrrMatrixFromBilling({
+      segment: "ERP" as const,
+      months: months.slice(0, 2),
+      rows: [row({
+        contractedMonths: ["01/2026"],
+        cancelledMonths: [],
+        contractValues: [250, 0],
+        cells: [
+          { kind: "bonus", label: "Bonificação", reason: "Inicial", faturamento: 0, receita: 0 },
+          { kind: "residual", label: "Residual", reason: "Pós-churn", faturamento: 90, receita: 0 },
+        ],
+      })],
+    });
+    expect(result.rows[0].cells[0]).toMatchObject({ mrr: 250, mrrSource: "contract", nmrr: true, mrrWithoutBilling: true });
+    expect(result.rows[0].cells[1]).toMatchObject({ mrr: 0, mrrSource: "none", nmrr: false });
+  });
+
+  it("combines monthly filters", () => {
+    const item = {
+      mrrActiveMonths: ["01/2026", "02/2026"],
+      nmrrMonths: ["01/2026"],
+      churnMonths: ["04/2026"],
+      mrrWithoutBillingMonths: ["02/2026"],
+    };
+    expect(matchesMrrMatrixFilters(item, { activeMonth: "02/2026", nmrrMonth: "all", churnMonth: "all", mrrWithoutBillingMonth: "02/2026" })).toBe(true);
+    expect(matchesMrrMatrixFilters(item, { activeMonth: "all", nmrrMonth: "03/2026", churnMonth: "all", mrrWithoutBillingMonth: "all" })).toBe(false);
+  });
+});

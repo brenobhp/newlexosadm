@@ -19,6 +19,7 @@ import ReceitaContabil from "./pages/ReceitaContabil";
 import AdminConfiguracoes from "./pages/admin/Configuracoes";
 import StatusAtualizacao from "./pages/StatusAtualizacao";
 import UnidadesTotvs from "./pages/UnidadesTotvs";
+import MrrPage from "./pages/Mrr";
 import { useAuth } from "./_core/hooks/useAuth";
 
 function AnalyticsGuard() {
@@ -43,6 +44,7 @@ function Router() {
         <Route path="/organizacoes-hub" component={OrganizacoesHub} />
         <Route path="/unidades-totvs" component={UnidadesTotvs} />
         <Route path="/totvs" component={TotvsPage} />
+        <Route path="/mrr" component={MrrPage} />
         <Route path="/contratos" component={ContratosPage} />
         <Route path="/receita-contabil" component={ReceitaContabil} />
         <Route path="/404" component={NotFound} />

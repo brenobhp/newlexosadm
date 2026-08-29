@@ -277,6 +277,18 @@ describe("TOTVS admin procedures - access control", () => {
     expect(Array.isArray(result.rows)).toBe(true);
   });
 
+  it("regular user can access the ERP monthly MRR matrix", async () => {
+    const caller = appRouter.createCaller(createUserContext());
+    const result = await caller.totvs.monthlyMrrMatrix({ segment: "ERP" });
+    expect(result.segment).toBe("ERP");
+    expect(Array.isArray(result.months)).toBe(true);
+    expect(Array.isArray(result.rows)).toBe(true);
+    if (result.rows.length > 0) {
+      expect(result.rows[0]).toHaveProperty("mrrActiveMonths");
+      expect(result.rows[0].cells[0]).toHaveProperty("mrr");
+    }
+  }, 120_000);
+
   it("admin can access totvs.distinctProdutos", async () => {
     const caller = appRouter.createCaller(createAdminContext());
     const result = await caller.totvs.distinctProdutos();

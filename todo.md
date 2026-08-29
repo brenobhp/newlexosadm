@@ -1162,3 +1162,14 @@
 - [x] Analytics MRR/churn: preservar MRR em isenção, bonificação e cobrança futura e excluir faturamento residual pós-churn
 - [x] Analytics MRR: priorizar faturamento do mês, usar último faturamento anterior em isenção intermediária e recorrer ao contrato somente sem base faturada
 - [x] Adicionar testes para classificação de canal, MRR contratual, churn em valor/percentual e filtro HUB por canal
+- [x] Criar nova tela MRR com abas HUB e ERP e matriz mensal por organização/cliente
+- [x] Matriz MRR: exibir valor mensal de MRR com faturamento prioritário, histórico anterior em isenção e fallback contratual
+- [x] Matriz MRR: sinalizar isenção, bonificação, aviso prévio, reativação, NMRR, churn e residual sem exibir valor residual
+- [x] Matriz MRR: sinalizar toda célula com MRR positivo e sem faturamento no mês
+- [x] Matriz MRR: adicionar filtro mensal “Ativo em”
+- [x] Matriz MRR: adicionar filtro mensal “NMRR em”
+- [x] Matriz MRR: adicionar filtro mensal “Churn em”
+- [x] Matriz MRR: adicionar filtro mensal “MRR sem faturamento em”
+- [x] Matriz MRR: adicionar busca por organização, cliente e Código T
+- [x] Adicionar rota e navegação da tela MRR respeitando perfis de acesso
+- [x] Adicionar testes de cálculo, estados, filtros e endpoint da matriz MRR

@@ -12,6 +12,7 @@ import { getDb, buildIsDuplicateSQL } from "./db";
 import { totvsFaturamento, totvsJobs, contratos, planos, clientes } from "../drizzle/schema";
 import { eq, and, sql, desc, gte, lte, like, or, inArray } from "drizzle-orm";
 import { getFaturamentoActivityMatrix } from "./faturamentoMatrix";
+import { getMrrActivityMatrix } from "./mrrMatrix";
 
 // Admin-only procedure (replaces single-email restriction)
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -221,6 +222,10 @@ export const totvsRouter = router({
   monthlyActivityMatrix: protectedProcedure
     .input(z.object({ segment: z.enum(["HUB", "ERP"]) }))
     .query(({ input }) => getFaturamentoActivityMatrix(input.segment)),
+
+  monthlyMrrMatrix: protectedProcedure
+    .input(z.object({ segment: z.enum(["HUB", "ERP"]) }))
+    .query(({ input }) => getMrrActivityMatrix(input.segment)),
 
   // ========== Faturamento Tab (main) - All records with filters ==========
   listRecords: protectedProcedure
