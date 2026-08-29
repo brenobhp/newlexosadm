@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { effectiveMrrAtMonth, isAnalyticsActiveCell } from "../shared/analyticsActivity";
+import { effectiveMrrAtMonth, isAnalyticsActiveCell, isMrrEligibleCell } from "../shared/analyticsActivity";
 import { getDb, getFatorLiquido } from "./db";
 import { getFaturamentoActivityMatrix, type BillingMatrixRow } from "./faturamentoMatrix";
 
@@ -91,9 +91,85 @@ type EntityAccumulator = {
 function rowSnapshot(row: BillingMatrixRow, position: number, factor: number) {
   if (position < 0) return { active: false, value: 0 };
   return {
-    active: isAnalyticsActiveCell(row.cells[position]),
+    active: isMrrEligibleCell(row.cells[position]),
     value: effectiveMrrAtMonth(row.cells, row.contractValues, position, factor),
   };
+}
+
+export type AnalyticsChannel = "ALL" | "INBOUND" | "AR";
+
+export type MonthlyMrrChurnPoint = {
+  key: string;
+  mes: string;
+  ano: number;
+  label: string;
+  mrr: number;
+  openingMrr: number;
+  churnValue: number;
+  churnPercent: number;
+  churnCount: number;
+};
+
+export function buildMonthlyMrrChurnSeries(
+  matrix: Pick<MatrixData, "months" | "rows">,
+  factor = 1,
+  includeRow: (row: BillingMatrixRow) => boolean = () => true,
+): MonthlyMrrChurnPoint[] {
+  const rows = matrix.rows.filter(includeRow);
+  return matrix.months.map((month, position) => {
+    const mrr = rows.reduce((total, row) => total + effectiveMrrAtMonth(row.cells, row.contractValues, position, factor), 0);
+    if (position === 0) {
+      const period = periodFromKey(month.key);
+      return { ...period, label: `${period.mes}/${period.ano}`, mrr, openingMrr: 0, churnValue: 0, churnPercent: 0, churnCount: 0 };
+    }
+    let openingMrr = 0;
+    let churnValue = 0;
+    let churnCount = 0;
+    for (const row of rows) {
+      const previous = effectiveMrrAtMonth(row.cells, row.contractValues, position - 1, factor);
+      const current = effectiveMrrAtMonth(row.cells, row.contractValues, position, factor);
+      openingMrr += previous;
+      if (previous > 0 && current <= 0 && row.cells[position]?.kind === "churn") {
+        churnValue += previous;
+        churnCount += 1;
+      }
+    }
+    const period = periodFromKey(month.key);
+    return {
+      ...period,
+      label: `${period.mes}/${period.ano}`,
+      mrr,
+      openingMrr,
+      churnValue,
+      churnPercent: openingMrr > 0 ? (churnValue / openingMrr) * 100 : 0,
+      churnCount,
+    };
+  });
+}
+
+export async function getMonthlyMrrChurnAligned(
+  segment: Segment,
+  channel: AnalyticsChannel = "ALL",
+  tipoFaturamento: "liquido" | "bruto" = "bruto",
+) {
+  const matrices = await getAnalyticsMatrices();
+  const matrix = segment === "HUB" ? matrices.hub : matrices.erp;
+  const factor = tipoFaturamento === "liquido" ? await getFatorLiquido() : 1;
+  if (segment === "ERP" || channel === "ALL") return buildMonthlyMrrChurnSeries(matrix, factor);
+
+  const db = await getDb();
+  const channelByOrganization = new Map<string, "INBOUND" | "AR">();
+  if (db) {
+    const result = await db.execute(sql`
+      SELECT organizacao_id, MAX(canal) AS canal
+      FROM organizacoes
+      GROUP BY organizacao_id
+    `);
+    for (const row of ((result as any)[0] || [])) {
+      channelByOrganization.set(String(row.organizacao_id), row.canal === "AR" ? "AR" : "INBOUND");
+    }
+  }
+  return buildMonthlyMrrChurnSeries(matrix, factor, (row) => (channelByOrganization.get(row.id) || "INBOUND") === channel);
 }
 
 export function buildAlignedWaterfallEntities(

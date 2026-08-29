@@ -16,6 +16,7 @@ import {
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { annotateContractContinuity } from "../shared/contractContinuity";
+import { classifyOrganizationChannel, normalizeOrganizationChannel, type OrganizationChannel } from "../shared/organizationChannel";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -2228,6 +2229,7 @@ export async function upsertOrganizacoes(rows: any[]) {
       const orgId = row.organizacao_id.trim();
       const orgNome = row.organizacao?.trim() || null;
       const tenantId = row.tenant_id != null && String(row.tenant_id).trim() ? Number(row.tenant_id) : null;
+      const canalInformado = normalizeOrganizationChannel(row.canal);
 
       // Buscar códigos T pelos CNPJs desta linha
       const cnpjOrg = row.cliente_organizacao_cnpj?.toString().replace(/[^\d]/g, '').trim();
@@ -2257,17 +2259,19 @@ export async function upsertOrganizacoes(rows: any[]) {
           const updates: any = {};
           if (orgNome) updates.organizacao = orgNome;
           if (tenantId != null) updates.tenantId = tenantId;
+          if (canalInformado) updates.canal = canalInformado;
           if (Object.keys(updates).length > 0) {
             await db.update(organizacoes).set(updates).where(eq(organizacoes.organizacaoId, orgId));
           }
           updated++;
         } else {
-          await db.insert(organizacoes).values({
-            organizacaoId: orgId,
-            organizacao: orgNome,
-            tenantId: tenantId,
-            codigoT: null,
-          });
+            await db.insert(organizacoes).values({
+              organizacaoId: orgId,
+              organizacao: orgNome,
+              tenantId: tenantId,
+              codigoT: null,
+              canal: canalInformado || classifyOrganizationChannel(orgNome),
+            });
           inserted++;
         }
       } else {
@@ -2290,6 +2294,7 @@ export async function upsertOrganizacoes(rows: any[]) {
             const updates: any = {};
             if (orgNome) updates.organizacao = orgNome;
             if (tenantId != null) updates.tenantId = tenantId;
+            if (canalInformado) updates.canal = canalInformado;
             if (Object.keys(updates).length > 0) {
               await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existing[0].id));
               updated++;
@@ -2316,6 +2321,7 @@ export async function upsertOrganizacoes(rows: any[]) {
             const updates: any = { codigoT: codigoT };
             if (orgNome) updates.organizacao = orgNome;
             if (tenantId != null) updates.tenantId = tenantId;
+            if (canalInformado) updates.canal = canalInformado;
             await db.update(organizacoes).set(updates).where(eq(organizacoes.id, existingNullCodigo[0].id));
             updated++;
           } else {
@@ -2325,6 +2331,7 @@ export async function upsertOrganizacoes(rows: any[]) {
               organizacao: orgNome,
               tenantId: tenantId,
               codigoT: codigoT,
+              canal: canalInformado || classifyOrganizationChannel(orgNome),
             });
             inserted++;
           }
@@ -2389,6 +2396,7 @@ export async function createOrganizacao(data: {
   organizacao: string;
   tenantId?: number;
   codigoT?: string;
+  canal?: OrganizationChannel;
 }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -2397,15 +2405,17 @@ export async function createOrganizacao(data: {
     organizacao: data.organizacao,
     tenantId: data.tenantId || null,
     codigoT: data.codigoT || null,
+    canal: data.canal || classifyOrganizationChannel(data.organizacao),
   });
 }
 
 export async function updateOrganizacao(
   id: number,
-  data: { organizacao?: string; tenantId?: number; codigoT?: string; organizacaoId?: string }
+  data: { organizacao?: string; tenantId?: number; codigoT?: string; organizacaoId?: string; canal?: OrganizationChannel }
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+  const existing = await db.select({ organizacaoId: organizacoes.organizacaoId }).from(organizacoes).where(eq(organizacoes.id, id)).limit(1);
   await db
     .update(organizacoes)
     .set({
@@ -2413,8 +2423,12 @@ export async function updateOrganizacao(
       tenantId: data.tenantId,
       codigoT: data.codigoT,
       organizacaoId: data.organizacaoId,
+      canal: data.canal,
     })
     .where(eq(organizacoes.id, id));
+  if (data.canal && existing[0]?.organizacaoId) {
+    await db.update(organizacoes).set({ canal: data.canal }).where(eq(organizacoes.organizacaoId, existing[0].organizacaoId));
+  }
 }
 
 export async function deleteOrganizacao(id: number) {

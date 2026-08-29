@@ -1101,3 +1101,28 @@ describe("analytics.erpsAtivosPorMes endpoint", () => {
     await expect(unauthCaller.analytics.erpsAtivosPorMes()).rejects.toThrow();
   });
 });
+
+describe("analytics.monthlyMrrChurn endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("returns monthly HUB MRR and churn filtered by channel", async () => {
+    const result = await userCaller.analytics.monthlyMrrChurn({ segment: "HUB", channel: "AR", tipoFaturamento: "bruto" });
+    expect(Array.isArray(result)).toBe(true);
+    if (result.length > 0) {
+      expect(result[0]).toHaveProperty("mrr");
+      expect(result[0]).toHaveProperty("churnValue");
+      expect(result[0]).toHaveProperty("churnPercent");
+      expect(result[0]).toHaveProperty("churnCount");
+    }
+  }, 120_000);
+
+  it("returns monthly ERP MRR and churn", async () => {
+    const result = await userCaller.analytics.monthlyMrrChurn({ segment: "ERP", channel: "INBOUND", tipoFaturamento: "liquido" });
+    expect(Array.isArray(result)).toBe(true);
+  }, 120_000);
+
+  it("blocks unauthenticated access", async () => {
+    await expect(unauthCaller.analytics.monthlyMrrChurn({ segment: "HUB", channel: "ALL", tipoFaturamento: "bruto" })).rejects.toThrow();
+  });
+});

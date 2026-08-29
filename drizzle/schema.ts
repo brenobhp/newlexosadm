@@ -156,12 +156,14 @@ export const organizacoes = mysqlTable(
     organizacao: text("organizacao"),
     tenantId: int("tenant_id"),
     codigoT: varchar("codigo_t", { length: 50 }),
+    canal: varchar("canal", { length: 20 }).default("INBOUND").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
     uniqueIndex("uq_org_codigo").on(table.organizacaoId, table.codigoT),
     index("idx_org_codigo_t").on(table.codigoT),
+    index("idx_org_canal").on(table.canal),
   ]
 );
 

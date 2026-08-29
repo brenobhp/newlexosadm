@@ -124,6 +124,7 @@ import {
   getMrrWaterfallDataAligned,
   getMrrWaterfallDrillDownAligned,
   getOrgsAtivasPorMesReceitaFatAligned,
+  getMonthlyMrrChurnAligned,
 } from "./analyticsActivity";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
@@ -630,6 +631,7 @@ export const appRouter = router({
           organizacao: z.string().min(1),
           tenantId: z.number().optional(),
           codigoT: z.string().optional(),
+          canal: z.enum(["INBOUND", "AR"]).optional(),
         })
       )
       .mutation(async ({ input }) => {
@@ -645,6 +647,7 @@ export const appRouter = router({
           organizacao: z.string().optional(),
           tenantId: z.number().optional(),
           codigoT: z.string().optional(),
+          canal: z.enum(["INBOUND", "AR"]).optional(),
         })
       )
       .mutation(async ({ input }) => {
@@ -842,6 +845,13 @@ export const appRouter = router({
     erpsAtivosPorMes: protectedProcedure.query(async () => {
       return getErpsAtivosPorMesAligned();
     }),
+    monthlyMrrChurn: protectedProcedure
+      .input(z.object({
+        segment: z.enum(["HUB", "ERP"]),
+        channel: z.enum(["ALL", "INBOUND", "AR"]).default("ALL"),
+        tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
+      }))
+      .query(async ({ input }) => getMonthlyMrrChurnAligned(input.segment, input.channel, input.tipoFaturamento)),
     hubPedidosPorMes: protectedProcedure.query(async () => {
       return getPedidosPorMesHub();
     }),

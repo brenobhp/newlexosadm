@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { trpc } from "@/lib/trpc";
 import { useCanExport } from "@/hooks/useCanExport";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -95,6 +95,92 @@ function MultiLineTooltip({ active, payload, label }: any) {
     );
   }
   return null;
+}
+
+type MonthlyMrrChurnPoint = {
+  key: string;
+  label: string;
+  mrr: number;
+  openingMrr: number;
+  churnValue: number;
+  churnPercent: number;
+  churnCount: number;
+};
+
+function MonthlyMrrChurnCharts({ data, loading, segmentLabel, controls }: {
+  data?: MonthlyMrrChurnPoint[];
+  loading: boolean;
+  segmentLabel: string;
+  controls?: ReactNode;
+}) {
+  return (
+    <div className="grid gap-6 xl:grid-cols-2">
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle className="text-base">MRR {segmentLabel}</CardTitle>
+              <p className="mt-1 text-xs text-muted-foreground">Faturamento prioritário; isenção usa último faturamento anterior; contrato é fallback sem histórico.</p>
+            </div>
+            {controls}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {loading ? <Skeleton className="h-[300px] w-full" /> : data?.length ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <AreaChart data={data} margin={{ top: 18, right: 18, left: 18, bottom: 0 }}>
+                <defs>
+                  <linearGradient id={`mrr-gradient-${segmentLabel}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0066CC" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#0066CC" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 10 }} tickFormatter={(value) => formatCurrency(value)} width={88} />
+                <Tooltip content={<CustomTooltip />} />
+                <Area type="monotone" dataKey="mrr" name="MRR" stroke="#0066CC" strokeWidth={2.5} fill={`url(#mrr-gradient-${segmentLabel})`} />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : <p className="py-8 text-center text-muted-foreground">Nenhum dado disponível</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Churn {segmentLabel}</CardTitle>
+          <p className="text-xs text-muted-foreground">Valor de MRR perdido e percentual sobre MRR de abertura do mês.</p>
+        </CardHeader>
+        <CardContent>
+          {loading ? <Skeleton className="h-[300px] w-full" /> : data?.length ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <ComposedChart data={data} margin={{ top: 18, right: 18, left: 18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis yAxisId="value" tick={{ fontSize: 10 }} tickFormatter={(value) => formatCurrency(value)} width={88} />
+                <YAxis yAxisId="percent" orientation="right" tick={{ fontSize: 10 }} tickFormatter={(value) => `${Number(value).toFixed(1)}%`} width={52} />
+                <Tooltip content={({ active, payload, label }: any) => {
+                  if (!active || !payload?.length) return null;
+                  const point = payload[0]?.payload as MonthlyMrrChurnPoint;
+                  return (
+                    <div className="rounded-lg border border-border bg-background p-3 shadow-lg">
+                      <p className="text-sm font-medium">{label}</p>
+                      <p className="mt-1 text-sm text-red-600">Churn: <span className="font-semibold">{formatCurrency(point.churnValue)}</span></p>
+                      <p className="text-sm text-amber-700">Percentual: <span className="font-semibold">{point.churnPercent.toFixed(2)}%</span></p>
+                      <p className="text-xs text-muted-foreground">{point.churnCount} {point.churnCount === 1 ? "cliente" : "clientes"}</p>
+                    </div>
+                  );
+                }} />
+                <Legend />
+                <Bar yAxisId="value" dataKey="churnValue" name="Churn (R$)" fill="#CC3333" radius={[4, 4, 0, 0]} />
+                <Line yAxisId="percent" type="monotone" dataKey="churnPercent" name="Churn (%)" stroke="#CC6600" strokeWidth={2.5} dot={{ r: 3 }} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          ) : <p className="py-8 text-center text-muted-foreground">Nenhum dado disponível</p>}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 function formatMonthLabel(mes: string) {
@@ -199,6 +285,7 @@ export default function Analytics() {
   const [selectedCanais, setSelectedCanais] = useState<string[]>([]);
   const [hubVariacaoMes, setHubVariacaoMes] = useState<{ mes: string; ano: number } | null>(null);
   const [includeGmvOrgsAtivas, setIncludeGmvOrgsAtivas] = useState(false);
+  const [hubMrrChannel, setHubMrrChannel] = useState<"ALL" | "INBOUND" | "AR">("ALL");
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
@@ -216,6 +303,16 @@ export default function Analytics() {
   });
   const { data: erpsAtivosPorMes, isLoading: loadingErpsAtivos } = trpc.analytics.erpsAtivosPorMes.useQuery();
   const { data: pedidosPorMes, isLoading: loadingPedidosMes } = trpc.analytics.hubPedidosPorMes.useQuery();
+  const { data: hubMrrChurn, isLoading: loadingHubMrrChurn } = trpc.analytics.monthlyMrrChurn.useQuery({
+    segment: "HUB",
+    channel: hubMrrChannel,
+    tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
+  });
+  const { data: erpMrrChurn, isLoading: loadingErpMrrChurn } = trpc.analytics.monthlyMrrChurn.useQuery({
+    segment: "ERP",
+    channel: "INBOUND",
+    tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
+  });
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -351,7 +448,7 @@ export default function Analytics() {
         )}
       </div>
 
-      <Tabs defaultValue="faturamento" className="w-full">
+      <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") || "faturamento"} className="w-full">
         <TabsList>
           <TabsTrigger value="faturamento">Faturamento</TabsTrigger>
           <TabsTrigger value="contratos">Contratos</TabsTrigger>
@@ -1100,6 +1197,21 @@ export default function Analytics() {
 
         {/* ==================== ABA HUB ==================== */}
         <TabsContent value="hub" className="space-y-6 mt-4">
+          <MonthlyMrrChurnCharts
+            data={hubMrrChurn}
+            loading={loadingHubMrrChurn}
+            segmentLabel="HUB"
+            controls={(
+              <Select value={hubMrrChannel} onValueChange={(value: "ALL" | "INBOUND" | "AR") => setHubMrrChannel(value)}>
+                <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">AR + Inbound</SelectItem>
+                  <SelectItem value="AR">Canal AR</SelectItem>
+                  <SelectItem value="INBOUND">Canal Inbound</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          />
           {/* ===== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ===== */}
           <Card>
             <CardHeader className="pb-3">
@@ -1841,6 +1953,7 @@ export default function Analytics() {
 
         {/* ==================== ABA ERP ==================== */}
         <TabsContent value="erp" className="space-y-6 mt-4">
+          <MonthlyMrrChurnCharts data={erpMrrChurn} loading={loadingErpMrrChurn} segmentLabel="ERP" />
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">ERPs Ativos por Mês</CardTitle>

@@ -21,8 +21,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, Building2, Copy } from "lucide-react";
 import { toast } from "sonner";
+
+type OrganizationChannel = "INBOUND" | "AR";
 
 export default function AdminOrganizacoes() {
   const { data: organizacoes, isLoading, refetch } = trpc.organizacoes.list.useQuery();
@@ -61,10 +64,11 @@ export default function AdminOrganizacoes() {
     organizacao: "",
     tenantId: "",
     codigoT: "",
+    canal: "INBOUND" as OrganizationChannel,
   });
 
   const resetForm = () => {
-    setForm({ organizacaoId: "", organizacao: "", tenantId: "", codigoT: "" });
+    setForm({ organizacaoId: "", organizacao: "", tenantId: "", codigoT: "", canal: "INBOUND" });
   };
 
   const handleCreate = () => {
@@ -74,6 +78,7 @@ export default function AdminOrganizacoes() {
       organizacao: form.organizacao.trim(),
       tenantId: form.tenantId ? parseInt(form.tenantId) : undefined,
       codigoT: form.codigoT || undefined,
+      canal: form.canal,
     });
   };
 
@@ -85,6 +90,7 @@ export default function AdminOrganizacoes() {
       organizacao: form.organizacao || undefined,
       tenantId: form.tenantId ? parseInt(form.tenantId) : undefined,
       codigoT: form.codigoT || undefined,
+      canal: form.canal,
     });
   };
 
@@ -95,6 +101,7 @@ export default function AdminOrganizacoes() {
       organizacao: org.organizacao || "",
       tenantId: org.tenantId?.toString() || "",
       codigoT: org.codigoT || "",
+      canal: org.canal === "AR" ? "AR" : "INBOUND",
     });
   };
 
@@ -116,9 +123,9 @@ export default function AdminOrganizacoes() {
                 toast.error("Nenhum registro para exportar");
                 return;
               }
-              const header = "OrganizacaoId\tOrganizacao\tTenantId\tCodigoT";
+              const header = "OrganizacaoId\tOrganizacao\tTenantId\tCodigoT\tCanal";
               const rows = organizacoes.map((org: any) =>
-                `${org.organizacaoId || ""}\t${org.organizacao || ""}\t${org.tenantId ?? ""}\t${org.codigoT || ""}`
+                `${org.organizacaoId || ""}\t${org.organizacao || ""}\t${org.tenantId ?? ""}\t${org.codigoT || ""}\t${org.canal || ""}`
               );
               const tsv = [header, ...rows].join("\n");
               navigator.clipboard.writeText(tsv).then(() => {
@@ -154,13 +161,14 @@ export default function AdminOrganizacoes() {
                 <TableHead className="text-xs font-medium">Nome</TableHead>
                 <TableHead className="text-xs font-medium">Tenant ID</TableHead>
                 <TableHead className="text-xs font-medium">Código T</TableHead>
+                <TableHead className="text-xs font-medium">Canal</TableHead>
                 <TableHead className="text-xs font-medium text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {organizacoes?.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-muted-foreground">
+                  <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
                     <Building2 className="h-8 w-8 mx-auto mb-2 opacity-40" />
                     Nenhuma organização cadastrada
                   </TableCell>
@@ -179,6 +187,11 @@ export default function AdminOrganizacoes() {
                   </TableCell>
                   <TableCell className="font-mono text-xs">
                     {org.codigoT || "—"}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={org.canal === "AR" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-blue-300 bg-blue-50 text-blue-800"}>
+                      {org.canal === "AR" ? "AR" : "Inbound"}
+                    </Badge>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">
@@ -251,6 +264,16 @@ export default function AdminOrganizacoes() {
                 />
               </div>
             </div>
+            <div className="space-y-2">
+              <Label>Canal</Label>
+              <Select value={form.canal} onValueChange={(value: OrganizationChannel) => setForm({ ...form, canal: value })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="INBOUND">Inbound</SelectItem>
+                  <SelectItem value="AR">AR</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setShowCreate(false); resetForm(); }}>
@@ -302,6 +325,16 @@ export default function AdminOrganizacoes() {
                   onChange={(e) => setForm({ ...form, codigoT: e.target.value })}
                 />
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Canal</Label>
+              <Select value={form.canal} onValueChange={(value: OrganizationChannel) => setForm({ ...form, canal: value })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="INBOUND">Inbound</SelectItem>
+                  <SelectItem value="AR">AR</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <DialogFooter>

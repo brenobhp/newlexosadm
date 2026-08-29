@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { effectiveMrrAtMonth, isAnalyticsActiveCell } from "../shared/analyticsActivity";
-import { countMatrixActiveByMonth, summarizeAlignedWaterfall, type AlignedWaterfallEntity } from "./analyticsActivity";
+import { effectiveMrrAtMonth, isAnalyticsActiveCell, isMrrEligibleCell } from "../shared/analyticsActivity";
+import { buildMonthlyMrrChurnSeries, countMatrixActiveByMonth, summarizeAlignedWaterfall, type AlignedWaterfallEntity } from "./analyticsActivity";
 import { matchesFaturamentoMatrixFilters } from "../shared/faturamentoMatrixFilters";
 import { contractValueAtMonth, monthKeyToIndex, type ParentContractPeriod } from "./faturamentoMatrix";
 
@@ -98,5 +98,33 @@ describe("analytics activity aligned with billing matrix", () => {
     expect(graphCount).toBe(1);
     expect(filterCount).toBe(graphCount);
     expect(countMatrixActiveByMonth(matrix, true)[1].active).toBe(2);
+  });
+
+  it("prioritizes billing, carries it through exemptions and only then falls back to contract", () => {
+    const cells = [
+      { kind: "active", faturamento: 180 },
+      { kind: "exemption", faturamento: 0 },
+      { kind: "contracted_no_billing", faturamento: 0 },
+      { kind: "residual", faturamento: 70 },
+    ];
+    expect(effectiveMrrAtMonth(cells, [250, 260, 270, 280], 0)).toBe(180);
+    expect(effectiveMrrAtMonth(cells, [250, 260, 270, 280], 1)).toBe(180);
+    expect(effectiveMrrAtMonth([{ kind: "contracted_no_billing", faturamento: 0 }], [270], 0)).toBe(270);
+    expect(effectiveMrrAtMonth(cells, [250, 260, 270, 280], 3)).toBe(0);
+    expect(isMrrEligibleCell({ kind: "contracted_no_billing" })).toBe(true);
+  });
+
+  it("calculates churn value and percentage over opening MRR", () => {
+    const matrix = {
+      months: [{ key: "01/2026" }, { key: "02/2026" }],
+      rows: [
+        { id: "kept", cells: [{ kind: "active", faturamento: 100 }, { kind: "exemption", faturamento: 0 }], contractValues: [100, 100] },
+        { id: "lost", cells: [{ kind: "active", faturamento: 300 }, { kind: "churn", faturamento: 0 }], contractValues: [300, 0] },
+        { id: "future", cells: [{ kind: "before", faturamento: 0 }, { kind: "contracted_no_billing", faturamento: 0 }], contractValues: [0, 200] },
+      ],
+    } as any;
+    const series = buildMonthlyMrrChurnSeries(matrix);
+    expect(series[1]).toMatchObject({ mrr: 300, openingMrr: 400, churnValue: 300, churnCount: 1 });
+    expect(series[1].churnPercent).toBe(75);
   });
 });

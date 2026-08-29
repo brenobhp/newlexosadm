@@ -1153,3 +1153,12 @@
 - [x] Matrizes HUB/ERP: remover GMV da população do filtro “Ativo em” e eliminar indicação “Ativo via GMV”
 - [x] Analytics HUB: deixar “Considerar GMV” desmarcado por padrão
 - [x] Validar paridade entre filtro “Ativo em” HUB e gráfico HUB com GMV desmarcado
+- [x] Organizações: adicionar parâmetro Canal com opções Inbound e AR no cadastro e edição
+- [x] Organizações: classificar base existente usando “- TOTVS” no nome como AR e contatos internos Breno Henrique Pinheiro ou Maria Cecilia Parente Carvalho Medeiros Silva como Inbound
+- [x] Organizações: auditar conflitos entre evidências de nome e contato interno antes de concluir classificação
+- [x] Analytics HUB: criar gráfico mensal de MRR com seletor Canal AR, Inbound ou ambos
+- [x] Analytics ERP: criar gráfico mensal de MRR considerando canal Inbound
+- [x] Analytics HUB/ERP: criar gráfico mensal de churn com valor e percentual
+- [x] Analytics MRR/churn: preservar MRR em isenção, bonificação e cobrança futura e excluir faturamento residual pós-churn
+- [x] Analytics MRR: priorizar faturamento do mês, usar último faturamento anterior em isenção intermediária e recorrer ao contrato somente sem base faturada
+- [x] Adicionar testes para classificação de canal, MRR contratual, churn em valor/percentual e filtro HUB por canal
