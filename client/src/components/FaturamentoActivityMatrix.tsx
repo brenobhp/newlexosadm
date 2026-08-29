@@ -147,7 +147,10 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         ...(row.codes || []),
         ...(row.clientNames || []),
       ].some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term));
-      return matchesSearch && matchesFaturamentoMatrixFilters(row, {
+      const filterRow = segment === "HUB"
+        ? { ...row, analyticsActiveMonths: row.analyticsActiveMonthsWithoutGmv || [] }
+        : row;
+      return matchesSearch && matchesFaturamentoMatrixFilters(filterRow, {
         situation: situationFilter,
         activeMonth,
         cancelledMonth,
@@ -203,7 +206,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
           </SelectContent>
         </Select>
         <Select value={activeMonth} onValueChange={setActiveMonth}>
-          <SelectTrigger title={isHub ? "Mesma população do gráfico Analytics, incluindo GMV" : "Mesma população do gráfico Analytics"}><SelectValue placeholder="Ativo em" /></SelectTrigger>
+          <SelectTrigger title={isHub ? "Mesma população do gráfico Analytics com GMV desmarcado" : "Mesma população do gráfico Analytics"}><SelectValue placeholder="Ativo em" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Ativo em: todos</SelectItem>
             {(matrix.data?.months || []).map((month: any) => <SelectItem key={`active-${month.key}`} value={month.key}>Ativo em: {month.label}</SelectItem>)}
@@ -286,9 +289,6 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
                       <TableCell className="sticky left-0 z-10 max-w-[280px] bg-background font-medium group-hover:bg-muted/40">
                         <div className="truncate" title={row.name}>{row.name}</div>
                         <div className="mt-0.5 text-[10px] font-normal text-muted-foreground">Tenant {row.tenantId || "—"}</div>
-                        {activeMonth !== "all" && row.gmvActiveMonths?.includes(activeMonth) && !row.analyticsActiveMonthsWithoutGmv?.includes(activeMonth) && (
-                          <Badge variant="outline" className="mt-1 border-violet-300 bg-violet-50 px-1.5 py-0 text-[9px] text-violet-800">Ativo via GMV</Badge>
-                        )}
                       </TableCell>
                       <TableCell className="sticky left-[280px] z-10 max-w-[180px] border-r bg-background font-mono text-[10px] group-hover:bg-muted/40">
                         <div className="line-clamp-2" title={row.codes.join("; ")}>{row.codes.join("; ")}</div>
@@ -348,7 +348,7 @@ export function FaturamentoActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Atividade = faturamento ou receita contábil. “Ativo em” usa exatamente a população dos gráficos Analytics; no HUB, inclui organizações com GMV no mês. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Faturamento não iniciado" indica contrato vigente antes da primeira cobrança. Bonificação só é destacada quando não existe faturamento no mês. Primeiro faturamento do histórico exibido recebe marcação própria. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Contrato-pai antecipa churn após cancelamento + fim do aviso.
+        Atividade = faturamento ou receita contábil. “Ativo em” usa exatamente a população dos gráficos Analytics sem considerar GMV. Célula exibe somente faturamento. "Ainda não contratado" indica mês anterior à assinatura do contrato-pai; "Faturamento não iniciado" indica contrato vigente antes da primeira cobrança. Bonificação só é destacada quando não existe faturamento no mês. Primeiro faturamento do histórico exibido recebe marcação própria. No último mês, a matriz destaca cobranças futuras identificadas por primeiro vencimento, fim de bonificação ou contratação recente. Contrato-pai antecipa churn após cancelamento + fim do aviso.
       </p>
     </div>
   );

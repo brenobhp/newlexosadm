@@ -74,7 +74,7 @@ describe("analytics activity aligned with billing matrix", () => {
     expect(components.find((item) => item.name === "MRR Final")).toMatchObject({ value: 220, clientCount: 2 });
   });
 
-  it("uses the exact same monthly population in Analytics and the Ativo em filter", () => {
+  it("uses the exact same monthly population in Analytics without GMV and the Ativo em filter", () => {
     const rows = [
       { analyticsActiveMonths: ["01/2026", "02/2026"], analyticsActiveMonthsWithoutGmv: ["01/2026"], cells: [] },
       { analyticsActiveMonths: ["02/2026"], analyticsActiveMonthsWithoutGmv: ["02/2026"], cells: [] },
@@ -90,11 +90,13 @@ describe("analytics activity aligned with billing matrix", () => {
       billingStartedMonth: "all",
     };
 
-    const graphCount = countMatrixActiveByMonth(matrix, true).find((item) => item.key === "02/2026")?.active;
-    const filterCount = rows.filter((row) => matchesFaturamentoMatrixFilters(row, filters)).length;
+    const graphCount = countMatrixActiveByMonth(matrix, false).find((item) => item.key === "02/2026")?.active;
+    const filterCount = rows
+      .map((row) => ({ ...row, analyticsActiveMonths: row.analyticsActiveMonthsWithoutGmv }))
+      .filter((row) => matchesFaturamentoMatrixFilters(row, filters)).length;
 
-    expect(graphCount).toBe(2);
+    expect(graphCount).toBe(1);
     expect(filterCount).toBe(graphCount);
-    expect(countMatrixActiveByMonth(matrix, false)[0].active).toBe(1);
+    expect(countMatrixActiveByMonth(matrix, true)[1].active).toBe(2);
   });
 });

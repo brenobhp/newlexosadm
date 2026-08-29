@@ -198,7 +198,7 @@ export default function Analytics() {
   const [hubDataFim, setHubDataFim] = useState<string>('');
   const [selectedCanais, setSelectedCanais] = useState<string[]>([]);
   const [hubVariacaoMes, setHubVariacaoMes] = useState<{ mes: string; ano: number } | null>(null);
-  const [includeGmvOrgsAtivas, setIncludeGmvOrgsAtivas] = useState(true);
+  const [includeGmvOrgsAtivas, setIncludeGmvOrgsAtivas] = useState(false);
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();

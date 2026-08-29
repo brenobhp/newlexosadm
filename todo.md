@@ -1150,3 +1150,6 @@
 - [x] Matriz HUB: fazer “Ativo em” retornar exatamente as organizações contabilizadas no gráfico Organizações Ativas por Mês, incluindo GMV quando aplicável
 - [x] Matriz ERP: fazer “Ativo em” retornar exatamente os clientes contabilizados no gráfico ERPs Ativos por Mês
 - [x] Adicionar testes de paridade entre as contagens do filtro “Ativo em” e os gráficos Analytics
+- [x] Matrizes HUB/ERP: remover GMV da população do filtro “Ativo em” e eliminar indicação “Ativo via GMV”
+- [x] Analytics HUB: deixar “Considerar GMV” desmarcado por padrão
+- [x] Validar paridade entre filtro “Ativo em” HUB e gráfico HUB com GMV desmarcado
