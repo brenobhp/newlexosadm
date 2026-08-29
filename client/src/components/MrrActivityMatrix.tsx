@@ -123,6 +123,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
   const isHub = segment === "HUB";
   const monthCount = matrix.data?.months.length || 0;
   const hasFilters = activeMonth !== "all" || nmrrMonth !== "all" || churnMonth !== "all" || mrrWithoutBillingMonth !== "all";
+  const activeMonthLabel = matrix.data?.months.find((month: any) => month.key === activeMonth)?.label;
   const clearFilters = () => {
     setActiveMonth("all"); setNmrrMonth("all"); setChurnMonth("all"); setMrrWithoutBillingMonth("all");
   };
@@ -144,7 +145,9 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={isHub ? "Buscar organização, cliente ou Código T" : "Buscar cliente ou Código T"} className="pl-9" />
         </div>
-        <p className="text-xs text-muted-foreground lg:text-right">{rows.length.toLocaleString("pt-BR")} {isHub ? "organizações" : "clientes"} · passe mouse sobre célula para ver base do MRR</p>
+        <p className="text-xs text-muted-foreground lg:text-right">
+          {rows.length.toLocaleString("pt-BR")} {isHub ? "organizações" : "clientes"} {activeMonth !== "all" ? `ativos em ${activeMonthLabel || activeMonth}` : "na matriz"} · passe mouse sobre célula para ver base do MRR
+        </p>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
@@ -188,6 +191,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">MRR prioriza faturamento do mês. Isenção intermediária preserva último faturamento anterior; sem histórico, usa valor contratual. Residual pós-churn nunca compõe MRR. Contorno amarelo identifica MRR sem faturamento na competência.</p>
+      <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Ativo em</strong> usa exatamente população do gráfico Analytics sem GMV. Sem selecionar mês, contador mostra universo completo da matriz, incluindo organizações com MRR contratual antes da primeira cobrança.</p>
     </div>
   );
 }

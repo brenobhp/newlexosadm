@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildMrrMatrixFromBilling } from "./mrrMatrix";
+import { countMatrixActiveByMonth } from "./analyticsActivity";
 import { matchesMrrMatrixFilters } from "../shared/mrrMatrixFilters";
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -62,12 +63,31 @@ describe("MRR activity matrix", () => {
 
   it("combines monthly filters", () => {
     const item = {
+      analyticsActiveMonthsWithoutGmv: ["01/2026"],
       mrrActiveMonths: ["01/2026", "02/2026"],
       nmrrMonths: ["01/2026"],
       churnMonths: ["04/2026"],
       mrrWithoutBillingMonths: ["02/2026"],
     };
-    expect(matchesMrrMatrixFilters(item, { activeMonth: "02/2026", nmrrMonth: "all", churnMonth: "all", mrrWithoutBillingMonth: "02/2026" })).toBe(true);
+    expect(matchesMrrMatrixFilters(item, { activeMonth: "01/2026", nmrrMonth: "all", churnMonth: "all", mrrWithoutBillingMonth: "all" })).toBe(true);
+    expect(matchesMrrMatrixFilters(item, { activeMonth: "02/2026", nmrrMonth: "all", churnMonth: "all", mrrWithoutBillingMonth: "all" })).toBe(false);
     expect(matchesMrrMatrixFilters(item, { activeMonth: "all", nmrrMonth: "03/2026", churnMonth: "all", mrrWithoutBillingMonth: "all" })).toBe(false);
+  });
+
+  it("uses the same active population as Analytics, not every row with contractual MRR", () => {
+    const rows = [
+      row({ id: "active", analyticsActiveMonthsWithoutGmv: ["01/2026"] }),
+      row({ id: "contract-only", analyticsActiveMonthsWithoutGmv: [] }),
+    ];
+    const result = buildMrrMatrixFromBilling({ segment: "HUB" as const, months, rows });
+    const analyticsCount = countMatrixActiveByMonth(result, false)[0].active;
+    const filteredCount = result.rows.filter((item) => matchesMrrMatrixFilters(item, {
+      activeMonth: "01/2026",
+      nmrrMonth: "all",
+      churnMonth: "all",
+      mrrWithoutBillingMonth: "all",
+    })).length;
+    expect(analyticsCount).toBe(1);
+    expect(filteredCount).toBe(analyticsCount);
   });
 });

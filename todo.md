@@ -1173,3 +1173,4 @@
 - [x] Matriz MRR: adicionar busca por organização, cliente e Código T
 - [x] Adicionar rota e navegação da tela MRR respeitando perfis de acesso
 - [x] Adicionar testes de cálculo, estados, filtros e endpoint da matriz MRR
+- [x] Investigar e corrigir divergência de quantidade entre a tabela MRR HUB e o gráfico Organizações Ativas por Mês
