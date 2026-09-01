@@ -1174,3 +1174,4 @@
 - [x] Adicionar rota e navegação da tela MRR respeitando perfis de acesso
 - [x] Adicionar testes de cálculo, estados, filtros e endpoint da matriz MRR
 - [x] Investigar e corrigir divergência de quantidade entre a tabela MRR HUB e o gráfico Organizações Ativas por Mês
+- [x] Organizações HUB: auditar filtro atual “Ativos” e adicionar opção “Em uso do HUB” baseada em GMV, faturamento, receita, contrato vigente ou última atividade

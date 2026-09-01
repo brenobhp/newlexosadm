@@ -3776,6 +3776,9 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       plano_agg.plano as plano,
       base.total_clientes,
       gmv_agg.valor as ultimo_gmv,
+      COALESCE(fat_hub_agg.faturamento_hub, 0) as faturamento_hub,
+      COALESCE(receita_hub_agg.receita_hub, 0) as receita_hub,
+      COALESCE(contrato_hub_principal_agg.tem_contrato_hub_principal, 0) as tem_contrato_hub_principal,
       COALESCE(contrato_agg.tem_contrato, 0) as tem_contrato_ativo,
       COALESCE(fat_agg.faturamento, 0) as faturamento,
       COALESCE(pedidos_agg.tem_pedidos, 0) as tem_pedidos,
@@ -3902,6 +3905,16 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       GROUP BY o.organizacao_id
     ) fat_agg ON fat_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
+      SELECT o.organizacao_id, SUM(${sql.raw(fatColOrg)}) as faturamento_hub
+      FROM organizacoes o
+      JOIN totvs_faturamento tf ON tf.cliente_fatu = o.codigo_t
+      JOIN planos p_hub_fat ON p_hub_fat.codigo_produto = tf.produto AND p_hub_fat.produto = 'HUB'
+      WHERE o.tenant_id IS NOT NULL
+      AND (${sql.raw(competEfetivaOrg)}) = ${latestFatCompet}
+      AND ${sql.raw(buildDuplicateExclusionSQL('tf'))}
+      GROUP BY o.organizacao_id
+    ) fat_hub_agg ON fat_hub_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
       SELECT DISTINCT o.organizacao_id, 1 as tem_pedidos
       FROM organizacoes o
       JOIN vendas_diarias vd ON vd.tenant_id = o.tenant_id
@@ -3933,6 +3946,16 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       WHERE o.tenant_id IS NOT NULL
       GROUP BY o.organizacao_id
     ) contrato_principal_agg ON contrato_principal_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT o.organizacao_id, 1 as tem_contrato_hub_principal
+      FROM organizacoes o
+      JOIN contratos ct ON ct.codigo_t = o.codigo_t AND ct.status_contrato = 'ATIVO'
+      JOIN planos p_hub_contract ON p_hub_contract.codigo_produto = ct.codigo_produto
+        AND p_hub_contract.contrato_pai = 1
+        AND p_hub_contract.produto = 'HUB'
+      WHERE o.tenant_id IS NOT NULL
+      GROUP BY o.organizacao_id
+    ) contrato_hub_principal_agg ON contrato_hub_principal_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT 
         o.organizacao_id,
@@ -3991,6 +4014,34 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       ) = ${latestFatCompet}
       GROUP BY o.organizacao_id
     ) receita_contabil_agg ON receita_contabil_agg.organizacao_id = base.organizacao_id
+    LEFT JOIN (
+      SELECT o.organizacao_id, SUM(rc.valor) as receita_hub
+      FROM organizacoes o
+      JOIN receita_contabil rc ON rc.codigo_t = o.codigo_t
+      WHERE o.tenant_id IS NOT NULL
+      AND CONCAT(
+        CASE rc.mes
+          WHEN 'JAN' THEN '01' WHEN 'FEV' THEN '02' WHEN 'MAR' THEN '03'
+          WHEN 'ABR' THEN '04' WHEN 'MAI' THEN '05' WHEN 'JUN' THEN '06'
+          WHEN 'JUL' THEN '07' WHEN 'AGO' THEN '08' WHEN 'SET' THEN '09'
+          WHEN 'OUT' THEN '10' WHEN 'NOV' THEN '11' WHEN 'DEZ' THEN '12'
+          ELSE '00'
+        END, '/', rc.ano
+      ) = ${latestFatCompet}
+      AND (
+        EXISTS (
+          SELECT 1 FROM contratos ct_hub
+          JOIN planos p_hub_rc ON p_hub_rc.codigo_produto = ct_hub.codigo_produto AND p_hub_rc.produto = 'HUB'
+          WHERE ct_hub.codigo_t = o.codigo_t
+        )
+        OR EXISTS (
+          SELECT 1 FROM totvs_faturamento tf_hub
+          JOIN planos p_hub_tf ON p_hub_tf.codigo_produto = tf_hub.produto AND p_hub_tf.produto = 'HUB'
+          WHERE tf_hub.cliente_fatu = o.codigo_t
+        )
+      )
+      GROUP BY o.organizacao_id
+    ) receita_hub_agg ON receita_hub_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
       SELECT DISTINCT o.organizacao_id, 1 as ativo_sem_faturamento
       FROM organizacoes o

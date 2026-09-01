@@ -1,6 +1,7 @@
 import { trpc } from "@/lib/trpc";
 import { formatCurrency, MONTH_ORDER } from "@/lib/format";
 import { useCanExport } from "@/hooks/useCanExport";
+import { isOrganizacaoEmUsoHub } from "@shared/organizacoesHubUsage";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -135,7 +136,7 @@ export default function OrganizacoesHub() {
   const [tipoFaturamento, setTipoFaturamento] = useState<'liquido' | 'bruto'>('bruto');
   const [fatCompet, setFatCompet] = useState<string | undefined>(undefined);
   const [showReceitaCol, setShowReceitaCol] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'ativos' | 'inativos' | 'todos'>('todos');
+  const [statusFilter, setStatusFilter] = useState<'ativos' | 'inativos' | 'em_uso_hub' | 'todos'>('todos');
   const [categoriaFilter, setCategoriaFilter] = useState<string>('todas');
   const [unidadeFilter, setUnidadeFilter] = useState<string>('todas');
 
@@ -271,6 +272,11 @@ export default function OrganizacoesHub() {
     return false;
   };
 
+  const orgsEmUsoHub = useMemo(
+    () => (orgs as any[]).filter((o) => isOrganizacaoEmUsoHub(o, maxUltimaAtividade)),
+    [maxUltimaAtividade, orgs],
+  );
+
   const filtered = useMemo(() => {
     let data = [...orgs];
     // Apply status filter (ativos/inativos/todos)
@@ -278,6 +284,8 @@ export default function OrganizacoesHub() {
       data = data.filter((o: any) => isOrgAtiva(o));
     } else if (statusFilter === 'inativos') {
       data = data.filter((o: any) => !isOrgAtiva(o));
+    } else if (statusFilter === 'em_uso_hub') {
+      data = data.filter((o: any) => isOrganizacaoEmUsoHub(o, maxUltimaAtividade));
     }
     // Apply inconsistency filter based on tags
     if (inconsistencia === 'pedidosSemFat') {
@@ -546,20 +554,26 @@ export default function OrganizacoesHub() {
         {/* Status filter (Ativos/Inativos/Todos) */}
         <Select
           value={statusFilter}
-          onValueChange={(val: 'ativos' | 'inativos' | 'todos') => {
+          onValueChange={(val: 'ativos' | 'inativos' | 'em_uso_hub' | 'todos') => {
             setStatusFilter(val);
             setPage(0);
           }}
         >
-          <SelectTrigger size="sm" className="w-[130px]">
+          <SelectTrigger size="sm" className="w-[180px]">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="todos">Todos</SelectItem>
             <SelectItem value="ativos">Ativos</SelectItem>
             <SelectItem value="inativos">Inativos</SelectItem>
+            <SelectItem value="em_uso_hub">Em uso do HUB ({orgsEmUsoHub.length})</SelectItem>
           </SelectContent>
         </Select>
+        {statusFilter === 'em_uso_hub' && (
+          <span className="text-xs text-muted-foreground">
+            GMV, faturamento ou receita HUB na competência; contrato-pai HUB ativo; ou atividade nos últimos 30 dias
+          </span>
+        )}
         {/* Inconsistency filter */}
         <Select
           value={inconsistencia}
