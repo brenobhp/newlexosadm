@@ -1126,3 +1126,26 @@ describe("analytics.monthlyMrrChurn endpoint", () => {
     await expect(unauthCaller.analytics.monthlyMrrChurn({ segment: "HUB", channel: "ALL", tipoFaturamento: "bruto" })).rejects.toThrow();
   });
 });
+
+describe("totvs.cancelledClientsReport endpoint", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("returns cancelled clients from February 2026 with report fields", async () => {
+    const result = await userCaller.totvs.cancelledClientsReport();
+    expect(Array.isArray(result.months)).toBe(true);
+    expect(Array.isArray(result.rows)).toBe(true);
+    if (result.rows.length > 0) {
+      expect(result.rows[0]).toHaveProperty("segment");
+      expect(result.rows[0]).toHaveProperty("organizationName");
+      expect(result.rows[0]).toHaveProperty("codes");
+      expect(result.rows[0]).toHaveProperty("churnValue");
+      expect(result.rows[0]).toHaveProperty("noticePeriod");
+      expect(result.rows[0]).toHaveProperty("contacts");
+    }
+  }, 120_000);
+
+  it("blocks unauthenticated access", async () => {
+    await expect(unauthCaller.totvs.cancelledClientsReport()).rejects.toThrow();
+  });
+});

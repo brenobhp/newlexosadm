@@ -8,7 +8,7 @@ type Segment = "HUB" | "ERP";
 
 let matrixCache: { expiresAt: number; promise: Promise<{ hub: MatrixData; erp: MatrixData }> } | null = null;
 
-async function getAnalyticsMatrices() {
+export async function getAnalyticsMatrices() {
   if (matrixCache && matrixCache.expiresAt > Date.now()) return matrixCache.promise;
   const promise = Promise.all([
     getFaturamentoActivityMatrix("HUB"),

@@ -20,6 +20,7 @@ import AdminConfiguracoes from "./pages/admin/Configuracoes";
 import StatusAtualizacao from "./pages/StatusAtualizacao";
 import UnidadesTotvs from "./pages/UnidadesTotvs";
 import MrrPage from "./pages/Mrr";
+import Relatorios from "./pages/Relatorios";
 import { useAuth } from "./_core/hooks/useAuth";
 
 function AnalyticsGuard() {
@@ -45,6 +46,7 @@ function Router() {
         <Route path="/unidades-totvs" component={UnidadesTotvs} />
         <Route path="/totvs" component={TotvsPage} />
         <Route path="/mrr" component={MrrPage} />
+        <Route path="/relatorios" component={Relatorios} />
         <Route path="/contratos" component={ContratosPage} />
         <Route path="/receita-contabil" component={ReceitaContabil} />
         <Route path="/404" component={NotFound} />

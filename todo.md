@@ -1175,3 +1175,11 @@
 - [x] Adicionar testes de cálculo, estados, filtros e endpoint da matriz MRR
 - [x] Investigar e corrigir divergência de quantidade entre a tabela MRR HUB e o gráfico Organizações Ativas por Mês
 - [x] Organizações HUB: auditar filtro atual “Ativos” e adicionar opção “Em uso do HUB” baseada em GMV, faturamento, receita, contrato vigente ou última atividade
+- [x] Criar nova tela Relatórios com primeiro relatório “Clientes cancelados”
+- [x] Relatório cancelados: listar churns HUB/ERP desde fevereiro de 2026 usando mesma classificação das matrizes de Faturamento
+- [x] Relatório cancelados: mostrar organização, segmento, Códigos T, data, valor de churn e período de aviso prévio cumprido
+- [x] Relatório cancelados: associar contatos dos clientes com nome, telefone e e-mail quando disponíveis
+- [x] Relatório cancelados: adicionar filtros por mês, organização, nome e Código T
+- [x] Relatório cancelados: totalizar valor de churn das linhas exibidas
+- [x] Relatório cancelados: adicionar cópia TSV para Google Sheets respeitando perfil sem exportação
+- [x] Adicionar rota, navegação e testes do relatório de clientes cancelados

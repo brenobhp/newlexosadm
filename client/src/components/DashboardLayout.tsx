@@ -265,6 +265,17 @@ function DashboardLayoutContent({
                 </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton
+                    isActive={location === "/relatorios"}
+                    onClick={() => setLocation("/relatorios")}
+                    tooltip="Relatórios"
+                    className="h-9 transition-all font-normal"
+                  >
+                    <FileSpreadsheet className={`h-4 w-4 ${location === "/relatorios" ? "text-sidebar-primary" : ""}`} />
+                    <span>Relatórios</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
                     isActive={location === "/contratos"}
                     onClick={() => setLocation("/contratos")}
                     tooltip="Contratos"

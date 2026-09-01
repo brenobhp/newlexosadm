@@ -124,7 +124,7 @@ function displayDate(value: string | Date | null | undefined): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : text;
 }
 
-function contractNoticeRange(contract: ParentContractPeriod): { start: number | null; end: number | null } {
+export function contractNoticeRange(contract: ParentContractPeriod): { start: number | null; end: number | null } {
   const cancelled = monthKeyToIndex(contract.cancelledAt) ?? monthKeyToIndex(contract.situationAt);
   let start = monthKeyToIndex(contract.noticeStart);
   let end = monthKeyToIndex(contract.noticeEnd);
@@ -137,7 +137,7 @@ function contractNoticeRange(contract: ParentContractPeriod): { start: number | 
   return { start, end };
 }
 
-function contractHasCancellation(contract: ParentContractPeriod): boolean {
+export function contractHasCancellation(contract: ParentContractPeriod): boolean {
   if (contract.replacementStart !== null && contract.replacementStart !== undefined) return false;
   const status = normalizeStatus(contract.status);
   const cancellationStatus = normalizeStatus(contract.cancellationStatus ?? null);
