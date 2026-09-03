@@ -107,6 +107,126 @@ type MonthlyMrrChurnPoint = {
   churnCount: number;
 };
 
+type HubPlanChurnPoint = {
+  key: string;
+  label: string;
+  plan: string;
+  openingRevenue: number;
+  churnRevenue: number;
+  revenuePercent: number;
+  openingLogos: number;
+  churnLogos: number;
+  logoPercent: number;
+};
+
+function HubPlanChurnChart({ data, loading, mode, onModeChange, hiddenPlans, onTogglePlan }: {
+  data?: { plans: string[]; months: Array<{ key: string; label: string }>; points: HubPlanChurnPoint[] };
+  loading: boolean;
+  mode: "revenue" | "logo";
+  onModeChange: (mode: "revenue" | "logo") => void;
+  hiddenPlans: Set<string>;
+  onTogglePlan: (plan: string) => void;
+}) {
+  const visiblePlans = (data?.plans || []).filter((plan) => !hiddenPlans.has(plan));
+  const chartData = (data?.months || []).map((month) => {
+    const values: Record<string, { value: number; percent: number; opening: number }> = {};
+    for (const point of data?.points.filter((item) => item.key === month.key) || []) {
+      values[point.plan] = mode === "revenue"
+        ? { value: point.churnRevenue, percent: point.revenuePercent, opening: point.openingRevenue }
+        : { value: point.churnLogos, percent: point.logoPercent, opening: point.openingLogos };
+    }
+    const flattened: Record<string, unknown> = { label: month.label, values };
+    for (const plan of data?.plans || []) {
+      flattened[`${plan}__value`] = values[plan]?.value || 0;
+      flattened[`${plan}__percent`] = values[plan]?.percent || 0;
+    }
+    return flattened;
+  });
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <CardTitle className="text-base">Churn HUB por Plano</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Mesma classificação da matriz Organizações HUB; percentual sobre {mode === "revenue" ? "faturamento/MRR" : "organizações"} da base de abertura de cada plano.
+            </p>
+          </div>
+          <Select value={mode} onValueChange={(value: "revenue" | "logo") => onModeChange(value)}>
+            <SelectTrigger className="w-[210px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="revenue">Churn de receita</SelectItem>
+              <SelectItem value="logo">Logo churn</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {loading ? <Skeleton className="h-[380px] w-full" /> : data?.plans.length ? (
+          <>
+            <div className="mb-4 flex flex-wrap gap-2">
+              {data.plans.map((plan, index) => {
+                const hidden = hiddenPlans.has(plan);
+                return (
+                  <button
+                    key={plan}
+                    type="button"
+                    onClick={() => onTogglePlan(plan)}
+                    className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-colors ${hidden ? "border-border bg-muted/40 text-muted-foreground line-through" : "border-border bg-background text-foreground"}`}
+                  >
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: hidden ? "#94a3b8" : COLORS[index % COLORS.length] }} />
+                    {plan}
+                  </button>
+                );
+              })}
+            </div>
+            {visiblePlans.length ? (
+              <ResponsiveContainer width="100%" height={380}>
+                <LineChart data={chartData} margin={{ top: 16, right: 20, left: 12, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis yAxisId="value" tick={{ fontSize: 10 }} tickFormatter={(value) => mode === "revenue" ? formatCurrency(value) : Number(value).toLocaleString("pt-BR")} width={88} />
+                  <YAxis yAxisId="percent" orientation="right" tick={{ fontSize: 10 }} tickFormatter={(value) => `${Number(value).toFixed(1)}%`} width={54} />
+                  <Tooltip content={({ active, payload, label }: any) => {
+                    if (!active || !payload?.length) return null;
+                    const point = payload[0]?.payload as { values: Record<string, { value: number; percent: number; opening: number }> };
+                    return (
+                      <div className="max-w-[340px] rounded-lg border border-border bg-background p-3 shadow-lg">
+                        <p className="mb-2 text-sm font-semibold">{label}</p>
+                        {visiblePlans.map((plan) => {
+                          const item = point.values[plan];
+                          if (!item) return null;
+                          const index = data.plans.indexOf(plan);
+                          return (
+                            <div key={plan} className="mb-1.5 text-xs last:mb-0">
+                              <p className="font-medium" style={{ color: COLORS[index % COLORS.length] }}>{plan}</p>
+                              <p>{mode === "revenue" ? formatCurrency(item.value) : `${item.value} organizações`} · {item.percent.toFixed(2)}%</p>
+                              <p className="text-muted-foreground">Base: {mode === "revenue" ? formatCurrency(item.opening) : `${item.opening} organizações`}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  }} />
+                  {visiblePlans.flatMap((plan) => {
+                    const index = data.plans.indexOf(plan);
+                    const color = COLORS[index % COLORS.length];
+                    return [
+                      <Line key={`${plan}-percent`} yAxisId="percent" type="monotone" dataKey={`${plan}__percent`} name={`${plan} (%)`} stroke={color} strokeWidth={2.5} dot={{ r: 3 }} connectNulls />,
+                      <Line key={`${plan}-value`} yAxisId="value" type="monotone" dataKey={`${plan}__value`} name={`${plan} (${mode === "revenue" ? "R$" : "orgs"})`} stroke={color} strokeWidth={1.5} strokeDasharray="5 4" dot={false} opacity={0.65} connectNulls />,
+                    ];
+                  })}
+                </LineChart>
+              </ResponsiveContainer>
+            ) : <p className="py-16 text-center text-muted-foreground">Selecione ao menos um plano para visualizar.</p>}
+          </>
+        ) : <p className="py-8 text-center text-muted-foreground">Nenhum dado disponível</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function MonthlyMrrChurnCharts({ data, loading, segmentLabel, controls }: {
   data?: MonthlyMrrChurnPoint[];
   loading: boolean;
@@ -286,6 +406,8 @@ export default function Analytics() {
   const [hubVariacaoMes, setHubVariacaoMes] = useState<{ mes: string; ano: number } | null>(null);
   const [includeGmvOrgsAtivas, setIncludeGmvOrgsAtivas] = useState(false);
   const [hubMrrChannel, setHubMrrChannel] = useState<"ALL" | "INBOUND" | "AR">("ALL");
+  const [hubPlanChurnMode, setHubPlanChurnMode] = useState<"revenue" | "logo">("revenue");
+  const [hiddenHubPlans, setHiddenHubPlans] = useState<Set<string>>(() => new Set());
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
@@ -306,6 +428,9 @@ export default function Analytics() {
   const { data: hubMrrChurn, isLoading: loadingHubMrrChurn } = trpc.analytics.monthlyMrrChurn.useQuery({
     segment: "HUB",
     channel: hubMrrChannel,
+    tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
+  });
+  const { data: hubPlanChurn, isLoading: loadingHubPlanChurn } = trpc.analytics.hubPlanChurn.useQuery({
     tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
   });
   const { data: erpMrrChurn, isLoading: loadingErpMrrChurn } = trpc.analytics.monthlyMrrChurn.useQuery({
@@ -335,6 +460,10 @@ export default function Analytics() {
   const { data: distinctErps } = trpc.analytics.distinctErps.useQuery();
   const { data: gmvDistribution, isLoading: loadingGmvDist } =
     trpc.analytics.gmvDistribution.useQuery(
+      { erps: selectedErps.length > 0 ? selectedErps : undefined }
+    );
+  const { data: gmvRangeRevenueChurn, isLoading: loadingGmvRangeRevenueChurn } =
+    trpc.analytics.hubGmvRangeRevenueChurn.useQuery(
       { erps: selectedErps.length > 0 ? selectedErps : undefined }
     );
 
@@ -734,6 +863,11 @@ export default function Analytics() {
                       Referência: {gmvDistribution.meReferencia}
                     </p>
                   )}
+                  {gmvRangeRevenueChurn?.baseMonth && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Churn do mês de referência sobre base faturada de {gmvRangeRevenueChurn.baseMonth}, classificada pelo GMV do mesmo mês.
+                    </p>
+                  )}
                 </div>
                 {distinctErps && distinctErps.length > 0 && (
                   <MultiSelect
@@ -760,6 +894,7 @@ export default function Analytics() {
                         <th className="text-right py-2 font-medium">% GMV</th>
                         <th className="text-right py-2 font-medium">Faturamento</th>
                         <th className="text-right py-2 font-medium">% Faturamento</th>
+                        <th className="text-right py-2 font-medium">Churn fat. (%)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -767,19 +902,28 @@ export default function Analytics() {
                         const totalOrgs = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0) || 1;
                         const totalGmv = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0) || 1;
                         const totalFat = gmvDistribution.ranges.reduce((s: number, i: any) => s + (i.faturamento || 0), 0) || 1;
-                        return gmvDistribution.ranges.map((item: any, idx: number) => (
-                          <tr key={idx} className="border-b last:border-0">
-                            <td className="py-2 flex items-center gap-2">
-                              <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
-                              {item.faixa}
-                            </td>
-                            <td className="text-right py-2 font-medium">{item.quantidade}</td>
-                            <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
-                            <td className="text-right py-2 text-muted-foreground">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
-                            <td className="text-right py-2">{formatCurrency(item.faturamento || 0)}</td>
-                            <td className="text-right py-2 text-muted-foreground">{((( item.faturamento || 0) / totalFat) * 100).toFixed(1)}%</td>
-                          </tr>
-                        ));
+                        return gmvDistribution.ranges.map((item: any, idx: number) => {
+                          const churn = gmvRangeRevenueChurn?.ranges.find((range) => range.range === item.faixa);
+                          return (
+                            <tr key={idx} className="border-b last:border-0">
+                              <td className="py-2 flex items-center gap-2">
+                                <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                                {item.faixa}
+                              </td>
+                              <td className="text-right py-2 font-medium">{item.quantidade}</td>
+                              <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
+                              <td className="text-right py-2 text-muted-foreground">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
+                              <td className="text-right py-2">{formatCurrency(item.faturamento || 0)}</td>
+                              <td className="text-right py-2 text-muted-foreground">{(((item.faturamento || 0) / totalFat) * 100).toFixed(1)}%</td>
+                              <td
+                                className="text-right py-2 font-medium text-red-600"
+                                title={churn ? `Churn ${formatCurrency(churn.churnRevenue)} sobre base ${formatCurrency(churn.openingRevenue)}` : undefined}
+                              >
+                                {loadingGmvRangeRevenueChurn ? "…" : `${Number(churn?.churnRevenuePercent || 0).toFixed(2)}%`}
+                              </td>
+                            </tr>
+                          );
+                        });
                       })()}
                     </tbody>
                     <tfoot>
@@ -790,6 +934,13 @@ export default function Analytics() {
                         <td className="text-right py-2">100%</td>
                         <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + (i.faturamento || 0), 0))}</td>
                         <td className="text-right py-2">100%</td>
+                        <td className="text-right py-2 text-red-600">
+                          {(() => {
+                            const base = gmvRangeRevenueChurn?.ranges.reduce((sum, item) => sum + item.openingRevenue, 0) || 0;
+                            const churn = gmvRangeRevenueChurn?.ranges.reduce((sum, item) => sum + item.churnRevenue, 0) || 0;
+                            return loadingGmvRangeRevenueChurn ? "…" : `${(base > 0 ? (churn / base) * 100 : 0).toFixed(2)}%`;
+                          })()}
+                        </td>
                       </tr>
                     </tfoot>
                   </table>
@@ -1211,6 +1362,19 @@ export default function Analytics() {
                 </SelectContent>
               </Select>
             )}
+          />
+          <HubPlanChurnChart
+            data={hubPlanChurn}
+            loading={loadingHubPlanChurn}
+            mode={hubPlanChurnMode}
+            onModeChange={setHubPlanChurnMode}
+            hiddenPlans={hiddenHubPlans}
+            onTogglePlan={(plan) => setHiddenHubPlans((current) => {
+              const next = new Set(current);
+              if (next.has(plan)) next.delete(plan);
+              else next.add(plan);
+              return next;
+            })}
           />
           {/* ===== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ===== */}
           <Card>

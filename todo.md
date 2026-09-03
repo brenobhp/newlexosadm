@@ -1183,3 +1183,10 @@
 - [x] Relatório cancelados: totalizar valor de churn das linhas exibidas
 - [x] Relatório cancelados: adicionar cópia TSV para Google Sheets respeitando perfil sem exportação
 - [x] Adicionar rota, navegação e testes do relatório de clientes cancelados
+- [x] Analytics HUB: criar gráfico mensal de linhas de churn por plano usando mesma classificação da matriz Organizações HUB
+- [x] Analytics HUB: permitir alternar entre churn de receita (R$ e %) e logo churn (quantidade e %)
+- [x] Analytics HUB: permitir ocultar e reexibir planos individualmente no gráfico de churn
+- [x] Churn por plano: calcular percentual de receita sobre faturamento da base HUB de cada plano
+- [x] Churn por plano: calcular logo churn sobre quantidade de organizações HUB da base de cada plano
+- [x] Analytics Faturamento: adicionar percentual de churn de faturamento à tabela Distribuição de Organizações HUB por Faixa de GMV
+- [x] Adicionar testes de atribuição de plano, denominadores e paridade com churn da matriz HUB

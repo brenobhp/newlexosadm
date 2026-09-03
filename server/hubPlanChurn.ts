@@ -1,0 +1,309 @@
+import { sql } from "drizzle-orm";
+import { effectiveMrrAtMonth } from "../shared/analyticsActivity";
+import { annotateContractContinuity } from "../shared/contractContinuity";
+import { getAnalyticsMatrices } from "./analyticsActivity";
+import {
+  contractHasCancellation,
+  contractNoticeRange,
+  monthKeyToIndex,
+  type BillingMatrixRow,
+  type ParentContractPeriod,
+} from "./faturamentoMatrix";
+import {
+  buildCompetenciaEfetivaSQL,
+  buildDuplicateExclusionSQL,
+  getDb,
+  getExcecoesCompetenciaSet,
+  getFatorLiquido,
+} from "./db";
+
+type MatrixLike = {
+  months: Array<{ key: string; label: string }>;
+  rows: BillingMatrixRow[];
+};
+
+export type HubPlanContract = ParentContractPeriod & {
+  code: string;
+  plan: string;
+};
+
+export type HubPlanChurnPoint = {
+  key: string;
+  label: string;
+  plan: string;
+  openingRevenue: number;
+  churnRevenue: number;
+  revenuePercent: number;
+  openingLogos: number;
+  churnLogos: number;
+  logoPercent: number;
+};
+
+type BillingPlan = { plan: string; value: number };
+
+const GMV_RANGES = [
+  { range: "1K - 100K", min: 1_000, max: 100_000 },
+  { range: "100K - 200K", min: 100_000, max: 200_000 },
+  { range: "200K - 300K", min: 200_000, max: 300_000 },
+  { range: "300K - 500K", min: 300_000, max: 500_000 },
+  { range: "500K - 700K", min: 500_000, max: 700_000 },
+  { range: "700K - 1M", min: 700_000, max: 1_000_000 },
+  { range: "1M - 3M", min: 1_000_000, max: 3_000_000 },
+  { range: "3M - 5M", min: 3_000_000, max: 5_000_000 },
+  { range: "5M - 10M", min: 5_000_000, max: 10_000_000 },
+  { range: "10M+", min: 10_000_000, max: Number.POSITIVE_INFINITY },
+];
+
+function numberValue(value: unknown) {
+  const parsed = Number(value || 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function effectiveStart(contract: HubPlanContract) {
+  const signed = monthKeyToIndex(contract.signedAt);
+  const bonus = monthKeyToIndex(contract.bonusStart);
+  if (signed === null) return bonus;
+  if (bonus === null) return signed;
+  return Math.min(signed, bonus);
+}
+
+function contractSupportsMonth(contract: HubPlanContract, monthIndex: number) {
+  const status = String(contract.status || "").toUpperCase();
+  if (status.includes("TROC") || status.includes("SUBSTIT")) return false;
+  const start = effectiveStart(contract);
+  if (start !== null && start > monthIndex) return false;
+  if (contract.replacementStart !== null && contract.replacementStart !== undefined && monthIndex >= contract.replacementStart) return false;
+  if (contractHasCancellation(contract)) {
+    const end = contractNoticeRange(contract).end;
+    if (end !== null && monthIndex > end) return false;
+  }
+  return true;
+}
+
+export function selectHubPlanAtMonth(
+  codes: string[],
+  contractsByCode: Map<string, HubPlanContract[]>,
+  monthIndex: number,
+) {
+  const candidates = codes.flatMap((code) => contractsByCode.get(code) || [])
+    .filter((contract) => contractSupportsMonth(contract, monthIndex))
+    .sort((left, right) => {
+      const valueDifference = numberValue(right.contractValue) - numberValue(left.contractValue);
+      if (Math.abs(valueDifference) > 0.01) return valueDifference;
+      return (effectiveStart(right) || 0) - (effectiveStart(left) || 0);
+    });
+  return candidates[0]?.plan || "Plano não identificado";
+}
+
+export function buildHubPlanChurnSeries(
+  matrix: MatrixLike,
+  contractsByCode: Map<string, HubPlanContract[]>,
+  factor = 1,
+  billingPlansByCodeMonth = new Map<string, BillingPlan[]>(),
+) {
+  const values = new Map<string, HubPlanChurnPoint>();
+  for (let position = 1; position < matrix.months.length; position += 1) {
+    const month = matrix.months[position];
+    const previousMonthIndex = monthKeyToIndex(matrix.months[position - 1]?.key);
+    if (previousMonthIndex === null) continue;
+    for (const row of matrix.rows) {
+      const openingRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position - 1, factor);
+      if (openingRevenue <= 0) continue;
+      let plan = selectHubPlanAtMonth(row.codes, contractsByCode, previousMonthIndex);
+      if (plan === "Plano não identificado") {
+        const monthKey = matrix.months[position - 1]?.key;
+        const billingPlan = row.codes
+          .flatMap((code) => billingPlansByCodeMonth.get(`${code}|${monthKey}`) || [])
+          .sort((left, right) => right.value - left.value)[0];
+        if (billingPlan) plan = billingPlan.plan;
+      }
+      const key = `${month.key}|${plan}`;
+      const point = values.get(key) || {
+        key: month.key,
+        label: month.label,
+        plan,
+        openingRevenue: 0,
+        churnRevenue: 0,
+        revenuePercent: 0,
+        openingLogos: 0,
+        churnLogos: 0,
+        logoPercent: 0,
+      };
+      point.openingRevenue += openingRevenue;
+      point.openingLogos += 1;
+      const currentRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position, factor);
+      if (currentRevenue <= 0 && row.cells[position]?.kind === "churn") {
+        point.churnRevenue += openingRevenue;
+        point.churnLogos += 1;
+      }
+      values.set(key, point);
+    }
+  }
+  return Array.from(values.values()).map((point) => ({
+    ...point,
+    revenuePercent: point.openingRevenue > 0 ? (point.churnRevenue / point.openingRevenue) * 100 : 0,
+    logoPercent: point.openingLogos > 0 ? (point.churnLogos / point.openingLogos) * 100 : 0,
+  }));
+}
+
+async function loadHubPlanContracts(): Promise<Map<string, HubPlanContract[]>> {
+  const db = await getDb();
+  const result = new Map<string, HubPlanContract[]>();
+  if (!db) return result;
+  const query = await db.execute(sql`
+    SELECT
+      ct.codigo_t AS code,
+      ct.numero_contrato AS contractNumber,
+      COALESCE(NULLIF(TRIM(p.plano), ''), 'Plano não identificado') AS plan,
+      ct.status_contrato AS status,
+      ct.status_cancelamento AS cancellationStatus,
+      ct.valor_total_contrato AS contractValue,
+      ct.data_assinatura_item AS signedAt,
+      ct.data_cancelamento AS cancelledAt,
+      ct.data_situacao AS situationAt,
+      ct.periodo_aviso_previo AS noticeMonths,
+      ct.inicio_aviso_previo AS noticeStart,
+      ct.fim_aviso_previo AS noticeEnd,
+      ct.inicio_bonificacao AS bonusStart,
+      ct.fim_bonificacao AS bonusEnd,
+      ct.data_vencimento_item AS billingDueAt
+    FROM contratos ct
+    INNER JOIN planos p ON p.codigo_produto = ct.codigo_produto
+    WHERE UPPER(COALESCE(p.produto, '')) = 'HUB'
+      AND p.contrato_pai = 1
+      AND UPPER(COALESCE(ct.status_contrato, '')) <> 'TROCADO'
+  `);
+  const records = ((query as any)[0] || []).map((record: any) => ({ ...record, isParent: true }));
+  for (const annotated of annotateContractContinuity(records)) {
+    const contract: HubPlanContract = {
+      ...(annotated.record as HubPlanContract),
+      replacementStart: annotated.replacementStart,
+    };
+    if (!result.has(contract.code)) result.set(contract.code, []);
+    result.get(contract.code)!.push(contract);
+  }
+  return result;
+}
+
+async function loadHubBillingPlans(): Promise<Map<string, BillingPlan[]>> {
+  const db = await getDb();
+  const result = new Map<string, BillingPlan[]>();
+  if (!db) return result;
+  const exceptions = await getExcecoesCompetenciaSet();
+  const effectiveCompetence = buildCompetenciaEfetivaSQL(exceptions);
+  const query = await db.execute(sql.raw(`
+    SELECT
+      tf.cliente_fatu AS code,
+      (${effectiveCompetence}) AS competencia,
+      COALESCE(NULLIF(TRIM(p.plano), ''), 'Plano não identificado') AS plan,
+      SUM(CAST(tf.val_total AS DECIMAL(14,2))) AS value
+    FROM totvs_faturamento tf
+    INNER JOIN planos p ON p.codigo_produto = tf.produto
+    WHERE UPPER(COALESCE(p.produto, '')) = 'HUB'
+      AND (${effectiveCompetence}) IS NOT NULL
+      AND (${effectiveCompetence}) <> ''
+      AND ${buildDuplicateExclusionSQL("tf")}
+    GROUP BY tf.cliente_fatu, (${effectiveCompetence}), COALESCE(NULLIF(TRIM(p.plano), ''), 'Plano não identificado')
+  `));
+  for (const record of ((query as any)[0] || [])) {
+    const key = `${String(record.code || "").trim()}|${String(record.competencia || "").trim()}`;
+    if (!result.has(key)) result.set(key, []);
+    result.get(key)!.push({ plan: String(record.plan || "Plano não identificado"), value: numberValue(record.value) });
+  }
+  return result;
+}
+
+export async function getHubPlanChurn(tipoFaturamento: "liquido" | "bruto" = "bruto") {
+  const [{ hub }, contractsByCode, billingPlansByCodeMonth] = await Promise.all([
+    getAnalyticsMatrices(),
+    loadHubPlanContracts(),
+    loadHubBillingPlans(),
+  ]);
+  const factor = tipoFaturamento === "liquido" ? await getFatorLiquido() : 1;
+  const points = buildHubPlanChurnSeries(hub, contractsByCode, factor, billingPlansByCodeMonth);
+  const plans = Array.from(new Set(points.map((point) => point.plan))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return { plans, months: hub.months.slice(1), points };
+}
+
+function previousMonthKey(key: string) {
+  const index = monthKeyToIndex(key);
+  if (index === null) return null;
+  const year = Math.floor((index - 1) / 12);
+  const month = ((index - 1) % 12) + 1;
+  return `${String(month).padStart(2, "0")}/${year}`;
+}
+
+function rangeForGmv(value: number) {
+  return GMV_RANGES.find((range) => value >= range.min && value < range.max)?.range || null;
+}
+
+export function buildHubGmvRangeRevenueChurn(
+  matrix: MatrixLike,
+  position: number,
+  rangeByOrganization: Map<string, string>,
+  factor = 1,
+) {
+  const ranges = new Map(GMV_RANGES.map((range) => [range.range, {
+    range: range.range,
+    openingRevenue: 0,
+    churnRevenue: 0,
+    churnRevenuePercent: 0,
+    openingOrganizations: 0,
+    churnOrganizations: 0,
+  }]));
+  for (const row of matrix.rows) {
+    const range = rangeByOrganization.get(row.id);
+    if (!range || !ranges.has(range)) continue;
+    const openingRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position - 1, factor);
+    if (openingRevenue <= 0) continue;
+    const summary = ranges.get(range)!;
+    summary.openingRevenue += openingRevenue;
+    summary.openingOrganizations += 1;
+    const currentRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position, factor);
+    if (currentRevenue <= 0 && row.cells[position]?.kind === "churn") {
+      summary.churnRevenue += openingRevenue;
+      summary.churnOrganizations += 1;
+    }
+  }
+  return Array.from(ranges.values()).map((range) => ({
+    ...range,
+    churnRevenuePercent: range.openingRevenue > 0 ? (range.churnRevenue / range.openingRevenue) * 100 : 0,
+  }));
+}
+
+export async function getHubGmvRangeRevenueChurn(erpFilter?: string[]) {
+  const db = await getDb();
+  if (!db) return { churnMonth: null, baseMonth: null, ranges: [] as any[] };
+  const { hub } = await getAnalyticsMatrices();
+  const position = hub.months.length - 1;
+  if (position <= 0) return { churnMonth: null, baseMonth: null, ranges: [] as any[] };
+  const churnMonth = hub.months[position].key;
+  const baseMonth = previousMonthKey(churnMonth);
+  if (!baseMonth) return { churnMonth, baseMonth: null, ranges: [] as any[] };
+
+  const erpCondition = erpFilter && erpFilter.length > 0
+    ? sql`AND EXISTS (SELECT 1 FROM erp_integracoes e WHERE e.tenant_id = o.tenant_id AND e.nome IN (${sql.join(erpFilter.map((erp) => sql`${erp}`), sql`, `)}))`
+    : sql``;
+  const gmvResult = await db.execute(sql`
+    SELECT o.organizacao_id, MAX(o.tenant_id) AS tenant_id, SUM(vd.gmv_total_rateado) AS gmv
+    FROM vendas_diarias vd
+    INNER JOIN organizacoes o ON o.tenant_id = vd.tenant_id
+    WHERE DATE_FORMAT(vd.dia, '%m/%Y') = ${baseMonth}
+      AND vd.gmv_total_rateado > 0
+      AND o.tenant_id IS NOT NULL
+      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      ${erpCondition}
+    GROUP BY o.organizacao_id
+  `);
+  const rangeByOrganization = new Map<string, string>();
+  for (const record of ((gmvResult as any)[0] || [])) {
+    const range = rangeForGmv(numberValue(record.gmv));
+    if (range) rangeByOrganization.set(String(record.organizacao_id), range);
+  }
+  const factor = await getFatorLiquido();
+  return {
+    churnMonth,
+    baseMonth,
+    ranges: buildHubGmvRangeRevenueChurn(hub, position, rangeByOrganization, factor),
+  };
+}

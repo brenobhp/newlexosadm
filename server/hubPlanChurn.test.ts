@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { monthKeyToIndex } from "./faturamentoMatrix";
+import {
+  buildHubGmvRangeRevenueChurn,
+  buildHubPlanChurnSeries,
+  selectHubPlanAtMonth,
+  type HubPlanContract,
+} from "./hubPlanChurn";
+
+function contract(code: string, plan: string, value: number): HubPlanContract {
+  return {
+    code,
+    plan,
+    status: "ATIVO",
+    cancellationStatus: null,
+    contractValue: value,
+    signedAt: "2025-01-01",
+    cancelledAt: null,
+    situationAt: null,
+    noticeMonths: null,
+    noticeStart: null,
+    noticeEnd: null,
+    replacementStart: null,
+  };
+}
+
+const months = [
+  { key: "01/2026", label: "JAN/2026" },
+  { key: "02/2026", label: "FEV/2026" },
+];
+
+describe("HUB churn by plan", () => {
+  it("assigns opening base and churn to the highest-value active parent plan", () => {
+    const matrix = {
+      months,
+      rows: [
+        { id: "lost-a", codes: ["A"], cells: [{ kind: "active", faturamento: 100 }, { kind: "churn", faturamento: 0 }], contractValues: [100, 0] },
+        { id: "kept", codes: ["B"], cells: [{ kind: "active", faturamento: 300 }, { kind: "active", faturamento: 300 }], contractValues: [300, 300] },
+        { id: "lost-c", codes: ["C"], cells: [{ kind: "active", faturamento: 50 }, { kind: "churn", faturamento: 0 }], contractValues: [50, 0] },
+      ],
+    } as any;
+    const contracts = new Map<string, HubPlanContract[]>([
+      ["A", [contract("A", "Business", 100)]],
+      ["B", [contract("B", "Corporate", 300)]],
+      ["C", [contract("C", "Business", 50)]],
+    ]);
+    const series = buildHubPlanChurnSeries(matrix, contracts);
+    const business = series.find((point) => point.plan === "Business")!;
+    const corporate = series.find((point) => point.plan === "Corporate")!;
+
+    expect(business).toMatchObject({ openingRevenue: 150, churnRevenue: 150, openingLogos: 2, churnLogos: 2 });
+    expect(business.revenuePercent).toBe(100);
+    expect(business.logoPercent).toBe(100);
+    expect(corporate).toMatchObject({ openingRevenue: 300, churnRevenue: 0, openingLogos: 1, churnLogos: 0 });
+  });
+
+  it("ignores a parent contract after its continuous replacement starts", () => {
+    const index = monthKeyToIndex("02/2026")!;
+    const business = contract("A", "Business", 100);
+    const replaced = { ...contract("A", "Corporate", 300), replacementStart: index };
+    expect(selectHubPlanAtMonth(["A"], new Map([["A", [business, replaced]]]), index)).toBe("Business");
+  });
+
+  it("uses the billed plan when the organization has no identifiable parent contract", () => {
+    const matrix = {
+      months,
+      rows: [{
+        id: "lost",
+        codes: ["A"],
+        cells: [{ kind: "active", faturamento: 100 }, { kind: "churn", faturamento: 0 }],
+        contractValues: [100, 0],
+      }],
+    } as any;
+    const series = buildHubPlanChurnSeries(
+      matrix,
+      new Map(),
+      1,
+      new Map([["A|01/2026", [{ plan: "Enterprise", value: 100 }]]]),
+    );
+    expect(series[0]).toMatchObject({ plan: "Enterprise", churnRevenue: 100, churnLogos: 1 });
+  });
+
+  it("calculates revenue churn percentage over opening base inside the GMV range", () => {
+    const matrix = {
+      months,
+      rows: [
+        { id: "lost", cells: [{ kind: "active", faturamento: 100 }, { kind: "churn", faturamento: 0 }], contractValues: [100, 0] },
+        { id: "kept", cells: [{ kind: "active", faturamento: 300 }, { kind: "active", faturamento: 300 }], contractValues: [300, 300] },
+      ],
+    } as any;
+    const ranges = buildHubGmvRangeRevenueChurn(
+      matrix,
+      1,
+      new Map([["lost", "1K - 100K"], ["kept", "1K - 100K"]]),
+    );
+    expect(ranges.find((range) => range.range === "1K - 100K")).toMatchObject({
+      openingRevenue: 400,
+      churnRevenue: 100,
+      churnRevenuePercent: 25,
+      openingOrganizations: 2,
+      churnOrganizations: 1,
+    });
+  });
+});

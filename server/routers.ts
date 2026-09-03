@@ -126,6 +126,7 @@ import {
   getOrgsAtivasPorMesReceitaFatAligned,
   getMonthlyMrrChurnAligned,
 } from "./analyticsActivity";
+import { getHubGmvRangeRevenueChurn, getHubPlanChurn } from "./hubPlanChurn";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
@@ -852,6 +853,12 @@ export const appRouter = router({
         tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
       }))
       .query(async ({ input }) => getMonthlyMrrChurnAligned(input.segment, input.channel, input.tipoFaturamento)),
+    hubPlanChurn: protectedProcedure
+      .input(z.object({ tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto") }))
+      .query(async ({ input }) => getHubPlanChurn(input.tipoFaturamento)),
+    hubGmvRangeRevenueChurn: protectedProcedure
+      .input(z.object({ erps: z.array(z.string()).optional() }).optional())
+      .query(async ({ input }) => getHubGmvRangeRevenueChurn(input?.erps)),
     hubPedidosPorMes: protectedProcedure.query(async () => {
       return getPedidosPorMesHub();
     }),

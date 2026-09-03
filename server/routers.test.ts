@@ -1127,6 +1127,41 @@ describe("analytics.monthlyMrrChurn endpoint", () => {
   });
 });
 
+describe("analytics HUB churn breakdown endpoints", () => {
+  const userCaller = appRouter.createCaller(createUserContext());
+  const unauthCaller = appRouter.createCaller(createUnauthContext());
+
+  it("returns monthly churn by HUB plan with revenue and logo denominators", async () => {
+    const result = await userCaller.analytics.hubPlanChurn({ tipoFaturamento: "bruto" });
+    expect(Array.isArray(result.plans)).toBe(true);
+    expect(Array.isArray(result.months)).toBe(true);
+    expect(Array.isArray(result.points)).toBe(true);
+    if (result.points.length > 0) {
+      expect(result.points[0]).toHaveProperty("openingRevenue");
+      expect(result.points[0]).toHaveProperty("churnRevenue");
+      expect(result.points[0]).toHaveProperty("revenuePercent");
+      expect(result.points[0]).toHaveProperty("openingLogos");
+      expect(result.points[0]).toHaveProperty("churnLogos");
+      expect(result.points[0]).toHaveProperty("logoPercent");
+    }
+  }, 120_000);
+
+  it("returns revenue churn percentage by GMV range", async () => {
+    const result = await userCaller.analytics.hubGmvRangeRevenueChurn();
+    expect(Array.isArray(result.ranges)).toBe(true);
+    if (result.ranges.length > 0) {
+      expect(result.ranges[0]).toHaveProperty("openingRevenue");
+      expect(result.ranges[0]).toHaveProperty("churnRevenue");
+      expect(result.ranges[0]).toHaveProperty("churnRevenuePercent");
+    }
+  }, 120_000);
+
+  it("blocks unauthenticated access", async () => {
+    await expect(unauthCaller.analytics.hubPlanChurn({ tipoFaturamento: "bruto" })).rejects.toThrow();
+    await expect(unauthCaller.analytics.hubGmvRangeRevenueChurn()).rejects.toThrow();
+  });
+});
+
 describe("totvs.cancelledClientsReport endpoint", () => {
   const userCaller = appRouter.createCaller(createUserContext());
   const unauthCaller = appRouter.createCaller(createUnauthContext());
