@@ -51,6 +51,7 @@ import { ClipboardCopy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import GmvOrganizacoes from "@/pages/GmvOrganizacoes";
+import { summarizeHubPlanChurnAverages } from "../../../shared/hubPlanChurn";
 
 const COLORS = [
   "#0066CC", "#00994D", "#CC6600", "#9933CC", "#CC3333",
@@ -128,7 +129,7 @@ function HubPlanChurnChart({ data, loading, mode, onModeChange, hiddenPlans, onT
   onTogglePlan: (plan: string) => void;
 }) {
   const visiblePlans = (data?.plans || []).filter((plan) => !hiddenPlans.has(plan));
-  const chartData = (data?.months || []).map((month) => {
+  const chartData = (data?.months || []).filter((month) => data?.points.some((point) => point.key === month.key)).map((month) => {
     const values: Record<string, { value: number; percent: number; opening: number }> = {};
     for (const point of data?.points.filter((item) => item.key === month.key) || []) {
       values[point.plan] = mode === "revenue"
@@ -222,6 +223,74 @@ function HubPlanChurnChart({ data, loading, mode, onModeChange, hiddenPlans, onT
             ) : <p className="py-16 text-center text-muted-foreground">Selecione ao menos um plano para visualizar.</p>}
           </>
         ) : <p className="py-8 text-center text-muted-foreground">Nenhum dado disponível</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function HubPlanChurnAverageChart({ data, loading, startKey, endKey, onStartChange, onEndChange }: {
+  data?: { plans: string[]; months: Array<{ key: string; label: string }>; points: HubPlanChurnPoint[] };
+  loading: boolean;
+  startKey: string;
+  endKey: string;
+  onStartChange: (value: string) => void;
+  onEndChange: (value: string) => void;
+}) {
+  const averages = useMemo(
+    () => data && startKey && endKey ? summarizeHubPlanChurnAverages(data.points, startKey, endKey) : [],
+    [data, startKey, endKey],
+  );
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <CardTitle className="text-base">Churn Médio por Plano no Período</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">Média mensal de churn de receita e logo churn para o canal selecionado.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">De</span>
+            <Select value={startKey} onValueChange={onStartChange}>
+              <SelectTrigger className="w-[130px]"><SelectValue /></SelectTrigger>
+              <SelectContent>{data?.months.map((month) => <SelectItem key={month.key} value={month.key}>{month.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">até</span>
+            <Select value={endKey} onValueChange={onEndChange}>
+              <SelectTrigger className="w-[130px]"><SelectValue /></SelectTrigger>
+              <SelectContent>{data?.months.map((month) => <SelectItem key={month.key} value={month.key}>{month.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {loading ? <Skeleton className="h-[360px] w-full" /> : averages.length ? (
+          <>
+            <ResponsiveContainer width="100%" height={360}>
+              <BarChart data={averages} margin={{ top: 18, right: 18, left: 4, bottom: 58 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                <XAxis dataKey="plan" tick={{ fontSize: 10 }} angle={-28} textAnchor="end" interval={0} height={76} />
+                <YAxis tick={{ fontSize: 10 }} tickFormatter={(value) => `${Number(value).toFixed(1)}%`} width={54} />
+                <Tooltip content={({ active, payload, label }: any) => {
+                  if (!active || !payload?.length) return null;
+                  const item = payload[0]?.payload;
+                  return (
+                    <div className="rounded-lg border border-border bg-background p-3 text-xs shadow-lg">
+                      <p className="mb-1 font-semibold">{label}</p>
+                      <p>Churn receita médio: {item.averageRevenuePercent.toFixed(2)}%</p>
+                      <p>Logo churn médio: {item.averageLogoPercent.toFixed(2)}%</p>
+                      <p className="mt-1 text-muted-foreground">Média mensal: {formatCurrency(item.averageRevenue)} · {item.averageLogos.toFixed(1)} logos</p>
+                      <p className="text-muted-foreground">{item.months} competências com base</p>
+                    </div>
+                  );
+                }} />
+                <Legend verticalAlign="top" height={30} />
+                <Bar dataKey="averageRevenuePercent" name="Churn de receita (%)" fill="#e11d48" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="averageLogoPercent" name="Logo churn (%)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+            <p className="mt-2 text-center text-xs text-muted-foreground">Período: {startKey} a {endKey}.</p>
+          </>
+        ) : <p className="py-16 text-center text-muted-foreground">Nenhum dado disponível no período.</p>}
       </CardContent>
     </Card>
   );
@@ -408,6 +477,8 @@ export default function Analytics() {
   const [hubMrrChannel, setHubMrrChannel] = useState<"ALL" | "INBOUND" | "AR">("ALL");
   const [hubPlanChurnMode, setHubPlanChurnMode] = useState<"revenue" | "logo">("revenue");
   const [hiddenHubPlans, setHiddenHubPlans] = useState<Set<string>>(() => new Set());
+  const [hubPlanChurnStart, setHubPlanChurnStart] = useState("");
+  const [hubPlanChurnEnd, setHubPlanChurnEnd] = useState("");
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
@@ -432,12 +503,15 @@ export default function Analytics() {
   });
   const { data: hubPlanChurn, isLoading: loadingHubPlanChurn } = trpc.analytics.hubPlanChurn.useQuery({
     tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
+    channel: hubMrrChannel,
   });
   const { data: erpMrrChurn, isLoading: loadingErpMrrChurn } = trpc.analytics.monthlyMrrChurn.useQuery({
     segment: "ERP",
     channel: "INBOUND",
     tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
   });
+  const hubPlanChurnStartKey = hubPlanChurnStart || hubPlanChurn?.months[0]?.key || "";
+  const hubPlanChurnEndKey = hubPlanChurnEnd || hubPlanChurn?.months.at(-1)?.key || "";
 
   const { data: mrrByProduto, isLoading: loadingProduto, error: errorProduto, refetch: refetchProduto } =
     trpc.analytics.mrrByProduto.useQuery();
@@ -1348,20 +1422,26 @@ export default function Analytics() {
 
         {/* ==================== ABA HUB ==================== */}
         <TabsContent value="hub" className="space-y-6 mt-4">
-          <MonthlyMrrChurnCharts
-            data={hubMrrChurn}
-            loading={loadingHubMrrChurn}
-            segmentLabel="HUB"
-            controls={(
+          <Card className="border-primary/25 bg-primary/[0.025]">
+            <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold">Escopo dos gráficos de MRR e churn HUB</p>
+                <p className="text-xs text-muted-foreground">Seleção aplicada ao MRR, churn total, churn mensal por plano e média acumulada.</p>
+              </div>
               <Select value={hubMrrChannel} onValueChange={(value: "ALL" | "INBOUND" | "AR") => setHubMrrChannel(value)}>
-                <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full sm:w-[210px]"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">AR + Inbound</SelectItem>
                   <SelectItem value="AR">Canal AR</SelectItem>
                   <SelectItem value="INBOUND">Canal Inbound</SelectItem>
                 </SelectContent>
               </Select>
-            )}
+            </CardContent>
+          </Card>
+          <MonthlyMrrChurnCharts
+            data={hubMrrChurn}
+            loading={loadingHubMrrChurn}
+            segmentLabel="HUB"
           />
           <HubPlanChurnChart
             data={hubPlanChurn}
@@ -1375,6 +1455,14 @@ export default function Analytics() {
               else next.add(plan);
               return next;
             })}
+          />
+          <HubPlanChurnAverageChart
+            data={hubPlanChurn}
+            loading={loadingHubPlanChurn}
+            startKey={hubPlanChurnStartKey}
+            endKey={hubPlanChurnEndKey}
+            onStartChange={setHubPlanChurnStart}
+            onEndChange={setHubPlanChurnEnd}
           />
           {/* ===== ORGANIZAÇÕES ATIVAS POR MÊS (RECEITA OU FATURAMENTO) ===== */}
           <Card>

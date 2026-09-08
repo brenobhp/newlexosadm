@@ -1132,7 +1132,7 @@ describe("analytics HUB churn breakdown endpoints", () => {
   const unauthCaller = appRouter.createCaller(createUnauthContext());
 
   it("returns monthly churn by HUB plan with revenue and logo denominators", async () => {
-    const result = await userCaller.analytics.hubPlanChurn({ tipoFaturamento: "bruto" });
+    const result = await userCaller.analytics.hubPlanChurn({ tipoFaturamento: "bruto", channel: "AR" });
     expect(Array.isArray(result.plans)).toBe(true);
     expect(Array.isArray(result.months)).toBe(true);
     expect(Array.isArray(result.points)).toBe(true);
@@ -1157,7 +1157,7 @@ describe("analytics HUB churn breakdown endpoints", () => {
   }, 120_000);
 
   it("blocks unauthenticated access", async () => {
-    await expect(unauthCaller.analytics.hubPlanChurn({ tipoFaturamento: "bruto" })).rejects.toThrow();
+    await expect(unauthCaller.analytics.hubPlanChurn({ tipoFaturamento: "bruto", channel: "INBOUND" })).rejects.toThrow();
     await expect(unauthCaller.analytics.hubGmvRangeRevenueChurn()).rejects.toThrow();
   });
 });

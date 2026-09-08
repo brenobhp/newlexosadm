@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { summarizeHubPlanChurnAverages } from "../shared/hubPlanChurn";
 import { monthKeyToIndex } from "./faturamentoMatrix";
 import {
   buildHubGmvRangeRevenueChurn,
@@ -99,6 +100,39 @@ describe("HUB churn by plan", () => {
       churnRevenuePercent: 25,
       openingOrganizations: 2,
       churnOrganizations: 1,
+    });
+  });
+
+  it("filters every plan denominator and churn event by the shared channel population", () => {
+    const matrix = {
+      months,
+      rows: [
+        { id: "ar", codes: ["A"], cells: [{ kind: "active", faturamento: 100 }, { kind: "churn", faturamento: 0 }], contractValues: [100, 0] },
+        { id: "inbound", codes: ["B"], cells: [{ kind: "active", faturamento: 300 }, { kind: "churn", faturamento: 0 }], contractValues: [300, 0] },
+      ],
+    } as any;
+    const contracts = new Map<string, HubPlanContract[]>([
+      ["A", [contract("A", "Business", 100)]],
+      ["B", [contract("B", "Corporate", 300)]],
+    ]);
+    const series = buildHubPlanChurnSeries(matrix, contracts, 1, new Map(), (row) => row.id === "ar");
+    expect(series).toHaveLength(1);
+    expect(series[0]).toMatchObject({ plan: "Business", openingRevenue: 100, churnRevenue: 100, churnLogos: 1 });
+  });
+
+  it("calculates monthly revenue and logo churn averages inside the selected period", () => {
+    const averages = summarizeHubPlanChurnAverages([
+      { key: "02/2026", plan: "Business", churnRevenue: 100, revenuePercent: 10, churnLogos: 2, logoPercent: 5 },
+      { key: "03/2026", plan: "Business", churnRevenue: 300, revenuePercent: 20, churnLogos: 4, logoPercent: 15 },
+      { key: "04/2026", plan: "Business", churnRevenue: 900, revenuePercent: 90, churnLogos: 9, logoPercent: 90 },
+    ], "02/2026", "03/2026");
+    expect(averages[0]).toEqual({
+      plan: "Business",
+      months: 2,
+      averageRevenuePercent: 15,
+      averageLogoPercent: 10,
+      averageRevenue: 200,
+      averageLogos: 3,
     });
   });
 });

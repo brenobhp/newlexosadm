@@ -1190,3 +1190,8 @@
 - [x] Churn por plano: calcular logo churn sobre quantidade de organizações HUB da base de cada plano
 - [x] Analytics Faturamento: adicionar percentual de churn de faturamento à tabela Distribuição de Organizações HUB por Faixa de GMV
 - [x] Adicionar testes de atribuição de plano, denominadores e paridade com churn da matriz HUB
+- [x] Analytics HUB: fazer seleção AR/Inbound do MRR também filtrar churn mensal por plano
+- [x] Analytics HUB: melhorar UX para apresentar AR/Inbound como controle compartilhado dos gráficos relacionados
+- [x] Analytics HUB: criar gráfico de churn médio acumulado por plano com período selecionável
+- [x] Churn acumulado: abrir de janeiro ao último mês disponível e mostrar médias mensais de receita (%) e logo churn (%)
+- [x] Churn acumulado: respeitar seleção compartilhada AR/Inbound

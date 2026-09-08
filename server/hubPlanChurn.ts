@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { effectiveMrrAtMonth } from "../shared/analyticsActivity";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { getAnalyticsMatrices } from "./analyticsActivity";
+import type { AnalyticsChannel } from "./analyticsActivity";
 import {
   contractHasCancellation,
   contractNoticeRange,
@@ -100,6 +101,7 @@ export function buildHubPlanChurnSeries(
   contractsByCode: Map<string, HubPlanContract[]>,
   factor = 1,
   billingPlansByCodeMonth = new Map<string, BillingPlan[]>(),
+  includeRow: (row: BillingMatrixRow) => boolean = () => true,
 ) {
   const values = new Map<string, HubPlanChurnPoint>();
   for (let position = 1; position < matrix.months.length; position += 1) {
@@ -107,6 +109,7 @@ export function buildHubPlanChurnSeries(
     const previousMonthIndex = monthKeyToIndex(matrix.months[position - 1]?.key);
     if (previousMonthIndex === null) continue;
     for (const row of matrix.rows) {
+      if (!includeRow(row)) continue;
       const openingRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position - 1, factor);
       if (openingRevenue <= 0) continue;
       let plan = selectHubPlanAtMonth(row.codes, contractsByCode, previousMonthIndex);
@@ -213,16 +216,39 @@ async function loadHubBillingPlans(): Promise<Map<string, BillingPlan[]>> {
   return result;
 }
 
-export async function getHubPlanChurn(tipoFaturamento: "liquido" | "bruto" = "bruto") {
+export async function getHubPlanChurn(
+  tipoFaturamento: "liquido" | "bruto" = "bruto",
+  channel: AnalyticsChannel = "ALL",
+) {
   const [{ hub }, contractsByCode, billingPlansByCodeMonth] = await Promise.all([
     getAnalyticsMatrices(),
     loadHubPlanContracts(),
     loadHubBillingPlans(),
   ]);
   const factor = tipoFaturamento === "liquido" ? await getFatorLiquido() : 1;
-  const points = buildHubPlanChurnSeries(hub, contractsByCode, factor, billingPlansByCodeMonth);
+  const channelByOrganization = new Map<string, "INBOUND" | "AR">();
+  if (channel !== "ALL") {
+    const db = await getDb();
+    if (db) {
+      const result = await db.execute(sql`
+        SELECT organizacao_id, MAX(canal) AS canal
+        FROM organizacoes
+        GROUP BY organizacao_id
+      `);
+      for (const record of ((result as any)[0] || [])) {
+        channelByOrganization.set(String(record.organizacao_id), record.canal === "AR" ? "AR" : "INBOUND");
+      }
+    }
+  }
+  const points = buildHubPlanChurnSeries(
+    hub,
+    contractsByCode,
+    factor,
+    billingPlansByCodeMonth,
+    (row) => channel === "ALL" || (channelByOrganization.get(row.id) || "INBOUND") === channel,
+  );
   const plans = Array.from(new Set(points.map((point) => point.plan))).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  return { plans, months: hub.months.slice(1), points };
+  return { plans, months: hub.months, points };
 }
 
 function previousMonthKey(key: string) {

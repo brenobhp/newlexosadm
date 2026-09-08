@@ -854,8 +854,11 @@ export const appRouter = router({
       }))
       .query(async ({ input }) => getMonthlyMrrChurnAligned(input.segment, input.channel, input.tipoFaturamento)),
     hubPlanChurn: protectedProcedure
-      .input(z.object({ tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto") }))
-      .query(async ({ input }) => getHubPlanChurn(input.tipoFaturamento)),
+      .input(z.object({
+        tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
+        channel: z.enum(["ALL", "INBOUND", "AR"]).default("ALL"),
+      }))
+      .query(async ({ input }) => getHubPlanChurn(input.tipoFaturamento, input.channel)),
     hubGmvRangeRevenueChurn: protectedProcedure
       .input(z.object({ erps: z.array(z.string()).optional() }).optional())
       .query(async ({ input }) => getHubGmvRangeRevenueChurn(input?.erps)),
