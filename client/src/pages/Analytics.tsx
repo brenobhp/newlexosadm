@@ -481,6 +481,8 @@ export default function Analytics() {
   const [hubPlanChurnEnd, setHubPlanChurnEnd] = useState("");
   const [gmvRangeStart, setGmvRangeStart] = useState("");
   const [gmvRangeEnd, setGmvRangeEnd] = useState("");
+  const [gmvRangePlans, setGmvRangePlans] = useState<string[]>([]);
+  const [gmvRangeChannel, setGmvRangeChannel] = useState<"ALL" | "INBOUND" | "AR">("ALL");
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
@@ -538,6 +540,8 @@ export default function Analytics() {
     trpc.analytics.hubGmvRangeRevenueChurn.useQuery(
       {
         erps: selectedErps.length > 0 ? selectedErps : undefined,
+        plans: gmvRangePlans.length > 0 ? gmvRangePlans : undefined,
+        channel: gmvRangeChannel,
         startMonth: gmvRangeStart || undefined,
         endMonth: gmvRangeEnd || undefined,
         tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
@@ -944,7 +948,7 @@ export default function Analytics() {
                   )}
                   {gmvRangeRevenueChurn?.totals && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Médias mensais" : "Valores do mês"} da base anterior ao churn. Percentuais são calculados em cada mês e depois promediados.
+                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Totais acumulados" : "Valores do mês"} da base anterior ao churn. Percentuais usam os totais somados do período.
                     </p>
                   )}
                 </div>
@@ -989,6 +993,23 @@ export default function Analytics() {
                   >
                     Último mês
                   </Button>
+                  <Select value={gmvRangeChannel} onValueChange={(value: "ALL" | "INBOUND" | "AR") => setGmvRangeChannel(value)}>
+                    <SelectTrigger className="w-[145px]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">Todos os canais</SelectItem>
+                      <SelectItem value="INBOUND">Inbound</SelectItem>
+                      <SelectItem value="AR">TOTVS (AR)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {gmvRangeRevenueChurn?.plans && gmvRangeRevenueChurn.plans.length > 0 && (
+                    <MultiSelect
+                      options={gmvRangeRevenueChurn.plans}
+                      selected={gmvRangePlans}
+                      onChange={setGmvRangePlans}
+                      placeholder="Filtrar por plano"
+                      searchPlaceholder="Buscar plano..."
+                    />
+                  )}
                   {distinctErps && distinctErps.length > 0 && (
                     <MultiSelect
                       options={distinctErps}
@@ -1010,12 +1031,12 @@ export default function Analytics() {
                     <thead>
                       <tr className="border-b">
                         <th className="text-left py-2 font-medium">Faixa de GMV</th>
-                        <th className="text-right py-2 font-medium">Organizações{gmvRangeRevenueChurn.monthly.length > 1 ? " (média)" : ""}</th>
-                        <th className="text-right py-2 font-medium">GMV{gmvRangeRevenueChurn.monthly.length > 1 ? " médio" : ""}</th>
+                        <th className="text-right py-2 font-medium">{gmvRangeRevenueChurn.monthly.length > 1 ? "Organizações-mês" : "Organizações"}</th>
+                        <th className="text-right py-2 font-medium">GMV{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulado" : ""}</th>
                         <th className="text-right py-2 font-medium">% GMV</th>
-                        <th className="text-right py-2 font-medium">Base{gmvRangeRevenueChurn.monthly.length > 1 ? " média" : ""}</th>
+                        <th className="text-right py-2 font-medium">Base{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulada" : ""}</th>
                         <th className="text-right py-2 font-medium">% Faturamento</th>
-                        <th className="text-right py-2 font-medium">Churn fat.{gmvRangeRevenueChurn.monthly.length > 1 ? " médio" : ""} (R$)</th>
+                        <th className="text-right py-2 font-medium">Churn fat.{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulado" : ""} (R$)</th>
                         <th className="text-right py-2 font-medium">Churn fat. (%)</th>
                       </tr>
                     </thead>
@@ -1028,7 +1049,7 @@ export default function Analytics() {
                                 <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
                                 {item.range}
                               </td>
-                              <td className="text-right py-2 font-medium">{item.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: gmvRangeRevenueChurn.monthly.length > 1 ? 1 : 0 })}</td>
+                              <td className="text-right py-2 font-medium">{item.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</td>
                               <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
                               <td className="text-right py-2 text-muted-foreground">{item.gmvSharePercent.toFixed(1)}%</td>
                               <td className="text-right py-2">{formatCurrency(item.openingRevenue)}</td>
@@ -1048,7 +1069,7 @@ export default function Analytics() {
                     <tfoot>
                       <tr className="border-t font-medium">
                         <td className="py-2">Total</td>
-                        <td className="text-right py-2">{gmvRangeRevenueChurn.totals?.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: gmvRangeRevenueChurn.monthly.length > 1 ? 1 : 0 })}</td>
+                        <td className="text-right py-2">{gmvRangeRevenueChurn.totals?.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</td>
                         <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.totals?.gmvTotal || 0)}</td>
                         <td className="text-right py-2">100%</td>
                         <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.totals?.openingRevenue || 0)}</td>

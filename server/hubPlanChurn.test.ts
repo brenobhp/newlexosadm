@@ -136,7 +136,7 @@ describe("HUB churn by plan", () => {
     expect(net.find((range) => range.churnRevenue > 0)?.churnRevenuePercent).toBe(25);
   });
 
-  it("averages monthly values and percentages across the selected range", () => {
+  it("sums monthly values and calculates weighted percentages across the selected range", () => {
     const summary = summarizeHubGmvRangePeriod([
       {
         key: "02/2026",
@@ -155,23 +155,24 @@ describe("HUB churn by plan", () => {
         ],
       },
     ] as any);
-    expect(summary.ranges.find((range) => range.range === "1K - 100K")).toMatchObject({
-      openingRevenue: 300,
-      churnRevenue: 100,
-      churnRevenuePercent: 37.5,
-      openingOrganizations: 1.5,
-      churnOrganizations: 1,
-      gmvTotal: 3_000,
+    const firstRange = summary.ranges.find((range) => range.range === "1K - 100K")!;
+    expect(firstRange).toMatchObject({
+      openingRevenue: 600,
+      churnRevenue: 200,
+      openingOrganizations: 3,
+      churnOrganizations: 2,
+      gmvTotal: 6_000,
       gmvSharePercent: 30,
       revenueSharePercent: 30,
     });
+    expect(firstRange.churnRevenuePercent).toBeCloseTo(33.333333, 5);
     expect(summary.totals).toMatchObject({
-      openingRevenue: 1_000,
-      churnRevenue: 200,
+      openingRevenue: 2_000,
+      churnRevenue: 400,
       churnRevenuePercent: 20,
-      openingOrganizations: 5,
-      churnOrganizations: 1.5,
-      gmvTotal: 10_000,
+      openingOrganizations: 10,
+      churnOrganizations: 3,
+      gmvTotal: 20_000,
     });
   });
 

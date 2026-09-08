@@ -862,12 +862,16 @@ export const appRouter = router({
     hubGmvRangeRevenueChurn: protectedProcedure
       .input(z.object({
         erps: z.array(z.string()).optional(),
+        plans: z.array(z.string()).optional(),
+        channel: z.enum(["ALL", "INBOUND", "AR"]).default("ALL"),
         startMonth: z.string().optional(),
         endMonth: z.string().optional(),
         tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
       }).optional())
       .query(async ({ input }) => getHubGmvRangeRevenueChurn({
         erpFilter: input?.erps,
+        plans: input?.plans,
+        channel: input?.channel || "ALL",
         startMonth: input?.startMonth,
         endMonth: input?.endMonth,
         tipoFaturamento: input?.tipoFaturamento || "bruto",

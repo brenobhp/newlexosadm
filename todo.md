@@ -1204,3 +1204,11 @@
 - [x] Distribuição por faixa de GMV: adicionar seleção de mês inicial e final, com último mês como padrão
 - [x] Distribuição por faixa de GMV: calcular médias mensais de organizações, GMV, faturamento, %GMV, %faturamento e %churn no período
 - [x] Adicionar testes de conversão bruto/líquido, competências e médias multi-mês por faixa de GMV
+- [x] Distribuição por faixa de GMV: substituir médias mensais por valores totais somados no período
+- [x] Distribuição por faixa de GMV: calcular %GMV, %faturamento e %churn sobre os totais acumulados do período
+- [x] Distribuição por faixa de GMV: adicionar filtro multi-plano usando a mesma atribuição mensal do churn por plano
+- [x] Distribuição por faixa de GMV: adicionar filtro de canal Todos, Inbound e TOTVS (AR), combinável com período, plano e ERP
+- [x] Atualizar rótulos, explicações e testes para a visualização acumulada e filtrada por plano
+- [x] Distribuição por faixa de GMV: substituir médias mensais por valores totais somados no período
+- [x] Distribuição por faixa de GMV: calcular %GMV, %faturamento e %churn sobre os totais acumulados do período
+- [x] Atualizar rótulos, explicações e testes para a visualização acumulada
