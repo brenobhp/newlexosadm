@@ -43,6 +43,7 @@ export type HubPlanChurnPoint = {
 type BillingPlan = { plan: string; value: number };
 
 const GMV_RANGES = [
+  { range: "Sem GMV / abaixo de 1K", min: 0, max: 1_000 },
   { range: "1K - 100K", min: 1_000, max: 100_000 },
   { range: "100K - 200K", min: 100_000, max: 200_000 },
   { range: "200K - 300K", min: 200_000, max: 300_000 },
@@ -266,8 +267,9 @@ function rangeForGmv(value: number) {
 export function buildHubGmvRangeRevenueChurn(
   matrix: MatrixLike,
   position: number,
-  rangeByOrganization: Map<string, string>,
+  gmvOrRangeByOrganization: Map<string, number | string>,
   factor = 1,
+  includeRow: (row: BillingMatrixRow) => boolean = () => true,
 ) {
   const ranges = new Map(GMV_RANGES.map((range) => [range.range, {
     range: range.range,
@@ -276,15 +278,22 @@ export function buildHubGmvRangeRevenueChurn(
     churnRevenuePercent: 0,
     openingOrganizations: 0,
     churnOrganizations: 0,
+    gmvTotal: 0,
   }]));
   for (const row of matrix.rows) {
-    const range = rangeByOrganization.get(row.id);
-    if (!range || !ranges.has(range)) continue;
+    if (!includeRow(row)) continue;
+    const rawGmvOrRange = gmvOrRangeByOrganization.get(row.id);
+    const gmv = typeof rawGmvOrRange === "number" ? rawGmvOrRange : 0;
+    const range = typeof rawGmvOrRange === "string"
+      ? rawGmvOrRange
+      : rangeForGmv(gmv) || "Sem GMV / abaixo de 1K";
+    if (!ranges.has(range)) continue;
     const openingRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position - 1, factor);
     if (openingRevenue <= 0) continue;
     const summary = ranges.get(range)!;
     summary.openingRevenue += openingRevenue;
     summary.openingOrganizations += 1;
+    summary.gmvTotal += gmv;
     const currentRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position, factor);
     if (currentRevenue <= 0 && row.cells[position]?.kind === "churn") {
       summary.churnRevenue += openingRevenue;
@@ -307,29 +316,57 @@ export async function getHubGmvRangeRevenueChurn(erpFilter?: string[]) {
   const baseMonth = previousMonthKey(churnMonth);
   if (!baseMonth) return { churnMonth, baseMonth: null, ranges: [] as any[] };
 
-  const erpCondition = erpFilter && erpFilter.length > 0
-    ? sql`AND EXISTS (SELECT 1 FROM erp_integracoes e WHERE e.tenant_id = o.tenant_id AND e.nome IN (${sql.join(erpFilter.map((erp) => sql`${erp}`), sql`, `)}))`
+  const hasErpFilter = Boolean(erpFilter && erpFilter.length > 0);
+  const erpCondition = hasErpFilter
+    ? sql`AND EXISTS (SELECT 1 FROM erp_integracoes e WHERE e.tenant_id = g.tenant_id AND e.nome IN (${sql.join(erpFilter!.map((erp) => sql`${erp}`), sql`, `)}))`
     : sql``;
   const gmvResult = await db.execute(sql`
-    SELECT o.organizacao_id, MAX(o.tenant_id) AS tenant_id, SUM(vd.gmv_total_rateado) AS gmv
-    FROM vendas_diarias vd
-    INNER JOIN organizacoes o ON o.tenant_id = vd.tenant_id
-    WHERE DATE_FORMAT(vd.dia, '%m/%Y') = ${baseMonth}
-      AND vd.gmv_total_rateado > 0
-      AND o.tenant_id IS NOT NULL
-      AND o.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+    SELECT o.organizacao_id, SUM(g.gmv) AS gmv
+    FROM (
+      SELECT vd.tenant_id, SUM(vd.gmv_total_rateado) AS gmv
+      FROM vendas_diarias vd
+      WHERE DATE_FORMAT(vd.dia, '%m/%Y') = ${baseMonth}
+        AND vd.gmv_total_rateado > 0
+        AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
+      GROUP BY vd.tenant_id
+    ) g
+    INNER JOIN (
+      SELECT DISTINCT organizacao_id, tenant_id
+      FROM organizacoes
+      WHERE tenant_id IS NOT NULL
+    ) o ON o.tenant_id = g.tenant_id
+    WHERE 1 = 1
       ${erpCondition}
     GROUP BY o.organizacao_id
   `);
-  const rangeByOrganization = new Map<string, string>();
+  const gmvByOrganization = new Map<string, number>();
   for (const record of ((gmvResult as any)[0] || [])) {
-    const range = rangeForGmv(numberValue(record.gmv));
-    if (range) rangeByOrganization.set(String(record.organizacao_id), range);
+    gmvByOrganization.set(String(record.organizacao_id), numberValue(record.gmv));
+  }
+  const eligibleOrganizations = new Set<string>();
+  if (hasErpFilter) {
+    const eligibleResult = await db.execute(sql`
+      SELECT DISTINCT o.organizacao_id
+      FROM organizacoes o
+      WHERE o.tenant_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM erp_integracoes e
+          WHERE e.tenant_id = o.tenant_id
+            AND e.nome IN (${sql.join(erpFilter!.map((erp) => sql`${erp}`), sql`, `)})
+        )
+    `);
+    for (const record of ((eligibleResult as any)[0] || [])) eligibleOrganizations.add(String(record.organizacao_id));
   }
   const factor = await getFatorLiquido();
   return {
     churnMonth,
     baseMonth,
-    ranges: buildHubGmvRangeRevenueChurn(hub, position, rangeByOrganization, factor),
+    ranges: buildHubGmvRangeRevenueChurn(
+      hub,
+      position,
+      gmvByOrganization,
+      factor,
+      (row) => !hasErpFilter || eligibleOrganizations.has(row.id),
+    ),
   };
 }

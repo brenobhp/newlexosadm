@@ -1195,3 +1195,7 @@
 - [x] Analytics HUB: criar gráfico de churn médio acumulado por plano com período selecionável
 - [x] Churn acumulado: abrir de janeiro ao último mês disponível e mostrar médias mensais de receita (%) e logo churn (%)
 - [x] Churn acumulado: respeitar seleção compartilhada AR/Inbound
+- [x] Auditar por que o churn de faturamento por faixa de GMV aparece somente em duas faixas e totaliza 0,92% em jul/2026
+- [x] Garantir paridade entre churn HUB total e soma das faixas de GMV, incluindo organizações sem faixa atribuída
+- [x] Corrigir denominador, competência ou atribuição de faixa caso a auditoria confirme inconsistência
+- [x] Adicionar testes de cobertura e paridade do churn de faturamento por faixa de GMV

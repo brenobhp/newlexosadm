@@ -103,6 +103,21 @@ describe("HUB churn by plan", () => {
     });
   });
 
+  it("keeps organizations without qualifying GMV in an explicit range and preserves total churn", () => {
+    const matrix = {
+      months,
+      rows: [
+        { id: "without-gmv", cells: [{ kind: "active", faturamento: 200 }, { kind: "churn", faturamento: 0 }], contractValues: [200, 0] },
+        { id: "with-gmv", cells: [{ kind: "active", faturamento: 300 }, { kind: "active", faturamento: 300 }], contractValues: [300, 300] },
+      ],
+    } as any;
+    const ranges = buildHubGmvRangeRevenueChurn(matrix, 1, new Map([["with-gmv", 50_000]]));
+    const withoutGmv = ranges.find((range) => range.range === "Sem GMV / abaixo de 1K")!;
+    expect(withoutGmv).toMatchObject({ openingRevenue: 200, churnRevenue: 200, openingOrganizations: 1, churnOrganizations: 1 });
+    expect(ranges.reduce((sum, range) => sum + range.openingRevenue, 0)).toBe(500);
+    expect(ranges.reduce((sum, range) => sum + range.churnRevenue, 0)).toBe(200);
+  });
+
   it("filters every plan denominator and churn event by the shared channel population", () => {
     const matrix = {
       months,

@@ -532,10 +532,6 @@ export default function Analytics() {
       { enabled: !!drillDown }
     );
   const { data: distinctErps } = trpc.analytics.distinctErps.useQuery();
-  const { data: gmvDistribution, isLoading: loadingGmvDist } =
-    trpc.analytics.gmvDistribution.useQuery(
-      { erps: selectedErps.length > 0 ? selectedErps : undefined }
-    );
   const { data: gmvRangeRevenueChurn, isLoading: loadingGmvRangeRevenueChurn } =
     trpc.analytics.hubGmvRangeRevenueChurn.useQuery(
       { erps: selectedErps.length > 0 ? selectedErps : undefined }
@@ -932,14 +928,14 @@ export default function Analytics() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
-                  {gmvDistribution?.meReferencia && (
+                  {gmvRangeRevenueChurn?.baseMonth && gmvRangeRevenueChurn?.churnMonth && (
                     <p className="text-sm text-muted-foreground mt-1">
-                      Referência: {gmvDistribution.meReferencia}
+                      Base: {gmvRangeRevenueChurn.baseMonth} → Churn: {gmvRangeRevenueChurn.churnMonth}
                     </p>
                   )}
                   {gmvRangeRevenueChurn?.baseMonth && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      Churn do mês de referência sobre base faturada de {gmvRangeRevenueChurn.baseMonth}, classificada pelo GMV do mesmo mês.
+                      Organizações, GMV e faturamento usam o mês-base; churn segue a matriz Organizações HUB. Sem GMV ou abaixo de R$ 1 mil permanece visível em faixa própria.
                     </p>
                   )}
                 </div>
@@ -955,9 +951,9 @@ export default function Analytics() {
               </div>
             </CardHeader>
             <CardContent>
-              {loadingGmvDist ? (
+              {loadingGmvRangeRevenueChurn ? (
                 <Skeleton className="h-[300px] w-full" />
-              ) : gmvDistribution && gmvDistribution.ranges.length > 0 ? (
+              ) : gmvRangeRevenueChurn && gmvRangeRevenueChurn.ranges.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -966,34 +962,34 @@ export default function Analytics() {
                         <th className="text-right py-2 font-medium">Organizações</th>
                         <th className="text-right py-2 font-medium">GMV Total</th>
                         <th className="text-right py-2 font-medium">% GMV</th>
-                        <th className="text-right py-2 font-medium">Faturamento</th>
+                        <th className="text-right py-2 font-medium">Faturamento base</th>
                         <th className="text-right py-2 font-medium">% Faturamento</th>
+                        <th className="text-right py-2 font-medium">Churn fat. (R$)</th>
                         <th className="text-right py-2 font-medium">Churn fat. (%)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(() => {
-                        const totalOrgs = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0) || 1;
-                        const totalGmv = gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0) || 1;
-                        const totalFat = gmvDistribution.ranges.reduce((s: number, i: any) => s + (i.faturamento || 0), 0) || 1;
-                        return gmvDistribution.ranges.map((item: any, idx: number) => {
-                          const churn = gmvRangeRevenueChurn?.ranges.find((range) => range.range === item.faixa);
+                        const totalGmv = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.gmvTotal, 0) || 1;
+                        const totalFat = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingRevenue, 0) || 1;
+                        return gmvRangeRevenueChurn.ranges.map((item, idx) => {
                           return (
                             <tr key={idx} className="border-b last:border-0">
                               <td className="py-2 flex items-center gap-2">
                                 <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
-                                {item.faixa}
+                                {item.range}
                               </td>
-                              <td className="text-right py-2 font-medium">{item.quantidade}</td>
+                              <td className="text-right py-2 font-medium">{item.openingOrganizations}</td>
                               <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
                               <td className="text-right py-2 text-muted-foreground">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
-                              <td className="text-right py-2">{formatCurrency(item.faturamento || 0)}</td>
-                              <td className="text-right py-2 text-muted-foreground">{(((item.faturamento || 0) / totalFat) * 100).toFixed(1)}%</td>
+                              <td className="text-right py-2">{formatCurrency(item.openingRevenue)}</td>
+                              <td className="text-right py-2 text-muted-foreground">{((item.openingRevenue / totalFat) * 100).toFixed(1)}%</td>
+                              <td className="text-right py-2 font-medium text-red-600">{formatCurrency(item.churnRevenue)}</td>
                               <td
                                 className="text-right py-2 font-medium text-red-600"
-                                title={churn ? `Churn ${formatCurrency(churn.churnRevenue)} sobre base ${formatCurrency(churn.openingRevenue)}` : undefined}
+                                title={`Churn ${formatCurrency(item.churnRevenue)} sobre base ${formatCurrency(item.openingRevenue)} · ${item.churnOrganizations} organizações`}
                               >
-                                {loadingGmvRangeRevenueChurn ? "…" : `${Number(churn?.churnRevenuePercent || 0).toFixed(2)}%`}
+                                {`${Number(item.churnRevenuePercent || 0).toFixed(2)}%`}
                               </td>
                             </tr>
                           );
@@ -1003,16 +999,17 @@ export default function Analytics() {
                     <tfoot>
                       <tr className="border-t font-medium">
                         <td className="py-2">Total</td>
-                        <td className="text-right py-2">{gmvDistribution.ranges.reduce((s: number, i: any) => s + i.quantidade, 0)}</td>
-                        <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + i.gmvTotal, 0))}</td>
+                        <td className="text-right py-2">{gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingOrganizations, 0)}</td>
+                        <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.gmvTotal, 0))}</td>
                         <td className="text-right py-2">100%</td>
-                        <td className="text-right py-2">{formatCurrency(gmvDistribution.ranges.reduce((s: number, i: any) => s + (i.faturamento || 0), 0))}</td>
+                        <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingRevenue, 0))}</td>
                         <td className="text-right py-2">100%</td>
+                        <td className="text-right py-2 text-red-600">{formatCurrency(gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.churnRevenue, 0))}</td>
                         <td className="text-right py-2 text-red-600">
                           {(() => {
-                            const base = gmvRangeRevenueChurn?.ranges.reduce((sum, item) => sum + item.openingRevenue, 0) || 0;
-                            const churn = gmvRangeRevenueChurn?.ranges.reduce((sum, item) => sum + item.churnRevenue, 0) || 0;
-                            return loadingGmvRangeRevenueChurn ? "…" : `${(base > 0 ? (churn / base) * 100 : 0).toFixed(2)}%`;
+                            const base = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingRevenue, 0);
+                            const churn = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.churnRevenue, 0);
+                            return `${(base > 0 ? (churn / base) * 100 : 0).toFixed(2)}%`;
                           })()}
                         </td>
                       </tr>
