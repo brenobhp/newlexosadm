@@ -1149,11 +1149,20 @@ describe("analytics HUB churn breakdown endpoints", () => {
   it("returns revenue churn percentage by GMV range", async () => {
     const result = await userCaller.analytics.hubGmvRangeRevenueChurn();
     expect(Array.isArray(result.ranges)).toBe(true);
+    expect(Array.isArray(result.months)).toBe(true);
+    expect(Array.isArray(result.monthly)).toBe(true);
+    expect(result.tipoFaturamento).toBe("bruto");
+    expect(result.totals).toHaveProperty("churnRevenuePercent");
     if (result.ranges.length > 0) {
       expect(result.ranges[0]).toHaveProperty("openingRevenue");
       expect(result.ranges[0]).toHaveProperty("churnRevenue");
       expect(result.ranges[0]).toHaveProperty("churnRevenuePercent");
+      expect(result.ranges[0]).toHaveProperty("gmvSharePercent");
+      expect(result.ranges[0]).toHaveProperty("revenueSharePercent");
     }
+
+    const net = await userCaller.analytics.hubGmvRangeRevenueChurn({ tipoFaturamento: "liquido" });
+    expect(net.tipoFaturamento).toBe("liquido");
   }, 120_000);
 
   it("blocks unauthenticated access", async () => {

@@ -42,6 +42,12 @@ export type HubPlanChurnPoint = {
 
 type BillingPlan = { plan: string; value: number };
 
+export type HubGmvRangeMonthlyResult = {
+  key: string;
+  label: string;
+  ranges: ReturnType<typeof buildHubGmvRangeRevenueChurn>;
+};
+
 const GMV_RANGES = [
   { range: "Sem GMV / abaixo de 1K", min: 0, max: 1_000 },
   { range: "1K - 100K", min: 1_000, max: 100_000 },
@@ -306,29 +312,117 @@ export function buildHubGmvRangeRevenueChurn(
   }));
 }
 
-export async function getHubGmvRangeRevenueChurn(erpFilter?: string[]) {
-  const db = await getDb();
-  if (!db) return { churnMonth: null, baseMonth: null, ranges: [] as any[] };
-  const { hub } = await getAnalyticsMatrices();
-  const position = hub.months.length - 1;
-  if (position <= 0) return { churnMonth: null, baseMonth: null, ranges: [] as any[] };
-  const churnMonth = hub.months[position].key;
-  const baseMonth = previousMonthKey(churnMonth);
-  if (!baseMonth) return { churnMonth, baseMonth: null, ranges: [] as any[] };
+export function summarizeHubGmvRangePeriod(monthly: HubGmvRangeMonthlyResult[]) {
+  const monthCount = monthly.length;
+  const summaries = new Map(GMV_RANGES.map((range) => [range.range, {
+    range: range.range,
+    months: monthCount,
+    openingRevenue: 0,
+    churnRevenue: 0,
+    churnRevenuePercent: 0,
+    openingOrganizations: 0,
+    churnOrganizations: 0,
+    gmvTotal: 0,
+    gmvSharePercent: 0,
+    revenueSharePercent: 0,
+  }]));
+  let totalRevenuePercent = 0;
+  let totalGmv = 0;
+  let totalRevenue = 0;
+  let totalChurn = 0;
+  let totalOrganizations = 0;
+  let totalChurnOrganizations = 0;
+  for (const month of monthly) {
+    const monthGmv = month.ranges.reduce((sum, range) => sum + range.gmvTotal, 0);
+    const monthRevenue = month.ranges.reduce((sum, range) => sum + range.openingRevenue, 0);
+    const monthChurn = month.ranges.reduce((sum, range) => sum + range.churnRevenue, 0);
+    const monthOrganizations = month.ranges.reduce((sum, range) => sum + range.openingOrganizations, 0);
+    const monthChurnOrganizations = month.ranges.reduce((sum, range) => sum + range.churnOrganizations, 0);
+    totalGmv += monthGmv;
+    totalRevenue += monthRevenue;
+    totalChurn += monthChurn;
+    totalOrganizations += monthOrganizations;
+    totalChurnOrganizations += monthChurnOrganizations;
+    totalRevenuePercent += monthRevenue > 0 ? (monthChurn / monthRevenue) * 100 : 0;
+    for (const range of month.ranges) {
+      const summary = summaries.get(range.range)!;
+      summary.openingRevenue += range.openingRevenue;
+      summary.churnRevenue += range.churnRevenue;
+      summary.churnRevenuePercent += range.churnRevenuePercent;
+      summary.openingOrganizations += range.openingOrganizations;
+      summary.churnOrganizations += range.churnOrganizations;
+      summary.gmvTotal += range.gmvTotal;
+      summary.gmvSharePercent += monthGmv > 0 ? (range.gmvTotal / monthGmv) * 100 : 0;
+      summary.revenueSharePercent += monthRevenue > 0 ? (range.openingRevenue / monthRevenue) * 100 : 0;
+    }
+  }
+  const divisor = monthCount || 1;
+  return {
+    months: monthCount,
+    ranges: Array.from(summaries.values()).map((summary) => ({
+      ...summary,
+      openingRevenue: summary.openingRevenue / divisor,
+      churnRevenue: summary.churnRevenue / divisor,
+      churnRevenuePercent: summary.churnRevenuePercent / divisor,
+      openingOrganizations: summary.openingOrganizations / divisor,
+      churnOrganizations: summary.churnOrganizations / divisor,
+      gmvTotal: summary.gmvTotal / divisor,
+      gmvSharePercent: summary.gmvSharePercent / divisor,
+      revenueSharePercent: summary.revenueSharePercent / divisor,
+    })),
+    totals: {
+      openingRevenue: totalRevenue / divisor,
+      churnRevenue: totalChurn / divisor,
+      churnRevenuePercent: totalRevenuePercent / divisor,
+      openingOrganizations: totalOrganizations / divisor,
+      churnOrganizations: totalChurnOrganizations / divisor,
+      gmvTotal: totalGmv / divisor,
+      gmvSharePercent: monthCount > 0 ? 100 : 0,
+      revenueSharePercent: monthCount > 0 ? 100 : 0,
+    },
+  };
+}
 
+export async function getHubGmvRangeRevenueChurn(input: {
+  erpFilter?: string[];
+  startMonth?: string;
+  endMonth?: string;
+  tipoFaturamento?: "liquido" | "bruto";
+} = {}) {
+  const db = await getDb();
+  if (!db) return { churnMonth: null, baseMonth: null, months: [], monthly: [], ranges: [] as any[], totals: null };
+  const { hub } = await getAnalyticsMatrices();
+  const months = hub.months.slice(1);
+  if (months.length === 0) return { churnMonth: null, baseMonth: null, months: [], monthly: [], ranges: [] as any[], totals: null };
+  const requestedStart = input.startMonth || months.at(-1)!.key;
+  const requestedEnd = input.endMonth || months.at(-1)!.key;
+  const requestedStartIndex = hub.months.findIndex((month) => month.key === requestedStart);
+  const requestedEndIndex = hub.months.findIndex((month) => month.key === requestedEnd);
+  const startIndex = Math.max(1, Math.min(
+    requestedStartIndex >= 1 ? requestedStartIndex : hub.months.length - 1,
+    requestedEndIndex >= 1 ? requestedEndIndex : hub.months.length - 1,
+  ));
+  const endIndex = Math.max(startIndex, Math.max(
+    requestedStartIndex >= 1 ? requestedStartIndex : hub.months.length - 1,
+    requestedEndIndex >= 1 ? requestedEndIndex : hub.months.length - 1,
+  ));
+  const positions = Array.from({ length: endIndex - startIndex + 1 }, (_, offset) => startIndex + offset);
+  const baseMonths = Array.from(new Set(positions.map((position) => hub.months[position - 1].key)));
+
+  const erpFilter = input.erpFilter;
   const hasErpFilter = Boolean(erpFilter && erpFilter.length > 0);
   const erpCondition = hasErpFilter
     ? sql`AND EXISTS (SELECT 1 FROM erp_integracoes e WHERE e.tenant_id = g.tenant_id AND e.nome IN (${sql.join(erpFilter!.map((erp) => sql`${erp}`), sql`, `)}))`
     : sql``;
   const gmvResult = await db.execute(sql`
-    SELECT o.organizacao_id, SUM(g.gmv) AS gmv
+    SELECT o.organizacao_id, g.competencia, SUM(g.gmv) AS gmv
     FROM (
-      SELECT vd.tenant_id, SUM(vd.gmv_total_rateado) AS gmv
+      SELECT vd.tenant_id, DATE_FORMAT(vd.dia, '%m/%Y') AS competencia, SUM(vd.gmv_total_rateado) AS gmv
       FROM vendas_diarias vd
-      WHERE DATE_FORMAT(vd.dia, '%m/%Y') = ${baseMonth}
+      WHERE DATE_FORMAT(vd.dia, '%m/%Y') IN (${sql.join(baseMonths.map((month) => sql`${month}`), sql`, `)})
         AND vd.gmv_total_rateado > 0
         AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
-      GROUP BY vd.tenant_id
+      GROUP BY vd.tenant_id, DATE_FORMAT(vd.dia, '%m/%Y')
     ) g
     INNER JOIN (
       SELECT DISTINCT organizacao_id, tenant_id
@@ -337,11 +431,13 @@ export async function getHubGmvRangeRevenueChurn(erpFilter?: string[]) {
     ) o ON o.tenant_id = g.tenant_id
     WHERE 1 = 1
       ${erpCondition}
-    GROUP BY o.organizacao_id
+    GROUP BY o.organizacao_id, g.competencia
   `);
-  const gmvByOrganization = new Map<string, number>();
+  const gmvByMonthOrganization = new Map<string, Map<string, number>>();
   for (const record of ((gmvResult as any)[0] || [])) {
-    gmvByOrganization.set(String(record.organizacao_id), numberValue(record.gmv));
+    const month = String(record.competencia || "");
+    if (!gmvByMonthOrganization.has(month)) gmvByMonthOrganization.set(month, new Map());
+    gmvByMonthOrganization.get(month)!.set(String(record.organizacao_id), numberValue(record.gmv));
   }
   const eligibleOrganizations = new Set<string>();
   if (hasErpFilter) {
@@ -357,16 +453,31 @@ export async function getHubGmvRangeRevenueChurn(erpFilter?: string[]) {
     `);
     for (const record of ((eligibleResult as any)[0] || [])) eligibleOrganizations.add(String(record.organizacao_id));
   }
-  const factor = await getFatorLiquido();
-  return {
-    churnMonth,
-    baseMonth,
+  const factor = input.tipoFaturamento === "liquido" ? await getFatorLiquido() : 1;
+  const includeRow = (row: BillingMatrixRow) => !hasErpFilter || eligibleOrganizations.has(row.id);
+  const monthly: HubGmvRangeMonthlyResult[] = positions.map((position) => ({
+    key: hub.months[position].key,
+    label: hub.months[position].label,
     ranges: buildHubGmvRangeRevenueChurn(
       hub,
       position,
-      gmvByOrganization,
+      gmvByMonthOrganization.get(hub.months[position - 1].key) || new Map(),
       factor,
-      (row) => !hasErpFilter || eligibleOrganizations.has(row.id),
+      includeRow,
     ),
+  }));
+  const summary = summarizeHubGmvRangePeriod(monthly);
+  const churnMonth = hub.months[endIndex].key;
+  const baseMonth = hub.months[endIndex - 1].key;
+  return {
+    churnMonth,
+    baseMonth,
+    startMonth: hub.months[startIndex].key,
+    endMonth: churnMonth,
+    tipoFaturamento: input.tipoFaturamento || "bruto",
+    months,
+    monthly,
+    ranges: summary.ranges,
+    totals: summary.totals,
   };
 }

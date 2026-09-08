@@ -1199,3 +1199,8 @@
 - [x] Garantir paridade entre churn HUB total e soma das faixas de GMV, incluindo organizações sem faixa atribuída
 - [x] Corrigir denominador, competência ou atribuição de faixa caso a auditoria confirme inconsistência
 - [x] Adicionar testes de cobertura e paridade do churn de faturamento por faixa de GMV
+- [x] Auditar e explicar diferença entre churn bruto de R$ 26.947 e churn líquido de R$ 24.697 em jul/2026
+- [x] Distribuição por faixa de GMV: indicar e alinhar claramente seleção bruto/líquido com o gráfico Churn HUB
+- [x] Distribuição por faixa de GMV: adicionar seleção de mês inicial e final, com último mês como padrão
+- [x] Distribuição por faixa de GMV: calcular médias mensais de organizações, GMV, faturamento, %GMV, %faturamento e %churn no período
+- [x] Adicionar testes de conversão bruto/líquido, competências e médias multi-mês por faixa de GMV

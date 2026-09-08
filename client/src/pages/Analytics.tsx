@@ -479,6 +479,8 @@ export default function Analytics() {
   const [hiddenHubPlans, setHiddenHubPlans] = useState<Set<string>>(() => new Set());
   const [hubPlanChurnStart, setHubPlanChurnStart] = useState("");
   const [hubPlanChurnEnd, setHubPlanChurnEnd] = useState("");
+  const [gmvRangeStart, setGmvRangeStart] = useState("");
+  const [gmvRangeEnd, setGmvRangeEnd] = useState("");
 
   // HUB Canal queries
   const { data: gmvByCanal, isLoading: loadingGmvCanal } = trpc.analytics.hubGmvByCanal.useQuery();
@@ -534,8 +536,15 @@ export default function Analytics() {
   const { data: distinctErps } = trpc.analytics.distinctErps.useQuery();
   const { data: gmvRangeRevenueChurn, isLoading: loadingGmvRangeRevenueChurn } =
     trpc.analytics.hubGmvRangeRevenueChurn.useQuery(
-      { erps: selectedErps.length > 0 ? selectedErps : undefined }
+      {
+        erps: selectedErps.length > 0 ? selectedErps : undefined,
+        startMonth: gmvRangeStart || undefined,
+        endMonth: gmvRangeEnd || undefined,
+        tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
+      }
     );
+  const gmvRangeStartKey = gmvRangeStart || gmvRangeRevenueChurn?.startMonth || "";
+  const gmvRangeEndKey = gmvRangeEnd || gmvRangeRevenueChurn?.endMonth || "";
 
   // Waterfall MRR
   const { data: fatMonths } = trpc.analytics.fatMonths.useQuery();
@@ -928,26 +937,68 @@ export default function Analytics() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
-                  {gmvRangeRevenueChurn?.baseMonth && gmvRangeRevenueChurn?.churnMonth && (
+                  {gmvRangeRevenueChurn?.startMonth && gmvRangeRevenueChurn?.endMonth && (
                     <p className="text-sm text-muted-foreground mt-1">
-                      Base: {gmvRangeRevenueChurn.baseMonth} → Churn: {gmvRangeRevenueChurn.churnMonth}
+                      Período de churn: {gmvRangeRevenueChurn.startMonth} → {gmvRangeRevenueChurn.endMonth} · Valores {gmvRangeRevenueChurn.tipoFaturamento === "liquido" ? "líquidos" : "brutos"}
                     </p>
                   )}
-                  {gmvRangeRevenueChurn?.baseMonth && (
+                  {gmvRangeRevenueChurn?.totals && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      Organizações, GMV e faturamento usam o mês-base; churn segue a matriz Organizações HUB. Sem GMV ou abaixo de R$ 1 mil permanece visível em faixa própria.
+                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Médias mensais" : "Valores do mês"} da base anterior ao churn. Percentuais são calculados em cada mês e depois promediados.
                     </p>
                   )}
                 </div>
-                {distinctErps && distinctErps.length > 0 && (
-                  <MultiSelect
-                    options={distinctErps}
-                    selected={selectedErps}
-                    onChange={setSelectedErps}
-                    placeholder="Filtrar por ERP"
-                    searchPlaceholder="Buscar ERP..."
-                  />
-                )}
+                <div className="flex flex-wrap items-end justify-end gap-2">
+                  <div className="space-y-1">
+                    <span className="block text-xs text-muted-foreground">De</span>
+                    <Select value={gmvRangeStartKey} onValueChange={setGmvRangeStart}>
+                      <SelectTrigger className="w-[135px]"><SelectValue placeholder="Mês inicial" /></SelectTrigger>
+                      <SelectContent>
+                        {gmvRangeRevenueChurn?.months.map((month) => <SelectItem key={month.key} value={month.key}>{month.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-xs text-muted-foreground">Até</span>
+                    <Select value={gmvRangeEndKey} onValueChange={setGmvRangeEnd}>
+                      <SelectTrigger className="w-[135px]"><SelectValue placeholder="Mês final" /></SelectTrigger>
+                      <SelectContent>
+                        {gmvRangeRevenueChurn?.months.map((month) => <SelectItem key={month.key} value={month.key}>{month.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const months = gmvRangeRevenueChurn?.months || [];
+                      setGmvRangeStart(months[0]?.key || "");
+                      setGmvRangeEnd(months.at(-1)?.key || "");
+                    }}
+                    disabled={!gmvRangeRevenueChurn?.months.length}
+                  >
+                    Todos os meses
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const latest = gmvRangeRevenueChurn?.months.at(-1)?.key || "";
+                      setGmvRangeStart(latest);
+                      setGmvRangeEnd(latest);
+                    }}
+                    disabled={!gmvRangeRevenueChurn?.months.length}
+                  >
+                    Último mês
+                  </Button>
+                  {distinctErps && distinctErps.length > 0 && (
+                    <MultiSelect
+                      options={distinctErps}
+                      selected={selectedErps}
+                      onChange={setSelectedErps}
+                      placeholder="Filtrar por ERP"
+                      searchPlaceholder="Buscar ERP..."
+                    />
+                  )}
+                </div>
               </div>
             </CardHeader>
             <CardContent>
@@ -959,19 +1010,17 @@ export default function Analytics() {
                     <thead>
                       <tr className="border-b">
                         <th className="text-left py-2 font-medium">Faixa de GMV</th>
-                        <th className="text-right py-2 font-medium">Organizações</th>
-                        <th className="text-right py-2 font-medium">GMV Total</th>
+                        <th className="text-right py-2 font-medium">Organizações{gmvRangeRevenueChurn.monthly.length > 1 ? " (média)" : ""}</th>
+                        <th className="text-right py-2 font-medium">GMV{gmvRangeRevenueChurn.monthly.length > 1 ? " médio" : ""}</th>
                         <th className="text-right py-2 font-medium">% GMV</th>
-                        <th className="text-right py-2 font-medium">Faturamento base</th>
+                        <th className="text-right py-2 font-medium">Base{gmvRangeRevenueChurn.monthly.length > 1 ? " média" : ""}</th>
                         <th className="text-right py-2 font-medium">% Faturamento</th>
-                        <th className="text-right py-2 font-medium">Churn fat. (R$)</th>
+                        <th className="text-right py-2 font-medium">Churn fat.{gmvRangeRevenueChurn.monthly.length > 1 ? " médio" : ""} (R$)</th>
                         <th className="text-right py-2 font-medium">Churn fat. (%)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(() => {
-                        const totalGmv = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.gmvTotal, 0) || 1;
-                        const totalFat = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingRevenue, 0) || 1;
                         return gmvRangeRevenueChurn.ranges.map((item, idx) => {
                           return (
                             <tr key={idx} className="border-b last:border-0">
@@ -979,11 +1028,11 @@ export default function Analytics() {
                                 <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
                                 {item.range}
                               </td>
-                              <td className="text-right py-2 font-medium">{item.openingOrganizations}</td>
+                              <td className="text-right py-2 font-medium">{item.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: gmvRangeRevenueChurn.monthly.length > 1 ? 1 : 0 })}</td>
                               <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
-                              <td className="text-right py-2 text-muted-foreground">{((item.gmvTotal / totalGmv) * 100).toFixed(1)}%</td>
+                              <td className="text-right py-2 text-muted-foreground">{item.gmvSharePercent.toFixed(1)}%</td>
                               <td className="text-right py-2">{formatCurrency(item.openingRevenue)}</td>
-                              <td className="text-right py-2 text-muted-foreground">{((item.openingRevenue / totalFat) * 100).toFixed(1)}%</td>
+                              <td className="text-right py-2 text-muted-foreground">{item.revenueSharePercent.toFixed(1)}%</td>
                               <td className="text-right py-2 font-medium text-red-600">{formatCurrency(item.churnRevenue)}</td>
                               <td
                                 className="text-right py-2 font-medium text-red-600"
@@ -999,18 +1048,14 @@ export default function Analytics() {
                     <tfoot>
                       <tr className="border-t font-medium">
                         <td className="py-2">Total</td>
-                        <td className="text-right py-2">{gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingOrganizations, 0)}</td>
-                        <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.gmvTotal, 0))}</td>
+                        <td className="text-right py-2">{gmvRangeRevenueChurn.totals?.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: gmvRangeRevenueChurn.monthly.length > 1 ? 1 : 0 })}</td>
+                        <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.totals?.gmvTotal || 0)}</td>
                         <td className="text-right py-2">100%</td>
-                        <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingRevenue, 0))}</td>
+                        <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.totals?.openingRevenue || 0)}</td>
                         <td className="text-right py-2">100%</td>
-                        <td className="text-right py-2 text-red-600">{formatCurrency(gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.churnRevenue, 0))}</td>
+                        <td className="text-right py-2 text-red-600">{formatCurrency(gmvRangeRevenueChurn.totals?.churnRevenue || 0)}</td>
                         <td className="text-right py-2 text-red-600">
-                          {(() => {
-                            const base = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.openingRevenue, 0);
-                            const churn = gmvRangeRevenueChurn.ranges.reduce((sum, item) => sum + item.churnRevenue, 0);
-                            return `${(base > 0 ? (churn / base) * 100 : 0).toFixed(2)}%`;
-                          })()}
+                          {`${Number(gmvRangeRevenueChurn.totals?.churnRevenuePercent || 0).toFixed(2)}%`}
                         </td>
                       </tr>
                     </tfoot>

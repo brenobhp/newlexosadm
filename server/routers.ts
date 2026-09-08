@@ -860,8 +860,18 @@ export const appRouter = router({
       }))
       .query(async ({ input }) => getHubPlanChurn(input.tipoFaturamento, input.channel)),
     hubGmvRangeRevenueChurn: protectedProcedure
-      .input(z.object({ erps: z.array(z.string()).optional() }).optional())
-      .query(async ({ input }) => getHubGmvRangeRevenueChurn(input?.erps)),
+      .input(z.object({
+        erps: z.array(z.string()).optional(),
+        startMonth: z.string().optional(),
+        endMonth: z.string().optional(),
+        tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
+      }).optional())
+      .query(async ({ input }) => getHubGmvRangeRevenueChurn({
+        erpFilter: input?.erps,
+        startMonth: input?.startMonth,
+        endMonth: input?.endMonth,
+        tipoFaturamento: input?.tipoFaturamento || "bruto",
+      })),
     hubPedidosPorMes: protectedProcedure.query(async () => {
       return getPedidosPorMesHub();
     }),

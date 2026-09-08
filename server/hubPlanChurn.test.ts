@@ -5,6 +5,7 @@ import {
   buildHubGmvRangeRevenueChurn,
   buildHubPlanChurnSeries,
   selectHubPlanAtMonth,
+  summarizeHubGmvRangePeriod,
   type HubPlanContract,
 } from "./hubPlanChurn";
 
@@ -116,6 +117,62 @@ describe("HUB churn by plan", () => {
     expect(withoutGmv).toMatchObject({ openingRevenue: 200, churnRevenue: 200, openingOrganizations: 1, churnOrganizations: 1 });
     expect(ranges.reduce((sum, range) => sum + range.openingRevenue, 0)).toBe(500);
     expect(ranges.reduce((sum, range) => sum + range.churnRevenue, 0)).toBe(200);
+  });
+
+  it("converts revenue values to net while preserving the churn percentage", () => {
+    const matrix = {
+      months,
+      rows: [
+        { id: "lost", cells: [{ kind: "active", faturamento: 100 }, { kind: "churn", faturamento: 0 }], contractValues: [100, 0] },
+        { id: "kept", cells: [{ kind: "active", faturamento: 300 }, { kind: "active", faturamento: 300 }], contractValues: [300, 300] },
+      ],
+    } as any;
+    const gross = buildHubGmvRangeRevenueChurn(matrix, 1, new Map(), 1);
+    const net = buildHubGmvRangeRevenueChurn(matrix, 1, new Map(), 0.9165);
+    const grossTotal = gross.reduce((sum, range) => sum + range.churnRevenue, 0);
+    const netTotal = net.reduce((sum, range) => sum + range.churnRevenue, 0);
+    expect(grossTotal).toBe(100);
+    expect(netTotal).toBeCloseTo(91.65, 6);
+    expect(net.find((range) => range.churnRevenue > 0)?.churnRevenuePercent).toBe(25);
+  });
+
+  it("averages monthly values and percentages across the selected range", () => {
+    const summary = summarizeHubGmvRangePeriod([
+      {
+        key: "02/2026",
+        label: "FEV/2026",
+        ranges: [
+          { range: "1K - 100K", openingRevenue: 400, churnRevenue: 100, churnRevenuePercent: 25, openingOrganizations: 2, churnOrganizations: 1, gmvTotal: 4_000 },
+          { range: "100K - 200K", openingRevenue: 600, churnRevenue: 0, churnRevenuePercent: 0, openingOrganizations: 3, churnOrganizations: 0, gmvTotal: 6_000 },
+        ],
+      },
+      {
+        key: "03/2026",
+        label: "MAR/2026",
+        ranges: [
+          { range: "1K - 100K", openingRevenue: 200, churnRevenue: 100, churnRevenuePercent: 50, openingOrganizations: 1, churnOrganizations: 1, gmvTotal: 2_000 },
+          { range: "100K - 200K", openingRevenue: 800, churnRevenue: 200, churnRevenuePercent: 25, openingOrganizations: 4, churnOrganizations: 1, gmvTotal: 8_000 },
+        ],
+      },
+    ] as any);
+    expect(summary.ranges.find((range) => range.range === "1K - 100K")).toMatchObject({
+      openingRevenue: 300,
+      churnRevenue: 100,
+      churnRevenuePercent: 37.5,
+      openingOrganizations: 1.5,
+      churnOrganizations: 1,
+      gmvTotal: 3_000,
+      gmvSharePercent: 30,
+      revenueSharePercent: 30,
+    });
+    expect(summary.totals).toMatchObject({
+      openingRevenue: 1_000,
+      churnRevenue: 200,
+      churnRevenuePercent: 20,
+      openingOrganizations: 5,
+      churnOrganizations: 1.5,
+      gmvTotal: 10_000,
+    });
   });
 
   it("filters every plan denominator and churn event by the shared channel population", () => {
