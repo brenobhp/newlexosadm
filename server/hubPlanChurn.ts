@@ -300,6 +300,8 @@ export function buildHubGmvRangeRevenueChurn(
     openingOrganizations: 0,
     churnOrganizations: 0,
     gmvTotal: 0,
+    organizationIds: [] as string[],
+    churnOrganizationIds: [] as string[],
   }]));
   for (const row of matrix.rows) {
     if (!includeRow(row)) continue;
@@ -314,11 +316,13 @@ export function buildHubGmvRangeRevenueChurn(
     const summary = ranges.get(range)!;
     summary.openingRevenue += openingRevenue;
     summary.openingOrganizations += 1;
+    summary.organizationIds.push(row.id);
     summary.gmvTotal += gmv;
     const currentRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position, factor);
     if (currentRevenue <= 0 && row.cells[position]?.kind === "churn") {
       summary.churnRevenue += openingRevenue;
       summary.churnOrganizations += 1;
+      summary.churnOrganizationIds.push(row.id);
     }
   }
   return Array.from(ranges.values()).map((range) => ({
@@ -334,49 +338,56 @@ export function summarizeHubGmvRangePeriod(monthly: HubGmvRangeMonthlyResult[]) 
     months: monthCount,
     openingRevenue: 0,
     churnRevenue: 0,
-    openingOrganizations: 0,
-    churnOrganizations: 0,
     gmvTotal: 0,
+    organizationIds: new Set<string>(),
+    churnOrganizationIds: new Set<string>(),
   }]));
   let totalGmv = 0;
   let totalRevenue = 0;
   let totalChurn = 0;
-  let totalOrganizations = 0;
-  let totalChurnOrganizations = 0;
+  const totalOrganizationIds = new Set<string>();
+  const totalChurnOrganizationIds = new Set<string>();
   for (const month of monthly) {
     const monthGmv = month.ranges.reduce((sum, range) => sum + range.gmvTotal, 0);
     const monthRevenue = month.ranges.reduce((sum, range) => sum + range.openingRevenue, 0);
     const monthChurn = month.ranges.reduce((sum, range) => sum + range.churnRevenue, 0);
-    const monthOrganizations = month.ranges.reduce((sum, range) => sum + range.openingOrganizations, 0);
-    const monthChurnOrganizations = month.ranges.reduce((sum, range) => sum + range.churnOrganizations, 0);
     totalGmv += monthGmv;
     totalRevenue += monthRevenue;
     totalChurn += monthChurn;
-    totalOrganizations += monthOrganizations;
-    totalChurnOrganizations += monthChurnOrganizations;
     for (const range of month.ranges) {
       const summary = summaries.get(range.range)!;
       summary.openingRevenue += range.openingRevenue;
       summary.churnRevenue += range.churnRevenue;
-      summary.openingOrganizations += range.openingOrganizations;
-      summary.churnOrganizations += range.churnOrganizations;
       summary.gmvTotal += range.gmvTotal;
+      for (const id of range.organizationIds) {
+        summary.organizationIds.add(id);
+        totalOrganizationIds.add(id);
+      }
+      for (const id of range.churnOrganizationIds) {
+        summary.churnOrganizationIds.add(id);
+        totalChurnOrganizationIds.add(id);
+      }
     }
   }
   return {
     months: monthCount,
-    ranges: Array.from(summaries.values()).map((summary) => ({
-      ...summary,
-      churnRevenuePercent: summary.openingRevenue > 0 ? (summary.churnRevenue / summary.openingRevenue) * 100 : 0,
-      gmvSharePercent: totalGmv > 0 ? (summary.gmvTotal / totalGmv) * 100 : 0,
-      revenueSharePercent: totalRevenue > 0 ? (summary.openingRevenue / totalRevenue) * 100 : 0,
-    })),
+    ranges: Array.from(summaries.values()).map((summary) => {
+      const { organizationIds, churnOrganizationIds, ...values } = summary;
+      return {
+        ...values,
+        openingOrganizations: organizationIds.size,
+        churnOrganizations: churnOrganizationIds.size,
+        churnRevenuePercent: summary.openingRevenue > 0 ? (summary.churnRevenue / summary.openingRevenue) * 100 : 0,
+        gmvSharePercent: totalGmv > 0 ? (summary.gmvTotal / totalGmv) * 100 : 0,
+        revenueSharePercent: totalRevenue > 0 ? (summary.openingRevenue / totalRevenue) * 100 : 0,
+      };
+    }),
     totals: {
       openingRevenue: totalRevenue,
       churnRevenue: totalChurn,
       churnRevenuePercent: totalRevenue > 0 ? (totalChurn / totalRevenue) * 100 : 0,
-      openingOrganizations: totalOrganizations,
-      churnOrganizations: totalChurnOrganizations,
+      openingOrganizations: totalOrganizationIds.size,
+      churnOrganizations: totalChurnOrganizationIds.size,
       gmvTotal: totalGmv,
       gmvSharePercent: monthCount > 0 ? 100 : 0,
       revenueSharePercent: monthCount > 0 ? 100 : 0,
@@ -509,6 +520,13 @@ export async function getHubGmvRangeRevenueChurn(input: {
     ),
   }));
   const summary = summarizeHubGmvRangePeriod(monthly);
+  const publicMonthly = monthly.map((month) => ({
+    ...month,
+    ranges: month.ranges.map((range) => {
+      const { organizationIds: _organizationIds, churnOrganizationIds: _churnOrganizationIds, ...values } = range;
+      return values;
+    }),
+  }));
   const churnMonth = hub.months[endIndex].key;
   const baseMonth = hub.months[endIndex - 1].key;
   return {
@@ -520,7 +538,7 @@ export async function getHubGmvRangeRevenueChurn(input: {
     channel,
     plans: allPlans,
     months,
-    monthly,
+    monthly: publicMonthly,
     ranges: summary.ranges,
     totals: summary.totals,
   };

@@ -1212,3 +1212,6 @@
 - [x] Distribuição por faixa de GMV: substituir médias mensais por valores totais somados no período
 - [x] Distribuição por faixa de GMV: calcular %GMV, %faturamento e %churn sobre os totais acumulados do período
 - [x] Atualizar rótulos, explicações e testes para a visualização acumulada
+- [x] Distribuição por faixa de GMV: substituir organizações-mês por organizações únicas em cada faixa no período filtrado
+- [x] Distribuição por faixa de GMV: deduplicar organizações entre faixas na linha Total
+- [x] Atualizar rótulos, explicações e testes para contagem única por faixa e total geral

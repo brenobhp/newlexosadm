@@ -948,7 +948,7 @@ export default function Analytics() {
                   )}
                   {gmvRangeRevenueChurn?.totals && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Totais acumulados" : "Valores do mês"} da base anterior ao churn. Percentuais usam os totais somados do período.
+                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Totais acumulados" : "Valores do mês"} da base anterior ao churn. Organizações são únicas por faixa; o Total é deduplicado entre faixas. Percentuais usam os totais somados do período.
                     </p>
                   )}
                 </div>
@@ -1031,7 +1031,7 @@ export default function Analytics() {
                     <thead>
                       <tr className="border-b">
                         <th className="text-left py-2 font-medium">Faixa de GMV</th>
-                        <th className="text-right py-2 font-medium">{gmvRangeRevenueChurn.monthly.length > 1 ? "Organizações-mês" : "Organizações"}</th>
+                        <th className="text-right py-2 font-medium">Organizações únicas</th>
                         <th className="text-right py-2 font-medium">GMV{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulado" : ""}</th>
                         <th className="text-right py-2 font-medium">% GMV</th>
                         <th className="text-right py-2 font-medium">Base{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulada" : ""}</th>

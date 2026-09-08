@@ -142,16 +142,16 @@ describe("HUB churn by plan", () => {
         key: "02/2026",
         label: "FEV/2026",
         ranges: [
-          { range: "1K - 100K", openingRevenue: 400, churnRevenue: 100, churnRevenuePercent: 25, openingOrganizations: 2, churnOrganizations: 1, gmvTotal: 4_000 },
-          { range: "100K - 200K", openingRevenue: 600, churnRevenue: 0, churnRevenuePercent: 0, openingOrganizations: 3, churnOrganizations: 0, gmvTotal: 6_000 },
+          { range: "1K - 100K", openingRevenue: 400, churnRevenue: 100, churnRevenuePercent: 25, openingOrganizations: 2, churnOrganizations: 1, gmvTotal: 4_000, organizationIds: ["a", "b"], churnOrganizationIds: ["a"] },
+          { range: "100K - 200K", openingRevenue: 600, churnRevenue: 0, churnRevenuePercent: 0, openingOrganizations: 3, churnOrganizations: 0, gmvTotal: 6_000, organizationIds: ["c", "d", "e"], churnOrganizationIds: [] },
         ],
       },
       {
         key: "03/2026",
         label: "MAR/2026",
         ranges: [
-          { range: "1K - 100K", openingRevenue: 200, churnRevenue: 100, churnRevenuePercent: 50, openingOrganizations: 1, churnOrganizations: 1, gmvTotal: 2_000 },
-          { range: "100K - 200K", openingRevenue: 800, churnRevenue: 200, churnRevenuePercent: 25, openingOrganizations: 4, churnOrganizations: 1, gmvTotal: 8_000 },
+          { range: "1K - 100K", openingRevenue: 200, churnRevenue: 100, churnRevenuePercent: 50, openingOrganizations: 1, churnOrganizations: 1, gmvTotal: 2_000, organizationIds: ["b"], churnOrganizationIds: ["b"] },
+          { range: "100K - 200K", openingRevenue: 800, churnRevenue: 200, churnRevenuePercent: 25, openingOrganizations: 4, churnOrganizations: 1, gmvTotal: 8_000, organizationIds: ["b", "d", "f", "g"], churnOrganizationIds: ["b"] },
         ],
       },
     ] as any);
@@ -159,7 +159,7 @@ describe("HUB churn by plan", () => {
     expect(firstRange).toMatchObject({
       openingRevenue: 600,
       churnRevenue: 200,
-      openingOrganizations: 3,
+      openingOrganizations: 2,
       churnOrganizations: 2,
       gmvTotal: 6_000,
       gmvSharePercent: 30,
@@ -170,10 +170,12 @@ describe("HUB churn by plan", () => {
       openingRevenue: 2_000,
       churnRevenue: 400,
       churnRevenuePercent: 20,
-      openingOrganizations: 10,
-      churnOrganizations: 3,
+      openingOrganizations: 7,
+      churnOrganizations: 2,
       gmvTotal: 20_000,
     });
+    expect(summary.ranges.reduce((sum, range) => sum + range.openingOrganizations, 0)).toBe(8);
+    expect(summary.totals.openingOrganizations).toBe(7);
   });
 
   it("filters every plan denominator and churn event by the shared channel population", () => {
