@@ -1224,3 +1224,7 @@
 - [x] Criar faixa “Em projeto” antes de “Sem GMV / abaixo de 1K” usando contrato-pai HUB e pedidos
 - [x] Evitar classificar como implantação clientes pequenos com volume baixo estável por mais de um mês
 - [x] Explicar critérios de “Em projeto” na tabela e adicionar testes de regressão
+- [x] Investigar lotes 12–15 da importação de receita contábil que retornaram HTML em vez de JSON
+- [x] Identificar exatamente quais linhas não foram processadas e garantir retomada idempotente
+- [x] Melhorar resiliência e mensagem de erro para timeout, proxy ou resposta não JSON durante importação em lotes
+- [x] Adicionar testes de regressão para falha parcial e retomada da receita contábil

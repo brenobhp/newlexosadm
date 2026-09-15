@@ -1870,6 +1870,36 @@ function normalizeDecimal(value: any): string | null {
   return str;
 }
 
+export function prepareReceitaContabilRows(rows: any[]) {
+  const errors: { line: number; error: string }[] = [];
+  const normalizedByKey = new Map<string, {
+    codigoT: string;
+    clienteNome: string | null;
+    mes: string;
+    ano: number;
+    valor: string | null;
+  }>();
+
+  rows.forEach((row, index) => {
+    const codigoT = String(row.codigo_t || "").trim().toUpperCase();
+    const mes = String(row.mes || "").trim().toUpperCase();
+    const ano = Number(row.ano);
+    if (!codigoT || !mes || !Number.isInteger(ano)) {
+      errors.push({ line: index + 2, error: "Código T, mês e ano são obrigatórios" });
+      return;
+    }
+    normalizedByKey.set(`${codigoT}|${mes}|${ano}`, {
+      codigoT,
+      clienteNome: String(row.cliente_nome || "").trim() || null,
+      mes,
+      ano,
+      valor: normalizeDecimal(row.valor),
+    });
+  });
+
+  return { rows: Array.from(normalizedByKey.values()), errors };
+}
+
 export async function upsertClientes(rows: any[]) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -2097,84 +2127,71 @@ export async function upsertReceitaContabil(rows: any[]) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
-  let inserted = 0;
-  let updated = 0;
-  let clientesCriados = 0;
-  const errors: { line: number; error: string }[] = [];
+  const prepared = prepareReceitaContabilRows(rows);
+  const errors = prepared.errors;
+  const normalizedRows = prepared.rows;
+  if (normalizedRows.length === 0) return { inserted: 0, updated: 0, clientesCriados: 0, errors };
 
-  // Track which codigos we've already checked/created in this batch to avoid repeated queries
-  const checkedClientes = new Set<string>();
-
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    try {
-      if (!row.codigo_t || !row.mes || !row.ano) {
-        errors.push({ line: i + 2, error: "Código T, mês e ano são obrigatórios" });
-        continue;
-      }
-
-      // Auto-cadastrar cliente se não existir na tabela de clientes
-      if (!checkedClientes.has(row.codigo_t)) {
-        checkedClientes.add(row.codigo_t);
-        const existingCliente = await db
-          .select({ codigoT: clientes.codigoT })
-          .from(clientes)
-          .where(eq(clientes.codigoT, row.codigo_t))
-          .limit(1);
-
-        if (existingCliente.length === 0) {
-          await db.insert(clientes).values({
-            codigoT: row.codigo_t,
-            nome: row.cliente_nome || null,
-            nomeFantasia: null,
-            unidade: null,
-            cnpj: null,
-            ativo: "Sim",
-            mrrReal: null,
-          });
-          clientesCriados++;
-        }
-      }
-
-      const existing = await db
-        .select()
-        .from(receitaContabil)
-        .where(
-          and(
-            eq(receitaContabil.codigoT, row.codigo_t),
-            eq(receitaContabil.mes, row.mes),
-            eq(receitaContabil.ano, Number(row.ano))
-          )
-        )
-        .limit(1);
-
-      const valorNormalized = normalizeDecimal(row.valor);
-
-      if (existing.length > 0) {
-        await db
-          .update(receitaContabil)
-          .set({
-            clienteNome: row.cliente_nome || existing[0].clienteNome,
-            valor: valorNormalized,
-          })
-          .where(eq(receitaContabil.id, existing[0].id));
-        updated++;
-      } else {
-        await db.insert(receitaContabil).values({
-          codigoT: row.codigo_t,
-          clienteNome: row.cliente_nome || null,
-          mes: row.mes,
-          ano: Number(row.ano),
-          valor: valorNormalized,
-        });
-        inserted++;
-      }
-    } catch (e: any) {
-      errors.push({ line: i + 2, error: e.message || "Erro desconhecido" });
-    }
+  const codigoTList = Array.from(new Set(normalizedRows.map((row) => row.codigoT)));
+  const existingClientCodes = new Set<string>();
+  for (let index = 0; index < codigoTList.length; index += 400) {
+    const codes = codigoTList.slice(index, index + 400);
+    const found = await db
+      .select({ codigoT: clientes.codigoT })
+      .from(clientes)
+      .where(inArray(clientes.codigoT, codes));
+    found.forEach((row) => existingClientCodes.add(row.codigoT));
   }
 
-  return { inserted, updated, clientesCriados, errors };
+  const clientNameByCode = new Map<string, string | null>();
+  normalizedRows.forEach((row) => {
+    if (!clientNameByCode.has(row.codigoT) || row.clienteNome) clientNameByCode.set(row.codigoT, row.clienteNome);
+  });
+  const missingClients = codigoTList
+    .filter((codigoT) => !existingClientCodes.has(codigoT))
+    .map((codigoT) => ({
+      codigoT,
+      nome: clientNameByCode.get(codigoT) || null,
+      nomeFantasia: null,
+      unidade: null,
+      cnpj: null,
+      ativo: "Sim",
+      mrrReal: null,
+    }));
+  for (let index = 0; index < missingClients.length; index += 300) {
+    await db.insert(clientes).values(missingClients.slice(index, index + 300)).onDuplicateKeyUpdate({
+      set: { nome: sql`COALESCE(nome, VALUES(nome))` },
+    });
+  }
+
+  const years = Array.from(new Set(normalizedRows.map((row) => row.ano)));
+  const existingKeys = new Set<string>();
+  for (let index = 0; index < codigoTList.length; index += 400) {
+    const codes = codigoTList.slice(index, index + 400);
+    const found = await db
+      .select({ codigoT: receitaContabil.codigoT, mes: receitaContabil.mes, ano: receitaContabil.ano })
+      .from(receitaContabil)
+      .where(and(inArray(receitaContabil.codigoT, codes), inArray(receitaContabil.ano, years)));
+    found.forEach((row) => existingKeys.add(`${row.codigoT}|${row.mes}|${row.ano}`));
+  }
+
+  let inserted = 0;
+  let updated = 0;
+  normalizedRows.forEach((row) => {
+    if (existingKeys.has(`${row.codigoT}|${row.mes}|${row.ano}`)) updated++;
+    else inserted++;
+  });
+
+  for (let index = 0; index < normalizedRows.length; index += 300) {
+    await db.insert(receitaContabil).values(normalizedRows.slice(index, index + 300)).onDuplicateKeyUpdate({
+      set: {
+        clienteNome: sql`COALESCE(NULLIF(VALUES(cliente_nome), ''), cliente_nome)`,
+        valor: sql`VALUES(valor)`,
+      },
+    });
+  }
+
+  return { inserted, updated, clientesCriados: missingClients.length, errors };
 }
 
 export async function upsertOrganizacoes(rows: any[]) {

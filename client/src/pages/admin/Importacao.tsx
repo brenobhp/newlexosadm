@@ -47,12 +47,13 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { runImportBatches, type ImportBatchError, type ImportEntry } from "@shared/importBatchRunner";
 
 type ImportResult = {
   inserted: number;
   updated: number;
   clientesCriados?: number;
-  errors: { line: number; error: string }[];
+  errors: ImportBatchError[];
 };
 
 // Column mappings for each entity
@@ -323,6 +324,8 @@ function ImportTab({
   const [mappedRows, setMappedRows] = useState<any[]>([]);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [isImporting, setIsImporting] = useState(false);
+  const [failedImportEntries, setFailedImportEntries] = useState<ImportEntry<any>[]>([]);
+  const [importProgress, setImportProgress] = useState<{ completed: number; total: number } | null>(null);
   // Manual column overrides: header index → target field key
   const [columnOverrides, setColumnOverrides] = useState<Record<number, string>>({});
 
@@ -408,13 +411,11 @@ function ImportTab({
     }
   };
 
-  const handleImport = async () => {
-    if (mappedRows.length === 0) return;
+  const executeImport = async (entries: ImportEntry<any>[], mergePrevious = false) => {
+    if (entries.length === 0) return;
     setIsImporting(true);
+    setImportProgress({ completed: 0, total: Math.ceil(entries.length / (entity === "receitaContabil" ? 250 : 500)) });
     try {
-      const BATCH_SIZE = 500;
-      const totalResult: ImportResult = { inserted: 0, updated: 0, errors: [] };
-
       const getMutation = () => {
         switch (entity) {
           case "clientes": return importClientes;
@@ -428,55 +429,44 @@ function ImportTab({
       };
 
       const mutation = getMutation();
-
-      // Transform rows for ERP entity (need tenantId as number, nome as string)
-      let processedRows = mappedRows;
-      if (entity === "erpIntegracoes") {
-        processedRows = mappedRows
-          .filter((r: any) => r.tenant_id && r.nome)
-          .map((r: any) => ({
-            tenantId: parseInt(r.tenant_id, 10),
-            nome: r.nome.trim(),
-          }))
-          .filter((r: any) => !isNaN(r.tenantId));
-      }
-
-      const totalBatches = Math.ceil(processedRows.length / BATCH_SIZE);
-
-      for (let i = 0; i < totalBatches; i++) {
-        const batch = processedRows.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
-        const batchOffset = i * BATCH_SIZE;
-        try {
-          const res: any = await mutation.mutateAsync({ rows: batch });
-          totalResult.inserted += res.inserted || 0;
-          totalResult.updated += res.updated || 0;
-          // Adjust error line numbers to reflect original position
-          if (res.errors && Array.isArray(res.errors)) {
-            res.errors.forEach((err: any) => {
-              totalResult.errors.push({ line: err.line + batchOffset, error: err.error });
-            });
-          }
-        } catch (e: any) {
-          // If entire batch fails, record it
-          totalResult.errors.push({ line: batchOffset + 1, error: `Lote ${i + 1} falhou: ${e.message}` });
-        }
-        // Show progress
-        if (totalBatches > 1) {
-          toast.info(`Processando lote ${i + 1} de ${totalBatches}...`);
-        }
-      }
-
+      const output = await runImportBatches({
+        entries,
+        batchSize: entity === "receitaContabil" ? 250 : 500,
+        importBatch: async (rows) => mutation.mutateAsync({ rows }) as any,
+        onProgress: (completed, total) => setImportProgress({ completed, total }),
+      });
+      const previousNonRetriableErrors = mergePrevious ? (result?.errors || []).filter((error) => !error.retriable) : [];
+      const totalResult: ImportResult = {
+        inserted: (mergePrevious ? result?.inserted || 0 : 0) + output.result.inserted,
+        updated: (mergePrevious ? result?.updated || 0 : 0) + output.result.updated,
+        clientesCriados: (mergePrevious ? result?.clientesCriados || 0 : 0) + output.result.clientesCriados,
+        errors: [...previousNonRetriableErrors, ...output.result.errors],
+      };
+      setFailedImportEntries(output.failedEntries);
       setResult(totalResult);
-      if (totalResult.errors.length === 0) {
+      if (output.failedEntries.length === 0 && totalResult.errors.length === 0) {
         toast.success(`Importação concluída: ${totalResult.inserted} inseridos, ${totalResult.updated} atualizados`);
       } else {
-        toast.warning(`Importação com erros: ${totalResult.errors.length} erros encontrados`);
+        toast.warning(`${output.failedEntries.length} registros aguardam retentativa; ${totalResult.errors.length} erro(s) exibido(s)`);
       }
     } catch (e: any) {
       toast.error(e.message || "Erro ao importar dados");
     } finally {
       setIsImporting(false);
+      setImportProgress(null);
     }
+  };
+
+  const handleImport = async () => {
+    let processedRows = mappedRows;
+    if (entity === "erpIntegracoes") {
+      processedRows = mappedRows
+        .filter((r: any) => r.tenant_id && r.nome)
+        .map((r: any) => ({ tenantId: parseInt(r.tenant_id, 10), nome: r.nome.trim() }))
+        .filter((r: any) => !isNaN(r.tenantId));
+    }
+    setFailedImportEntries([]);
+    await executeImport(processedRows.map((row, index) => ({ row, line: index + 1 })), false);
   };
 
   const handleReset = () => {
@@ -484,6 +474,8 @@ function ImportTab({
     setPreview(null);
     setMappedRows([]);
     setResult(null);
+    setFailedImportEntries([]);
+    setImportProgress(null);
     setColumnOverrides({});
   };
 
@@ -797,6 +789,12 @@ function ImportTab({
               Cancelar
             </Button>
           </div>
+          {importProgress && (
+            <div className="space-y-1">
+              <Progress value={(importProgress.completed / Math.max(importProgress.total, 1)) * 100} />
+              <p className="text-xs text-muted-foreground">Lote {importProgress.completed} de {importProgress.total}</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -844,12 +842,25 @@ function ImportTab({
                   <TableBody>
                     {result.errors.map((err, i) => (
                       <TableRow key={i} className="hover:bg-transparent">
-                        <TableCell className="text-xs font-mono">{err.line}</TableCell>
+                        <TableCell className="text-xs font-mono">
+                          {err.endLine && err.endLine !== err.line ? `${err.line}–${err.endLine}` : err.line}
+                        </TableCell>
                         <TableCell className="text-xs text-destructive">{err.error}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
+              </div>
+            )}
+            {failedImportEntries.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3">
+                <p className="text-xs text-amber-900">
+                  {failedImportEntries.length} registros não confirmados. Retentativa reaplica somente eles; upsert evita duplicidades.
+                </p>
+                <Button size="sm" onClick={() => executeImport(failedImportEntries, true)} disabled={isImporting}>
+                  {isImporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+                  Repetir registros com falha
+                </Button>
               </div>
             )}
           </div>
