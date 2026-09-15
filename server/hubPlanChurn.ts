@@ -49,6 +49,7 @@ export type HubGmvRangeMonthlyResult = {
 };
 
 const GMV_RANGES = [
+  { range: "Em projeto", min: Number.NEGATIVE_INFINITY, max: Number.NEGATIVE_INFINITY },
   { range: "Sem GMV / abaixo de 1K", min: 0, max: 1_000 },
   { range: "1K - 100K", min: 1_000, max: 100_000 },
   { range: "100K - 200K", min: 100_000, max: 200_000 },
@@ -65,6 +66,29 @@ const GMV_RANGES = [
 function numberValue(value: unknown) {
   const parsed = Number(value || 0);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export type HubProjectStageInput = {
+  gmv: number;
+  contractAgeMonths: number | null;
+  orders: number;
+  previousOrders: number;
+};
+
+export function isHubProjectStage({
+  gmv,
+  contractAgeMonths,
+  orders,
+  previousOrders,
+}: HubProjectStageInput) {
+  if (gmv >= 1_000 || contractAgeMonths === null || contractAgeMonths < 1 || contractAgeMonths > 6) return false;
+  if (contractAgeMonths <= 3) return true;
+  if (orders <= 0) return true;
+  if (orders > 10) return false;
+  const stableLowVolume = previousOrders > 0
+    && previousOrders <= 10
+    && Math.min(orders, previousOrders) / Math.max(orders, previousOrders) >= 0.5;
+  return !stableLowVolume;
 }
 
 function effectiveStart(contract: HubPlanContract) {
@@ -282,7 +306,7 @@ function previousMonthKey(key: string) {
 }
 
 function rangeForGmv(value: number) {
-  return GMV_RANGES.find((range) => value >= range.min && value < range.max)?.range || null;
+  return GMV_RANGES.find((range) => range.range !== "Em projeto" && value >= range.min && value < range.max)?.range || null;
 }
 
 export function buildHubGmvRangeRevenueChurn(
@@ -291,6 +315,7 @@ export function buildHubGmvRangeRevenueChurn(
   gmvOrRangeByOrganization: Map<string, number | string>,
   factor = 1,
   includeRow: (row: BillingMatrixRow) => boolean = () => true,
+  projectOrganizationIds = new Set<string>(),
 ) {
   const ranges = new Map(GMV_RANGES.map((range) => [range.range, {
     range: range.range,
@@ -307,9 +332,12 @@ export function buildHubGmvRangeRevenueChurn(
     if (!includeRow(row)) continue;
     const rawGmvOrRange = gmvOrRangeByOrganization.get(row.id);
     const gmv = typeof rawGmvOrRange === "number" ? rawGmvOrRange : 0;
-    const range = typeof rawGmvOrRange === "string"
+    const defaultRange = typeof rawGmvOrRange === "string"
       ? rawGmvOrRange
       : rangeForGmv(gmv) || "Sem GMV / abaixo de 1K";
+    const range = projectOrganizationIds.has(row.id) && defaultRange === "Sem GMV / abaixo de 1K"
+      ? "Em projeto"
+      : defaultRange;
     if (!ranges.has(range)) continue;
     const openingRevenue = effectiveMrrAtMonth(row.cells, row.contractValues, position - 1, factor);
     if (openingRevenue <= 0) continue;
@@ -426,6 +454,10 @@ export async function getHubGmvRangeRevenueChurn(input: {
   ));
   const positions = Array.from({ length: endIndex - startIndex + 1 }, (_, offset) => startIndex + offset);
   const baseMonths = Array.from(new Set(positions.map((position) => hub.months[position - 1].key)));
+  const activityMonths = Array.from(new Set([
+    ...baseMonths,
+    ...baseMonths.map(previousMonthKey).filter((month): month is string => Boolean(month)),
+  ]));
 
   const erpFilter = input.erpFilter;
   const hasErpFilter = Boolean(erpFilter && erpFilter.length > 0);
@@ -435,12 +467,15 @@ export async function getHubGmvRangeRevenueChurn(input: {
     ? sql`AND EXISTS (SELECT 1 FROM erp_integracoes e WHERE e.tenant_id = g.tenant_id AND e.nome IN (${sql.join(erpFilter!.map((erp) => sql`${erp}`), sql`, `)}))`
     : sql``;
   const gmvResult = await db.execute(sql`
-    SELECT o.organizacao_id, g.competencia, SUM(g.gmv) AS gmv
+    SELECT o.organizacao_id, g.competencia, SUM(g.gmv) AS gmv, SUM(g.orders) AS orders
     FROM (
-      SELECT vd.tenant_id, DATE_FORMAT(vd.dia, '%m/%Y') AS competencia, SUM(vd.gmv_total_rateado) AS gmv
+      SELECT
+        vd.tenant_id,
+        DATE_FORMAT(vd.dia, '%m/%Y') AS competencia,
+        SUM(vd.gmv_total_rateado) AS gmv,
+        SUM(vd.pedidos) AS orders
       FROM vendas_diarias vd
-      WHERE DATE_FORMAT(vd.dia, '%m/%Y') IN (${sql.join(baseMonths.map((month) => sql`${month}`), sql`, `)})
-        AND vd.gmv_total_rateado > 0
+      WHERE DATE_FORMAT(vd.dia, '%m/%Y') IN (${sql.join(activityMonths.map((month) => sql`${month}`), sql`, `)})
         AND vd.tenant_id NOT IN (SELECT tenant_id FROM test_tenants)
       GROUP BY vd.tenant_id, DATE_FORMAT(vd.dia, '%m/%Y')
     ) g
@@ -454,10 +489,13 @@ export async function getHubGmvRangeRevenueChurn(input: {
     GROUP BY o.organizacao_id, g.competencia
   `);
   const gmvByMonthOrganization = new Map<string, Map<string, number>>();
+  const ordersByMonthOrganization = new Map<string, Map<string, number>>();
   for (const record of ((gmvResult as any)[0] || [])) {
     const month = String(record.competencia || "");
     if (!gmvByMonthOrganization.has(month)) gmvByMonthOrganization.set(month, new Map());
+    if (!ordersByMonthOrganization.has(month)) ordersByMonthOrganization.set(month, new Map());
     gmvByMonthOrganization.get(month)!.set(String(record.organizacao_id), numberValue(record.gmv));
+    ordersByMonthOrganization.get(month)!.set(String(record.organizacao_id), numberValue(record.orders));
   }
   const eligibleOrganizations = new Set<string>();
   if (hasErpFilter) {
@@ -495,15 +533,35 @@ export async function getHubGmvRangeRevenueChurn(input: {
       )))
   )).sort((left, right) => left.localeCompare(right, "pt-BR"));
   const factor = input.tipoFaturamento === "liquido" ? await getFatorLiquido() : 1;
-  const monthly: HubGmvRangeMonthlyResult[] = positions.map((position) => ({
-    key: hub.months[position].key,
-    label: hub.months[position].label,
-    ranges: buildHubGmvRangeRevenueChurn(
-      hub,
-      position,
-      gmvByMonthOrganization.get(hub.months[position - 1].key) || new Map(),
-      factor,
-      (row) => {
+  const monthly: HubGmvRangeMonthlyResult[] = positions.map((position) => {
+    const baseMonth = hub.months[position - 1].key;
+    const previousMonth = previousMonthKey(baseMonth);
+    const baseIndex = monthKeyToIndex(baseMonth);
+    const projectOrganizationIds = new Set(hub.rows.filter((row) => {
+      const firstContractIndex = row.codes
+        .flatMap((code) => contractsByCode.get(code) || [])
+        .map(effectiveStart)
+        .filter((value): value is number => value !== null)
+        .sort((left, right) => left - right)[0] ?? null;
+      const contractAgeMonths = firstContractIndex === null || baseIndex === null
+        ? null
+        : baseIndex - firstContractIndex + 1;
+      return isHubProjectStage({
+        gmv: gmvByMonthOrganization.get(baseMonth)?.get(row.id) || 0,
+        contractAgeMonths,
+        orders: ordersByMonthOrganization.get(baseMonth)?.get(row.id) || 0,
+        previousOrders: previousMonth ? ordersByMonthOrganization.get(previousMonth)?.get(row.id) || 0 : 0,
+      });
+    }).map((row) => row.id));
+    return {
+      key: hub.months[position].key,
+      label: hub.months[position].label,
+      ranges: buildHubGmvRangeRevenueChurn(
+        hub,
+        position,
+        gmvByMonthOrganization.get(baseMonth) || new Map(),
+        factor,
+        (row) => {
         if (hasErpFilter && !eligibleOrganizations.has(row.id)) return false;
         if (channel !== "ALL" && (channelByOrganization.get(row.id) || "INBOUND") !== channel) return false;
         if (selectedPlans.size > 0) {
@@ -516,9 +574,11 @@ export async function getHubGmvRangeRevenueChurn(input: {
           if (!selectedPlans.has(plan)) return false;
         }
         return true;
-      },
-    ),
-  }));
+        },
+        projectOrganizationIds,
+      ),
+    };
+  });
   const summary = summarizeHubGmvRangePeriod(monthly);
   const publicMonthly = monthly.map((month) => ({
     ...month,

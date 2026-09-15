@@ -948,7 +948,7 @@ export default function Analytics() {
                   )}
                   {gmvRangeRevenueChurn?.totals && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Totais acumulados" : "Valores do mês"} da base anterior ao churn. Organizações são únicas por faixa; o Total é deduplicado entre faixas. Percentuais usam os totais somados do período.
+                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Totais acumulados" : "Valores do mês"} da base anterior ao churn. “Em projeto” separa organizações com GMV abaixo de R$ 1 mil nos 3 primeiros meses de contrato; do 4º ao 6º mês, exige zero pedidos ou até 10 pedidos sem estabilidade frente ao mês anterior. Organizações são únicas por faixa; o Total é deduplicado entre faixas.
                     </p>
                   )}
                 </div>

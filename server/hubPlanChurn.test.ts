@@ -4,6 +4,7 @@ import { monthKeyToIndex } from "./faturamentoMatrix";
 import {
   buildHubGmvRangeRevenueChurn,
   buildHubPlanChurnSeries,
+  isHubProjectStage,
   selectHubPlanAtMonth,
   summarizeHubGmvRangePeriod,
   type HubPlanContract,
@@ -117,6 +118,45 @@ describe("HUB churn by plan", () => {
     expect(withoutGmv).toMatchObject({ openingRevenue: 200, churnRevenue: 200, openingOrganizations: 1, churnOrganizations: 1 });
     expect(ranges.reduce((sum, range) => sum + range.openingRevenue, 0)).toBe(500);
     expect(ranges.reduce((sum, range) => sum + range.churnRevenue, 0)).toBe(200);
+  });
+
+  it("separates project-stage organizations from the low-GMV range", () => {
+    const matrix = {
+      months,
+      rows: [
+        { id: "project", cells: [{ kind: "active", faturamento: 200 }, { kind: "churn", faturamento: 0 }], contractValues: [200, 0] },
+        { id: "small-stable", cells: [{ kind: "active", faturamento: 300 }, { kind: "active", faturamento: 300 }], contractValues: [300, 300] },
+      ],
+    } as any;
+    const ranges = buildHubGmvRangeRevenueChurn(
+      matrix,
+      1,
+      new Map([["project", 0], ["small-stable", 500]]),
+      1,
+      () => true,
+      new Set(["project"]),
+    );
+    expect(ranges.find((range) => range.range === "Em projeto")).toMatchObject({
+      openingRevenue: 200,
+      churnRevenue: 200,
+      openingOrganizations: 1,
+      churnOrganizations: 1,
+    });
+    expect(ranges.find((range) => range.range === "Sem GMV / abaixo de 1K")).toMatchObject({
+      openingRevenue: 300,
+      churnRevenue: 0,
+      openingOrganizations: 1,
+      churnOrganizations: 0,
+    });
+  });
+
+  it("identifies implementation using contract age, zero orders and unstable test volume", () => {
+    expect(isHubProjectStage({ gmv: 900, contractAgeMonths: 3, orders: 200, previousOrders: 0 })).toBe(true);
+    expect(isHubProjectStage({ gmv: 0, contractAgeMonths: 5, orders: 0, previousOrders: 100 })).toBe(true);
+    expect(isHubProjectStage({ gmv: 400, contractAgeMonths: 5, orders: 3, previousOrders: 0 })).toBe(true);
+    expect(isHubProjectStage({ gmv: 400, contractAgeMonths: 5, orders: 4, previousOrders: 5 })).toBe(false);
+    expect(isHubProjectStage({ gmv: 0, contractAgeMonths: 7, orders: 0, previousOrders: 0 })).toBe(false);
+    expect(isHubProjectStage({ gmv: 2_000, contractAgeMonths: 2, orders: 1, previousOrders: 0 })).toBe(false);
   });
 
   it("converts revenue values to net while preserving the churn percentage", () => {

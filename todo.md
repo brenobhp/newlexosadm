@@ -1215,3 +1215,12 @@
 - [x] Distribuição por faixa de GMV: substituir organizações-mês por organizações únicas em cada faixa no período filtrado
 - [x] Distribuição por faixa de GMV: deduplicar organizações entre faixas na linha Total
 - [x] Atualizar rótulos, explicações e testes para contagem única por faixa e total geral
+- [x] Gerar Excel com todos os contatos externos das organizações listadas em TenantscomMelisemautenticação.xlsx
+- [x] Relacionar tenant, organização e clientes vinculados sem usar contatos internos
+- [x] Validar tenants sem organização, organizações sem contato e duplicidades de contatos
+- [x] Verificar quais tenants de TenantscomMelisemautenticação.xlsx estão em churn, cancelados, em aviso prévio ou ativos
+- [x] Validar mês e valor de churn dos casos encontrados pelas regras consolidadas das matrizes HUB/ERP
+- [x] Auditar churns da faixa “Sem GMV / abaixo de 1K” por idade contratual e histórico mensal de pedidos
+- [x] Criar faixa “Em projeto” antes de “Sem GMV / abaixo de 1K” usando contrato-pai HUB e pedidos
+- [x] Evitar classificar como implantação clientes pequenos com volume baixo estável por mais de um mês
+- [x] Explicar critérios de “Em projeto” na tabela e adicionar testes de regressão
