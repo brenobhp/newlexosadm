@@ -4,9 +4,11 @@ import {
   buildDuplicateExclusionSQL,
   getDb,
   getExcecoesCompetenciaSet,
+  getReleasedCompetenceKeys,
 } from "./db";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { isAnalyticsActiveCell } from "../shared/analyticsActivity";
+import { competenciaBrToKey, competenciaMesAnoToKey } from "../shared/competenciaPublicacao";
 
 export type BillingSegment = "HUB" | "ERP";
 export type BillingCellKind =
@@ -594,6 +596,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
   const db = await getDb();
   if (!db) return { segment, months: [], rows: [] as BillingMatrixRow[] };
 
+  const releasedKeys = await getReleasedCompetenceKeys();
   const exceptionSet = await getExcecoesCompetenciaSet();
   const competenciaExpr = buildCompetenciaEfetivaSQL(exceptionSet);
   const duplicateExclusion = buildDuplicateExclusionSQL("tf");
@@ -708,20 +711,23 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
 
   const monthIndexes = new Set<number>();
   for (const row of billingRows) {
-    const index = monthKeyToIndex(row.competencia);
+    const key = competenciaBrToKey(row.competencia);
+    const index = releasedKeys.has(key || "") ? monthKeyToIndex(row.competencia) : null;
     if (index !== null) monthIndexes.add(index);
   }
   for (const row of revenueRows) {
-    const index = monthKeyToIndex(monthFromRevenue(row.mes, row.ano));
+    const key = competenciaMesAnoToKey(row.mes, row.ano);
+    const index = releasedKeys.has(key || "") ? monthKeyToIndex(monthFromRevenue(row.mes, row.ano)) : null;
     if (index !== null) monthIndexes.add(index);
   }
   for (const row of gmvRows) {
-    const index = monthKeyToIndex(row.periodo);
+    const key = competenciaBrToKey(row.periodo);
+    const index = releasedKeys.has(key || "") ? monthKeyToIndex(row.periodo) : null;
     if (index !== null) monthIndexes.add(index);
   }
 
   const firstMonth = 2026 * 12;
-  const lastMonth = Math.max(firstMonth, ...monthIndexes);
+  const lastMonth = Math.max(firstMonth - 1, ...monthIndexes);
   const months = Array.from({ length: lastMonth - firstMonth + 1 }, (_, offset) => {
     const index = firstMonth + offset;
     return { key: monthIndexToKey(index), label: monthIndexToLabel(index), index };

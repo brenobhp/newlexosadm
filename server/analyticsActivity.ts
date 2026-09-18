@@ -8,6 +8,10 @@ type Segment = "HUB" | "ERP";
 
 let matrixCache: { expiresAt: number; promise: Promise<{ hub: MatrixData; erp: MatrixData }> } | null = null;
 
+export function invalidateAnalyticsMatricesCache() {
+  matrixCache = null;
+}
+
 export async function getAnalyticsMatrices() {
   if (matrixCache && matrixCache.expiresAt > Date.now()) return matrixCache.promise;
   const promise = Promise.all([

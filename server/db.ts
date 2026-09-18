@@ -13,10 +13,20 @@ import {
   unidadesVenda,
   contatosInternos,
   contatosInternosClientes,
+  competenciasPublicacao,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { classifyOrganizationChannel, normalizeOrganizationChannel, type OrganizationChannel } from "../shared/organizationChannel";
+import {
+  COMPETENCIA_START_KEY,
+  MESES_ABREV,
+  competenciaBrToKey,
+  competenciaKey,
+  competenciaKeyToBr,
+  competenciaLabel,
+  competenciaMesAnoToKey,
+} from "../shared/competenciaPublicacao";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -30,6 +40,145 @@ export async function getDb() {
     }
   }
   return _db;
+}
+
+export type CompetenciaPublicacaoStatus = {
+  key: string;
+  ano: number;
+  mes: number;
+  label: string;
+  liberado: boolean;
+  faturamentoRegistros: number;
+  receitaRegistros: number;
+  vendasRegistros: number;
+  updatedAt: string | null;
+};
+
+export async function getReleasedCompetenceKeys(): Promise<Set<string>> {
+  const db = await getDb();
+  if (!db) return new Set();
+  const rows = await db
+    .select({ ano: competenciasPublicacao.ano, mes: competenciasPublicacao.mes })
+    .from(competenciasPublicacao)
+    .where(eq(competenciasPublicacao.liberado, true));
+  return new Set(rows.map((row) => competenciaKey(row.ano, row.mes)));
+}
+
+export async function getLatestReleasedCompetence(): Promise<{
+  key: string;
+  compet: string;
+  ano: number;
+  mes: number;
+} | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db
+    .select({ ano: competenciasPublicacao.ano, mes: competenciasPublicacao.mes })
+    .from(competenciasPublicacao)
+    .where(eq(competenciasPublicacao.liberado, true))
+    .orderBy(desc(competenciasPublicacao.ano), desc(competenciasPublicacao.mes))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  const key = competenciaKey(row.ano, row.mes);
+  return { key, compet: competenciaKeyToBr(key)!, ano: row.ano, mes: row.mes };
+}
+
+export async function getCompetenciasPublicacaoStatus(): Promise<CompetenciaPublicacaoStatus[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db.execute(sql.raw(`
+    SELECT
+      fontes.competencia,
+      SUM(fontes.faturamento_registros) AS faturamento_registros,
+      SUM(fontes.receita_registros) AS receita_registros,
+      SUM(fontes.vendas_registros) AS vendas_registros,
+      MAX(cp.liberado) AS liberado,
+      MAX(cp.updated_at) AS updated_at
+    FROM (
+      SELECT CONCAT(SUBSTRING(compet, 4, 4), '-', SUBSTRING(compet, 1, 2)) AS competencia,
+        COUNT(*) AS faturamento_registros, 0 AS receita_registros, 0 AS vendas_registros
+      FROM totvs_faturamento
+      WHERE compet REGEXP '^[0-9]{2}/[0-9]{4}$'
+      GROUP BY compet
+      UNION ALL
+      SELECT CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0')),
+        0, COUNT(*), 0
+      FROM receita_contabil
+      WHERE FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') > 0
+      GROUP BY ano, mes
+      UNION ALL
+      SELECT DATE_FORMAT(dia, '%Y-%m'), 0, 0, COUNT(*)
+      FROM vendas_diarias
+      GROUP BY DATE_FORMAT(dia, '%Y-%m')
+      UNION ALL
+      SELECT CONCAT(ano, '-', LPAD(mes, 2, '0')), 0, 0, 0
+      FROM competencias_publicacao
+    ) fontes
+    LEFT JOIN competencias_publicacao cp
+      ON cp.ano = CAST(SUBSTRING(fontes.competencia, 1, 4) AS UNSIGNED)
+      AND cp.mes = CAST(SUBSTRING(fontes.competencia, 6, 2) AS UNSIGNED)
+    WHERE fontes.competencia >= '${COMPETENCIA_START_KEY}'
+    GROUP BY fontes.competencia
+    ORDER BY fontes.competencia DESC
+  `));
+  return (((result as any)[0] || []) as any[]).map((row) => {
+    const [ano, mes] = String(row.competencia).split("-").map(Number);
+    return {
+      key: competenciaKey(ano, mes),
+      ano,
+      mes,
+      label: competenciaLabel(ano, mes),
+      liberado: Number(row.liberado || 0) === 1,
+      faturamentoRegistros: Number(row.faturamento_registros || 0),
+      receitaRegistros: Number(row.receita_registros || 0),
+      vendasRegistros: Number(row.vendas_registros || 0),
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+    };
+  });
+}
+
+export async function setCompetenciaPublicacao(input: {
+  ano: number;
+  mes: number;
+  liberado: boolean;
+  atualizadoPor?: number;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.insert(competenciasPublicacao).values({
+    ano: input.ano,
+    mes: input.mes,
+    liberado: input.liberado,
+    atualizadoPor: input.atualizadoPor,
+  }).onDuplicateKeyUpdate({
+    set: {
+      liberado: input.liberado,
+      atualizadoPor: input.atualizadoPor,
+      updatedAt: new Date(),
+    },
+  });
+  if (input.liberado) {
+    await db.execute(sql`
+      UPDATE competencias_publicacao
+      SET liberado = true, atualizado_por = ${input.atualizadoPor || null}
+      WHERE ano < ${input.ano} OR (ano = ${input.ano} AND mes <= ${input.mes})
+    `);
+  } else {
+    await db.execute(sql`
+      UPDATE competencias_publicacao
+      SET liberado = false, atualizado_por = ${input.atualizadoPor || null}
+      WHERE ano > ${input.ano} OR (ano = ${input.ano} AND mes >= ${input.mes})
+    `);
+  }
+  return { key: competenciaKey(input.ano, input.mes), liberado: input.liberado };
+}
+
+export async function isRequestedCompetenceReleased(compet: string | undefined): Promise<boolean> {
+  if (!compet) return true;
+  const key = competenciaBrToKey(compet) || compet;
+  const released = await getReleasedCompetenceKeys();
+  return released.has(key);
 }
 
 // ========== IMPOSTOS HELPER ==========
@@ -204,6 +353,17 @@ export async function getClientesList(params: ClienteListParams) {
   const page = params.page || 1;
   const pageSize = params.pageSize || 50;
   const offset = (page - 1) * pageSize;
+  const releasedKeys = await getReleasedCompetenceKeys();
+  const latestReleasedKey = Array.from(releasedKeys).sort().at(-1) || null;
+  const requestedCompetKey = competenciaBrToKey(params.fatCompet);
+  const selectedCompetKey = requestedCompetKey && releasedKeys.has(requestedCompetKey) ? requestedCompetKey : latestReleasedKey;
+  const latestReleasedCompet = selectedCompetKey ? competenciaKeyToBr(selectedCompetKey) : null;
+  const latestReleasedMes = selectedCompetKey ? Number(selectedCompetKey.slice(5, 7)) : null;
+  const latestReleasedAno = selectedCompetKey ? Number(selectedCompetKey.slice(0, 4)) : null;
+  const latestReleasedMesAbrev = latestReleasedMes ? MESES_ABREV[latestReleasedMes - 1] : null;
+  const latestReleasedLastDay = latestReleasedAno && latestReleasedMes
+    ? new Date(Date.UTC(latestReleasedAno, latestReleasedMes, 0)).toISOString().slice(0, 10)
+    : "2000-01-01";
 
   // Build WHERE clause
   let whereClause = sql`1=1`;
@@ -259,22 +419,13 @@ export async function getClientesList(params: ClienteListParams) {
         SELECT 1 FROM totvs_faturamento tf_a
         JOIN planos p_tfa ON p_tfa.codigo_produto = tf_a.produto
         WHERE tf_a.cliente_fatu = c.codigo_t
-        AND tf_a.compet = (
-          SELECT tf_max.compet FROM totvs_faturamento tf_max
-          JOIN planos p_max ON p_max.codigo_produto = tf_max.produto
-          WHERE tf_max.compet IS NOT NULL AND tf_max.compet != ''
-          ORDER BY SUBSTRING(tf_max.compet, 4, 4) DESC, SUBSTRING(tf_max.compet, 1, 2) DESC
-          LIMIT 1
-        )
+        AND tf_a.compet = ${latestReleasedCompet || ""}
       )
       OR EXISTS (
         SELECT 1 FROM receita_contabil rc_a
         WHERE rc_a.codigo_t = c.codigo_t
-        AND (rc_a.mes, rc_a.ano) = (
-          SELECT rc_max.mes, rc_max.ano FROM receita_contabil rc_max
-          ORDER BY rc_max.ano DESC, FIELD(rc_max.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        )
+        AND rc_a.mes = ${latestReleasedMesAbrev || ""}
+        AND rc_a.ano = ${latestReleasedAno || 0}
       )
     )`;
     whereClause = sql`${whereClause} AND ${ativosCondition}`;
@@ -347,25 +498,18 @@ export async function getClientesList(params: ClienteListParams) {
       // Temporal logic: verifica se no último mês de receita o cliente tinha contrato ativo
       whereClause = sql`${whereClause} AND EXISTS (
         SELECT 1 FROM receita_contabil rc_rsc
-        INNER JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult ON rc_rsc.mes = ult.mes AND rc_rsc.ano = ult.ano
-        WHERE rc_rsc.codigo_t = c.codigo_t AND rc_rsc.valor > 0
+        WHERE rc_rsc.codigo_t = c.codigo_t
+        AND rc_rsc.mes = ${latestReleasedMesAbrev || ""}
+        AND rc_rsc.ano = ${latestReleasedAno || 0}
+        AND rc_rsc.valor > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM contratos ct_rsc
         JOIN planos p_rsc ON p_rsc.codigo_produto = ct_rsc.codigo_produto
-        CROSS JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult2
         WHERE ct_rsc.codigo_t = c.codigo_t
-        AND ct_rsc.data_assinatura_item <= LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+        AND ct_rsc.data_assinatura_item <= ${latestReleasedLastDay}
         AND (
           ct_rsc.status_contrato NOT IN ('CANCELADO', 'SUSPENSO')
-          OR ct_rsc.data_situacao > LAST_DAY(CONCAT(ult2.ano, '-', LPAD(FIELD(ult2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01'))
+          OR ct_rsc.data_situacao > ${latestReleasedLastDay}
         )
       )`;
     } else if (params.inconsistencia === 'pedidosSemReceita') {
@@ -375,77 +519,49 @@ export async function getClientesList(params: ClienteListParams) {
       ) AND EXISTS (
         SELECT 1 FROM organizacoes o_psr2
         JOIN vendas_diarias vd_psr ON vd_psr.tenant_id = o_psr2.tenant_id
-        CROSS JOIN (
-          SELECT LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
-          FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_psr
         WHERE o_psr2.codigo_t = c.codigo_t
-        AND DATE_FORMAT(vd_psr.dia, '%Y-%m') >= DATE_FORMAT(ult_psr.ultimo_dia, '%Y-%m')
+        AND DATE_FORMAT(vd_psr.dia, '%Y-%m') = ${selectedCompetKey || ""}
         AND vd_psr.pedidos > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_psr
-        INNER JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_psr2 ON rc_psr.mes = ult_psr2.mes AND rc_psr.ano = ult_psr2.ano
-        WHERE rc_psr.codigo_t = c.codigo_t AND rc_psr.valor > 0
+        WHERE rc_psr.codigo_t = c.codigo_t
+        AND rc_psr.mes = ${latestReleasedMesAbrev || ""}
+        AND rc_psr.ano = ${latestReleasedAno || 0}
+        AND rc_psr.valor > 0
       ) AND EXISTS (
         SELECT 1 FROM contratos ct_psr
         JOIN planos p_psr ON p_psr.codigo_produto = ct_psr.codigo_produto
-        CROSS JOIN (
-          SELECT LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
-          FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_psr3
         WHERE ct_psr.codigo_t = c.codigo_t
-        AND ct_psr.data_assinatura_item <= ult_psr3.ultimo_dia
+        AND ct_psr.data_assinatura_item <= ${latestReleasedLastDay}
       )`;
     } else if (params.inconsistencia === 'faturamentoSemReceita') {
       // Clientes com faturamento no último mês de receita contábil mas sem receita contábil nesse mês
       whereClause = sql`${whereClause} AND EXISTS (
         SELECT 1 FROM totvs_faturamento tf_fsr
         JOIN planos p_fsr ON p_fsr.codigo_produto = tf_fsr.produto
-        CROSS JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_fsr
         WHERE tf_fsr.cliente_fatu = c.codigo_t
-        AND tf_fsr.compet = CONCAT(LPAD(FIELD(ult_fsr.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_fsr.ano)
+        AND tf_fsr.compet = ${latestReleasedCompet || ""}
         AND CAST(tf_fsr.val_total AS DECIMAL(14,2)) > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM receita_contabil rc_fsr
-        INNER JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_fsr2 ON rc_fsr.mes = ult_fsr2.mes AND rc_fsr.ano = ult_fsr2.ano
-        WHERE rc_fsr.codigo_t = c.codigo_t AND rc_fsr.valor > 0
+        WHERE rc_fsr.codigo_t = c.codigo_t
+        AND rc_fsr.mes = ${latestReleasedMesAbrev || ""}
+        AND rc_fsr.ano = ${latestReleasedAno || 0}
+        AND rc_fsr.valor > 0
       )`;
     } else if (params.inconsistencia === 'receitaSemFaturamento') {
       // Clientes com receita contábil no último mês mas sem faturamento nesse mês
       whereClause = sql`${whereClause} AND EXISTS (
         SELECT 1 FROM receita_contabil rc_rsf
-        INNER JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_rsf ON rc_rsf.mes = ult_rsf.mes AND rc_rsf.ano = ult_rsf.ano
-        WHERE rc_rsf.codigo_t = c.codigo_t AND rc_rsf.valor > 0
+        WHERE rc_rsf.codigo_t = c.codigo_t
+        AND rc_rsf.mes = ${latestReleasedMesAbrev || ""}
+        AND rc_rsf.ano = ${latestReleasedAno || 0}
+        AND rc_rsf.valor > 0
       ) AND NOT EXISTS (
         SELECT 1 FROM totvs_faturamento tf_rsf
         JOIN planos p_rsf ON p_rsf.codigo_produto = tf_rsf.produto
-        CROSS JOIN (
-          SELECT mes, ano FROM receita_contabil
-          ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        ) ult_rsf2
         WHERE tf_rsf.cliente_fatu = c.codigo_t
-        AND tf_rsf.compet = CONCAT(LPAD(FIELD(ult_rsf2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ult_rsf2.ano)
+        AND tf_rsf.compet = ${latestReleasedCompet || ""}
         AND CAST(tf_rsf.val_total AS DECIMAL(14,2)) > 0
       )`;
     } else if (params.inconsistencia === 'fatSemOrg') {
@@ -483,17 +599,7 @@ export async function getClientesList(params: ClienteListParams) {
       const fatorDiv = await getFatorLiquido();
       const fatColDiv = params.tipoFaturamento === 'liquido' ? `(CAST(tf_div.val_total AS DECIMAL(14,2)) * ${fatorDiv})` : 'CAST(tf_div.val_total AS DECIMAL(14,2))';
       // Determine the month to compare
-      let compDiv = params.fatCompet || null;
-      if (!compDiv) {
-        const latestRes = await db.execute(sql.raw(`
-          SELECT DISTINCT (${competEfetivaDiv}) as compet_efetiva FROM totvs_faturamento tf
-          JOIN planos p ON p.codigo_produto = tf.produto
-          WHERE (${competEfetivaDiv}) IS NOT NULL AND (${competEfetivaDiv}) != ''
-          ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
-          LIMIT 1
-        `));
-        compDiv = (latestRes as any)[0]?.[0]?.compet_efetiva || null;
-      }
+      const compDiv = latestReleasedCompet;
       if (compDiv) {
         const mesNumDiv = compDiv.split('/')[0];
         const anoDiv = compDiv.split('/')[1];
@@ -680,8 +786,10 @@ export async function getClientesList(params: ClienteListParams) {
     WHERE (${competEfetivaList}) IS NOT NULL AND (${competEfetivaList}) != ''
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
   `));
-  const availableFatMonths: string[] = ((availableMonthsClientResult as any)[0] || []).map((r: any) => r.compet_efetiva).filter(Boolean);
-  const latestCompet = params.fatCompet || availableFatMonths[0] || null;
+  const availableFatMonths: string[] = ((availableMonthsClientResult as any)[0] || [])
+    .map((r: any) => r.compet_efetiva)
+    .filter((compet: string) => releasedKeys.has(competenciaBrToKey(compet) || ""));
+  const latestCompet = latestReleasedCompet;
   const fatorLiq = await getFatorLiquido();
   const fatCol = params.tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiq})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
   let totalReceita = 0;
@@ -827,6 +935,7 @@ export async function getClientesList(params: ClienteListParams) {
 export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return null;
+  const releasedKeys = await getReleasedCompetenceKeys();
   const fatorLiqDetail = await getFatorLiquido();
   const excecoesSetDetail = await getExcecoesCompetenciaSet();
   const competEfetivaDetail = buildCompetenciaEfetivaSQL(excecoesSetDetail);
@@ -845,7 +954,9 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
     GROUP BY compet_efetiva
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
-  const faturamento = ((fatResult as any)[0] || []).map((r: any) => {
+  const faturamento = ((fatResult as any)[0] || [])
+    .filter((r: any) => releasedKeys.has(competenciaBrToKey(r.compet_efetiva) || ""))
+    .map((r: any) => {
     const parts = (r.compet_efetiva || '').split('/');
     const monthNum = parseInt(parts[0] || '0', 10);
     const ano = parseInt(parts[1] || '0', 10);
@@ -867,7 +978,9 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
     GROUP BY compet_efetiva, p.agrupador
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
-  const faturamentoByAgrupador = ((fatByAgrupadorResult as any)[0] || []).map((r: any) => {
+  const faturamentoByAgrupador = ((fatByAgrupadorResult as any)[0] || [])
+    .filter((r: any) => releasedKeys.has(competenciaBrToKey(r.compet_efetiva) || ""))
+    .map((r: any) => {
     const parts = (r.compet_efetiva || '').split('/');
     const monthNum = parseInt(parts[0] || '0', 10);
     const ano = parseInt(parts[1] || '0', 10);
@@ -918,7 +1031,7 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
       GROUP BY DATE_FORMAT(dia, '%Y-%m')
       ORDER BY mes_ano ASC
     `);
-    pedidosHub = ((pedidosResult as any)[0] || []).map((r: any) => {
+    pedidosHub = ((pedidosResult as any)[0] || []).filter((r: any) => releasedKeys.has(String(r.mes_ano || ""))).map((r: any) => {
       const [y, m] = (r.mes_ano || '').split('-');
       return { mes: mesNamesDetail[parseInt(m) - 1] || m, ano: parseInt(y) || 0, quantidade: Number(r.quantidade || 0) };
     });
@@ -929,7 +1042,7 @@ export async function getClienteDetail(codigoT: string, tipoFaturamento: 'liquid
       GROUP BY DATE_FORMAT(dia, '%Y-%m')
       ORDER BY mes_ano ASC
     `);
-    gmvHub = ((gmvResult as any)[0] || []).map((r: any) => {
+    gmvHub = ((gmvResult as any)[0] || []).filter((r: any) => releasedKeys.has(String(r.mes_ano || ""))).map((r: any) => {
       const [y, m] = (r.mes_ano || '').split('-');
       return { mes: mesNamesDetail[parseInt(m) - 1] || m, ano: parseInt(y) || 0, valor: Number(r.valor || 0) };
     });
@@ -961,6 +1074,10 @@ export interface InconsistencyFilterParams {
 export async function getInconsistencyCounts(params?: InconsistencyFilterParams) {
   const db = await getDb();
   if (!db) return { semReceita: 0, semPlanoPrincipal: 0, hubSemTenant: 0, hubSemPedidoColeta: 0 };
+  const latestReleased = await getLatestReleasedCompetence();
+  const latestCompet = latestReleased?.compet || "";
+  const latestMesAbrev = latestReleased ? MESES_ABREV[latestReleased.mes - 1] : "";
+  const latestAno = latestReleased?.ano || 0;
 
   // Build base WHERE clause matching the list filters
   let baseWhere = sql`1=1`;
@@ -990,22 +1107,13 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
         SELECT 1 FROM totvs_faturamento tf_ab
         JOIN planos p_tfab ON p_tfab.codigo_produto = tf_ab.produto
         WHERE tf_ab.cliente_fatu = c.codigo_t
-        AND tf_ab.compet = (
-          SELECT tf_mx.compet FROM totvs_faturamento tf_mx
-          JOIN planos p_mx ON p_mx.codigo_produto = tf_mx.produto
-          WHERE tf_mx.compet IS NOT NULL AND tf_mx.compet != ''
-          ORDER BY SUBSTRING(tf_mx.compet, 4, 4) DESC, SUBSTRING(tf_mx.compet, 1, 2) DESC
-          LIMIT 1
-        )
+        AND tf_ab.compet = ${latestCompet}
       )
       OR EXISTS (
         SELECT 1 FROM receita_contabil rc_ab
         WHERE rc_ab.codigo_t = c.codigo_t
-        AND (rc_ab.mes, rc_ab.ano) = (
-          SELECT rc_mx.mes, rc_mx.ano FROM receita_contabil rc_mx
-          ORDER BY rc_mx.ano DESC, FIELD(rc_mx.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        )
+        AND rc_ab.mes = ${latestMesAbrev}
+        AND rc_ab.ano = ${latestAno}
       )
     )`;
   }
@@ -1247,9 +1355,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
     CROSS JOIN (
-      SELECT mes, ano FROM receita_contabil
-      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-      LIMIT 1
+      SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano
     ) ultimo
     WHERE ${baseWhereNoAtivos}
     AND EXISTS (
@@ -1275,11 +1381,8 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
     CROSS JOIN (
-      SELECT mes, ano,
-        LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
-      FROM receita_contabil
-      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-      LIMIT 1
+      SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano,
+        LAST_DAY(CONCAT(${latestAno}, '-', LPAD(${latestReleased?.mes || 0}, 2, '0'), '-01')) as ultimo_dia
     ) ultimo
     WHERE ${baseWhere}
     AND EXISTS (
@@ -1310,9 +1413,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
     CROSS JOIN (
-      SELECT mes, ano FROM receita_contabil
-      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-      LIMIT 1
+      SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano
     ) ultimo
     WHERE ${baseWhere}
     AND EXISTS (
@@ -1333,9 +1434,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
     SELECT COUNT(DISTINCT c.codigo_t) as total
     FROM clientes c
     CROSS JOIN (
-      SELECT mes, ano FROM receita_contabil
-      ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-      LIMIT 1
+      SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano
     ) ultimo
     WHERE ${baseWhereNoAtivos}
     AND EXISTS (
@@ -1397,7 +1496,7 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
 
   // 11. Divergência Faturamento x Receita Contábil no mês selecionado
   let divergenciaFatReceitaCount = 0;
-  if (params?.fatCompet) {
+  if (params?.fatCompet && await isRequestedCompetenceReleased(params.fatCompet)) {
     const excecoesSetInc = await getExcecoesCompetenciaSet();
     const competEfetivaInc = buildCompetenciaEfetivaSQL(excecoesSetInc);
     const fatorInc = await getFatorLiquido();
@@ -1475,6 +1574,14 @@ export async function getInconsistencyCounts(params?: InconsistencyFilterParams)
 export async function getClientesWithInconsistency(type: string, produtoFilter?: string, tipoPlanoFilter?: string[], agrupadorFilter?: string[], planoFilter?: string[]) {
   const db = await getDb();
   if (!db) return [];
+  const latestReleased = await getLatestReleasedCompetence();
+  const latestCompet = latestReleased?.compet || "";
+  const latestMesAbrev = latestReleased ? MESES_ABREV[latestReleased.mes - 1] : "";
+  const latestAno = latestReleased?.ano || 0;
+  const latestKey = latestReleased?.key || "";
+  const latestLastDay = latestReleased
+    ? new Date(Date.UTC(latestReleased.ano, latestReleased.mes, 0)).toISOString().slice(0, 10)
+    : "2000-01-01";
 
   // Build product filter clause
   let extraClauses = sql``;
@@ -1630,9 +1737,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       SELECT DISTINCT c.codigo_t
       FROM clientes c
       CROSS JOIN (
-        SELECT mes, ano FROM receita_contabil
-        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-        LIMIT 1
+        SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano
       ) ultimo
       WHERE EXISTS (
         SELECT 1 FROM receita_contabil rc
@@ -1656,11 +1761,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       SELECT DISTINCT c.codigo_t
       FROM clientes c
       CROSS JOIN (
-        SELECT mes, ano,
-          LAST_DAY(CONCAT(ano, '-', LPAD(FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '-01')) as ultimo_dia
-        FROM receita_contabil
-        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-        LIMIT 1
+        SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano, ${latestLastDay} AS ultimo_dia
       ) ultimo
       WHERE EXISTS (
         SELECT 1 FROM organizacoes o
@@ -1670,7 +1771,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         SELECT 1 FROM organizacoes o2
         Join vendas_diarias vd ON vd.tenant_id = o2.tenant_id
         WHERE o2.codigo_t = c.codigo_t
-        AND DATE_FORMAT(vd.dia, '%Y-%m') >= DATE_FORMAT(ultimo.ultimo_dia, '%Y-%m')
+        AND DATE_FORMAT(vd.dia, '%Y-%m') = ${latestKey}
         AND vd.pedidos > 0
       )
       AND NOT EXISTS (
@@ -1691,15 +1792,13 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       SELECT DISTINCT c.codigo_t
       FROM clientes c
       CROSS JOIN (
-        SELECT mes, ano FROM receita_contabil
-        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-        LIMIT 1
+        SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano
       ) ultimo
       WHERE EXISTS (
         SELECT 1 FROM totvs_faturamento tf
         JOIN planos p_fsr ON p_fsr.codigo_produto = tf.produto
         WHERE tf.cliente_fatu = c.codigo_t
-        AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
+        AND tf.compet = ${latestCompet}
         AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
       AND NOT EXISTS (
@@ -1714,9 +1813,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
       SELECT DISTINCT c.codigo_t
       FROM clientes c
       CROSS JOIN (
-        SELECT mes, ano FROM receita_contabil
-        ORDER BY ano DESC, FIELD(mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-        LIMIT 1
+        SELECT ${latestMesAbrev} AS mes, ${latestAno} AS ano
       ) ultimo
       WHERE EXISTS (
         SELECT 1 FROM receita_contabil rc
@@ -1726,7 +1823,7 @@ export async function getClientesWithInconsistency(type: string, produtoFilter?:
         SELECT 1 FROM totvs_faturamento tf
         JOIN planos p_rsf ON p_rsf.codigo_produto = tf.produto
         WHERE tf.cliente_fatu = c.codigo_t
-        AND tf.compet = CONCAT(LPAD(FIELD(ultimo.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'), 2, '0'), '/', ultimo.ano)
+        AND tf.compet = ${latestCompet}
         AND CAST(tf.val_total AS DECIMAL(14,2)) > 0
       )
       ${extraClauses}
@@ -2708,6 +2805,7 @@ export async function getUnregisteredProducts(): Promise<{ codigoProduto: string
 export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Promise<{ mes: string; ano: number; valor: number }[]> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
   const fatorLiqReceita = await getFatorLiquido();
   const excecoesSet = await getExcecoesCompetenciaSet();
   const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
@@ -2724,7 +2822,9 @@ export async function getReceitaMensal(tipo: 'total' | 'liquido' = 'total'): Pro
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
   const MONTHS = ['', 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
-  return ((result as any)[0] || []).map((r: any) => {
+  return ((result as any)[0] || [])
+    .filter((r: any) => releasedKeys.has(competenciaBrToKey(r.compet_efetiva) || ""))
+    .map((r: any) => {
     const parts = (r.compet_efetiva || '').split('/');
     const monthNum = parseInt(parts[0] || '0', 10);
     const ano = parseInt(parts[1] || '0', 10);
@@ -2751,6 +2851,7 @@ export interface FaturamentoProdutoMensalItem {
 export async function getFaturamentoPorProdutoMensal(tipo: 'total' | 'liquido' = 'total'): Promise<FaturamentoProdutoMensalItem[]> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
   const fator = await getFatorLiquido();
   const excecoesSet = await getExcecoesCompetenciaSet();
   const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
@@ -2768,7 +2869,9 @@ export async function getFaturamentoPorProdutoMensal(tipo: 'total' | 'liquido' =
     GROUP BY compet_efetiva, p.produto, p.tipo_receita
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
   `));
-  return ((result as any)[0] || []).map((r: any) => {
+  return ((result as any)[0] || [])
+    .filter((r: any) => releasedKeys.has(competenciaBrToKey(r.compet_efetiva) || ""))
+    .map((r: any) => {
     const produto = r.produto || 'Não identificado';
     const tipoReceita = r.tipo_receita || 'Recorrente';
     let serie = produto;
@@ -2800,6 +2903,7 @@ export interface MRRMensalItem {
 export async function getMRRMensal(): Promise<MRRMensalItem[]> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   // Generate months from 2026-01 to current month
   const startYear = 2026;
@@ -2812,7 +2916,8 @@ export async function getMRRMensal(): Promise<MRRMensalItem[]> {
   let y = startYear;
   let m = startMonth;
   while (y < endYear || (y === endYear && m <= endMonth)) {
-    months.push({ year: y, month: m, label: `${y}-${String(m).padStart(2, '0')}` });
+    const label = `${y}-${String(m).padStart(2, '0')}`;
+    if (releasedKeys.has(label)) months.push({ year: y, month: m, label });
     m++;
     if (m > 12) { m = 1; y++; }
   }
@@ -2860,6 +2965,7 @@ export interface MRRMovementItem {
 export async function getMRRMovements(): Promise<MRRMovementItem[]> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   const startYear = 2026;
   const startMonth = 1;
@@ -2871,7 +2977,8 @@ export async function getMRRMovements(): Promise<MRRMovementItem[]> {
   let y = startYear;
   let m = startMonth;
   while (y < endYear || (y === endYear && m <= endMonth)) {
-    months.push({ year: y, month: m, label: `${y}-${String(m).padStart(2, '0')}` });
+    const label = `${y}-${String(m).padStart(2, '0')}`;
+    if (releasedKeys.has(label)) months.push({ year: y, month: m, label });
     m++;
     if (m > 12) { m = 1; y++; }
   }
@@ -2941,6 +3048,8 @@ export async function getMRRMovementDetail(
 ): Promise<MRRMovementDetailItem[]> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
+  if (!releasedKeys.has(mes)) return [];
 
   const [yearStr, monthStr] = mes.split('-');
   const year = parseInt(yearStr);
@@ -3040,6 +3149,9 @@ export async function getMRRMovementDetail(
 export async function getClientesExport(params: ClienteListParams) {
   const db = await getDb();
   if (!db) return { rows: [], months: [], agrupadores: [], faturamentoCompet: '' };
+  const latestReleased = await getLatestReleasedCompetence();
+  const latestFatCompet = latestReleased?.compet || "";
+  const latestReleasedMesAbrev = latestReleased ? MESES_ABREV[latestReleased.mes - 1] : "";
 
   // Reuse the same WHERE clause logic from getClientesList
   let whereClause = sql`1=1`;
@@ -3086,22 +3198,13 @@ export async function getClientesExport(params: ClienteListParams) {
         SELECT 1 FROM totvs_faturamento tf_a2
         JOIN planos p_tfa2 ON p_tfa2.codigo_produto = tf_a2.produto
         WHERE tf_a2.cliente_fatu = c.codigo_t
-        AND tf_a2.compet = (
-          SELECT tf_mx2.compet FROM totvs_faturamento tf_mx2
-          JOIN planos p_mx2 ON p_mx2.codigo_produto = tf_mx2.produto
-          WHERE tf_mx2.compet IS NOT NULL AND tf_mx2.compet != ''
-          ORDER BY SUBSTRING(tf_mx2.compet, 4, 4) DESC, SUBSTRING(tf_mx2.compet, 1, 2) DESC
-          LIMIT 1
-        )
+        AND tf_a2.compet = ${latestFatCompet}
       )
       OR EXISTS (
         SELECT 1 FROM receita_contabil rc_a2
         WHERE rc_a2.codigo_t = c.codigo_t
-        AND (rc_a2.mes, rc_a2.ano) = (
-          SELECT rc_mx2.mes, rc_mx2.ano FROM receita_contabil rc_mx2
-          ORDER BY rc_mx2.ano DESC, FIELD(rc_mx2.mes, 'JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ') DESC
-          LIMIT 1
-        )
+        AND rc_a2.mes = ${latestReleasedMesAbrev}
+        AND rc_a2.ano = ${latestReleased?.ano || 0}
       )
     )`;
     whereClause = sql`${whereClause} AND ${ativosCondition}`;
@@ -3348,15 +3451,6 @@ export async function getClientesExport(params: ClienteListParams) {
   // 1. Get the latest faturamento competencia available (format MM/YYYY) using competência efetiva
   const excecoesSetExport = await getExcecoesCompetenciaSet();
   const competEfetivaExport = buildCompetenciaEfetivaSQL(excecoesSetExport);
-  const latestFatResult = await db.execute(sql.raw(`
-    SELECT (${competEfetivaExport}) as compet_efetiva FROM totvs_faturamento tf
-    JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE (${competEfetivaExport}) IS NOT NULL AND (${competEfetivaExport}) != ''
-    ORDER BY SUBSTRING((${competEfetivaExport}), 4, 4) DESC, SUBSTRING((${competEfetivaExport}), 1, 2) DESC
-    LIMIT 1
-  `));
-  const latestFatRows = (latestFatResult as any)[0] || [];
-  const latestFatCompet: string = latestFatRows.length > 0 ? latestFatRows[0].compet_efetiva : '';
   // Keep months empty - we no longer export monthly receita columns
   const months: { mes: string; ano: number }[] = [];
 
@@ -3754,14 +3848,29 @@ export async function getPedidosHubData() {
 export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto', fatCompet?: string, unidadeCode?: string) {
   const db = await getDb();
   if (!db) return { rows: [], latestGmvMes: null, latestGmvAno: null, latestFatCompet: null, availableFatMonths: [] };
+  const releasedKeys = await getReleasedCompetenceKeys();
+  const releasedKeyList = Array.from(releasedKeys);
+  const releasedVendasCondition = releasedKeyList.length > 0
+    ? sql`AND DATE_FORMAT(vd2.dia, '%Y-%m') IN (${sql.join(releasedKeyList.map((key) => sql`${key}`), sql`, `)})`
+    : sql`AND 1 = 0`;
+  const releasedUsageCondition = releasedKeyList.length > 0
+    ? sql`AND CONCAT(tuh.ano, '-', LPAD(tuh.mes, 2, '0')) IN (${sql.join(releasedKeyList.map((key) => sql`${key}`), sql`, `)})`
+    : sql`AND 1 = 0`;
+  const releasedCategoryCondition = releasedKeyList.length > 0
+    ? sql`AND DATE_FORMAT(vendas_cat.dia, '%Y-%m') IN (${sql.join(releasedKeyList.map((key) => sql`${key}`), sql`, `)})`
+    : sql`AND 1 = 0`;
   const fatorLiqOrg = await getFatorLiquido();
   const fatColOrg = tipoFaturamento === 'liquido' ? `(CAST(tf.val_total AS DECIMAL(14,2)) * ${fatorLiqOrg})` : 'CAST(tf.val_total AS DECIMAL(14,2))';
 
   // Find the latest month available in vendas_diarias globally
   const latestGmvResult = await db.execute(sql`
-    SELECT DATE_FORMAT(MAX(dia), '%Y-%m') as ultimo_mes FROM vendas_diarias
+    SELECT DISTINCT DATE_FORMAT(dia, '%Y-%m') as ultimo_mes
+    FROM vendas_diarias
+    ORDER BY ultimo_mes DESC
   `);
-  const latestGmvMesAno = ((latestGmvResult as any)[0]?.[0])?.ultimo_mes || null;
+  const latestGmvMesAno = (((latestGmvResult as any)[0] || []) as any[])
+    .map((row) => String(row.ultimo_mes || ""))
+    .find((key) => releasedKeys.has(key)) || null;
   const latestGmvMes = latestGmvMesAno ? latestGmvMesAno : null;
   const latestGmvAno = latestGmvMesAno ? latestGmvMesAno.split('-')[0] : null;
 
@@ -3776,9 +3885,12 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
     WHERE (${competEfetivaOrg}) IS NOT NULL AND (${competEfetivaOrg}) != ''
     ORDER BY SUBSTRING(compet_efetiva, 4, 4) DESC, SUBSTRING(compet_efetiva, 1, 2) DESC
   `));
-  const availableFatMonths: string[] = ((availableMonthsResult as any)[0] || []).map((r: any) => r.compet_efetiva).filter(Boolean);
+  const availableFatMonths: string[] = ((availableMonthsResult as any)[0] || [])
+    .map((r: any) => r.compet_efetiva)
+    .filter((compet: string) => releasedKeys.has(competenciaBrToKey(compet) || ""));
   
-  const latestFatCompet = fatCompet || availableFatMonths[0] || null;
+  const requestedFatKey = competenciaBrToKey(fatCompet);
+  const latestFatCompet = requestedFatKey && releasedKeys.has(requestedFatKey) ? fatCompet! : availableFatMonths[0] || null;
 
   // Find the latest pedidos month (same as GMV since both come from vendas_diarias)
   const latestPedidoMesAno = latestGmvMesAno;
@@ -3859,6 +3971,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
         '' as codigos_clientes
       FROM vendas_diarias vd2
       WHERE vd2.pedidos > 0
+      ${releasedVendasCondition}
       AND vd2.tenant_id NOT IN (SELECT DISTINCT tenant_id FROM organizacoes WHERE tenant_id IS NOT NULL)
       AND CAST(vd2.tenant_id AS CHAR) NOT IN (SELECT tenant_id FROM test_tenants)
       ${search ? (() => {
@@ -4108,6 +4221,7 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       FROM organizacoes o
       JOIN tenant_usage_history tuh ON tuh.tenant_id = o.tenant_id
       WHERE o.tenant_id IS NOT NULL
+      ${releasedUsageCondition}
       GROUP BY o.organizacao_id
     ) usage_agg ON usage_agg.organizacao_id = base.organizacao_id
     LEFT JOIN (
@@ -4115,8 +4229,9 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
       FROM (
         SELECT tenant_id, categoria_raiz, SUM(gmv_total_rateado) as total_gmv,
           ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY SUM(gmv_total_rateado) DESC) as rn
-        FROM vendas_diarias
+        FROM vendas_diarias vendas_cat
         WHERE categoria_raiz IS NOT NULL AND categoria_raiz != '' AND categoria_raiz != 'NULL' AND categoria_raiz != 'Sem categoria'
+        ${releasedCategoryCondition}
         GROUP BY tenant_id, categoria_raiz
       ) ranked
       WHERE rn = 1
@@ -4143,6 +4258,14 @@ export async function getOrganizacoesHub(search?: string, tipoFaturamento: 'liqu
 export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturamento: 'liquido' | 'bruto' = 'bruto') {
   const db = await getDb();
   if (!db) return null;
+  const releasedKeys = await getReleasedCompetenceKeys();
+  const releasedKeyList = Array.from(releasedKeys);
+  const releasedDates = releasedKeyList.length > 0
+    ? sql`AND DATE_FORMAT(dia, '%Y-%m') IN (${sql.join(releasedKeyList.map((key) => sql`${key}`), sql`, `)})`
+    : sql`AND 1 = 0`;
+  const releasedUsage = releasedKeyList.length > 0
+    ? sql`AND CONCAT(ano, '-', LPAD(mes, 2, '0')) IN (${sql.join(releasedKeyList.map((key) => sql`${key}`), sql`, `)})`
+    : sql`AND 1 = 0`;
   const fatorLiqOrgDetail = await getFatorLiquido();
   const excecoesSetOrgDetail = await getExcecoesCompetenciaSet();
   const competEfetivaOrgDetail = buildCompetenciaEfetivaSQL(excecoesSetOrgDetail);
@@ -4272,7 +4395,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     ORDER BY mes_ano ASC
   `);
   const mesNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  const pedidos = ((pedidosResult as any)[0] || []).map((r: any) => {
+  const pedidos = ((pedidosResult as any)[0] || []).filter((r: any) => releasedKeys.has(String(r.mes_ano || ""))).map((r: any) => {
     const [y, m] = (r.mes_ano || '').split('-');
     return { mes: mesNames[parseInt(m) - 1] || m, ano: parseInt(y) || 0, quantidade: Number(r.quantidade || 0) };
   });
@@ -4285,7 +4408,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
     GROUP BY DATE_FORMAT(dia, '%Y-%m')
     ORDER BY mes_ano ASC
   `);
-  const gmv = ((gmvResult as any)[0] || []).map((r: any) => {
+  const gmv = ((gmvResult as any)[0] || []).filter((r: any) => releasedKeys.has(String(r.mes_ano || ""))).map((r: any) => {
     const [y, m] = (r.mes_ano || '').split('-');
     return { mes: mesNames[parseInt(m) - 1] || m, ano: parseInt(y) || 0, valor: Number(r.valor || 0) };
   });
@@ -4315,7 +4438,9 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       GROUP BY compet_efetiva
       ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
     `));
-    faturamento = ((fatResult as any)[0] || []).map((r: any) => ({
+    faturamento = ((fatResult as any)[0] || [])
+      .filter((r: any) => releasedKeys.has(competenciaBrToKey(r.compet_efetiva) || ""))
+      .map((r: any) => ({
       compet: r.compet_efetiva,
       total: Number(r.total || 0),
     }));
@@ -4334,7 +4459,9 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       GROUP BY compet_efetiva, p.agrupador
       ORDER BY SUBSTRING(compet_efetiva, 4, 4) ASC, SUBSTRING(compet_efetiva, 1, 2) ASC
     `));
-    faturamentoByAgrupador = ((fatAgrupResult as any)[0] || []).map((r: any) => ({
+    faturamentoByAgrupador = ((fatAgrupResult as any)[0] || [])
+      .filter((r: any) => releasedKeys.has(competenciaBrToKey(r.compet_efetiva) || ""))
+      .map((r: any) => ({
       compet: r.compet_efetiva,
       agrupador: r.agrupador,
       total: Number(r.total || 0),
@@ -4351,6 +4478,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
           ROW_NUMBER() OVER (ORDER BY SUM(gmv_total_rateado) DESC) as rn
         FROM vendas_diarias
         WHERE tenant_id = ${org.tenant_id}
+        ${releasedDates}
         AND categoria_raiz IS NOT NULL AND categoria_raiz != '' AND categoria_raiz != 'NULL' AND categoria_raiz != 'Sem categoria'
         GROUP BY categoria_raiz
       ) ranked
@@ -4369,6 +4497,7 @@ export async function getOrganizacaoHubDetail(organizacaoId: string, tipoFaturam
       SELECT anuncios, produtos, ultima_atividade
       FROM tenant_usage_history
       WHERE tenant_id = ${org.tenant_id}
+      ${releasedUsage}
       ORDER BY ano DESC, mes DESC
       LIMIT 1
     `);
@@ -4416,14 +4545,9 @@ export interface GmvRangeItem {
 export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges: GmvRangeItem[]; meReferencia: string | null }> {
   const db = await getDb();
   if (!db) return { ranges: [], meReferencia: null };
-  // Find the latest month available in vendas_diarias
-  const latestResult = await db.execute(sql`
-    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
-    ORDER BY dia DESC LIMIT 1
-  `);
-  const latest = (latestResult as any)[0]?.[0];
-  if (!latest) return { ranges: [], meReferencia: null };
-  const mesAno = latest.mes_ano;
+  const latestReleased = await getLatestReleasedCompetence();
+  if (!latestReleased) return { ranges: [], meReferencia: null };
+  const mesAno = latestReleased.key;
   const mesNamesGmv = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const [yStr, mStr] = mesAno.split('-');
   const meReferencia = `${mesNamesGmv[parseInt(mStr) - 1]}/${yStr}`;
@@ -4491,14 +4615,7 @@ export async function getGmvDistribution(erpFilter?: string[]): Promise<{ ranges
     const fatorLiqGmv = await getFatorLiquido();
     const excecoesSetGmv = await getExcecoesCompetenciaSet();
     const competEfetivaGmv = buildCompetenciaEfetivaSQL(excecoesSetGmv);
-    // Find latest competencia efetiva
-    const latestCompetResult = await db.execute(sql.raw(`
-      SELECT (${competEfetivaGmv}) as compet_efetiva FROM totvs_faturamento tf
-      JOIN planos p ON p.codigo_produto = tf.produto
-      WHERE (${competEfetivaGmv}) IS NOT NULL AND (${competEfetivaGmv}) != '' 
-      ORDER BY SUBSTRING((${competEfetivaGmv}), 4, 4) DESC, SUBSTRING((${competEfetivaGmv}), 1, 2) DESC LIMIT 1
-    `));
-    const latestCompet = (latestCompetResult as any)[0]?.[0]?.compet_efetiva;
+    const latestCompet = latestReleased.compet;
     if (latestCompet) {
       // Get faturamento by tenant via organizacoes -> clientes -> totvs_faturamento
       const fatByTenantResult = await db.execute(sql.raw(`
@@ -4765,6 +4882,7 @@ export async function getOrganizacoesHubInconsistencies() {
 export async function getDistinctFatMonths(): Promise<string[]> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
   const excecoesSet = await getExcecoesCompetenciaSet();
   const competEfetiva = buildCompetenciaEfetivaSQL(excecoesSet);
 
@@ -4781,7 +4899,7 @@ export async function getDistinctFatMonths(): Promise<string[]> {
     const mm = parts[0]?.padStart(2, '0');
     const yyyy = parts[1];
     return `${yyyy}-${mm}`;
-  }).filter((v: string) => v.length === 7);
+  }).filter((v: string) => v.length === 7 && releasedKeys.has(v));
 }
 
 /**
@@ -6068,6 +6186,7 @@ export async function getTenantUsageHistory(): Promise<{
 export async function getTenantUsageHistoryByTenant(tenantId: number) {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   const result = await db.execute(sql`
     SELECT mes, ano, anuncios, produtos, ultima_atividade, imported_at
@@ -6075,7 +6194,9 @@ export async function getTenantUsageHistoryByTenant(tenantId: number) {
     WHERE tenant_id = ${tenantId}
     ORDER BY ano ASC, mes ASC
   `);
-  return ((result as any)[0] || []).map((r: any) => ({
+  return ((result as any)[0] || [])
+    .filter((r: any) => releasedKeys.has(competenciaKey(Number(r.ano), Number(r.mes))))
+    .map((r: any) => ({
     mes: r.mes,
     ano: r.ano,
     anuncios: Number(r.anuncios || 0),
@@ -6096,6 +6217,8 @@ export interface HubDecilParams {
 export async function getHubDecilAnalytics(params: HubDecilParams) {
   const db = await getDb();
   if (!db) return { produtos: [], anuncios: [] };
+  const releasedKeys = await getReleasedCompetenceKeys();
+  const releasedListSql = Array.from(releasedKeys).map((key) => `'${key}'`).join(",") || "'__none__'";
 
   // Build the date filter for contrato pai
   let dateFilter = '';
@@ -6136,10 +6259,12 @@ export async function getHubDecilAnalytics(params: HubDecilParams) {
     INNER JOIN (
       SELECT tenant_id, MAX(CONCAT(LPAD(ano, 4, '0'), LPAD(mes, 2, '0'))) as max_period
       FROM tenant_usage_history
+      WHERE CONCAT(ano, '-', LPAD(mes, 2, '0')) IN (${releasedListSql})
       GROUP BY tenant_id
     ) latest ON latest.tenant_id = tuh.tenant_id
       AND CONCAT(LPAD(tuh.ano, 4, '0'), LPAD(tuh.mes, 2, '0')) = latest.max_period
     WHERE tuh.tenant_id NOT IN (SELECT CAST(tenant_id AS UNSIGNED) FROM test_tenants)
+    AND CONCAT(tuh.ano, '-', LPAD(tuh.mes, 2, '0')) IN (${releasedListSql})
     ${dateFilter}
   `;
 
@@ -6272,14 +6397,8 @@ export async function getGmvByPlataforma(tenantId: number, mes: string, ano: num
 export async function getGmvTotalByCanal() {
   const db = await getDb();
   if (!db) return [];
-  const latestResult = await db.execute(sql`
-    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
-    WHERE gmv_total_rateado > 0 AND plataforma != ''
-    ORDER BY dia DESC LIMIT 1
-  `);
-  const latest = (latestResult as any)[0]?.[0];
-  if (!latest) return [];
-  const mesAnoCanal = latest.mes_ano;
+  const mesAnoCanal = (await getLatestReleasedCompetence())?.key;
+  if (!mesAnoCanal) return [];
   const [yC, mC] = mesAnoCanal.split('-');
   const mesNamesCanal = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const periodoLabel = `${mesNamesCanal[parseInt(mC) - 1]}/${yC}`;
@@ -6305,6 +6424,7 @@ export async function getGmvTotalByCanal() {
 export async function getGmvByCanalTimeline() {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
   const result = await db.execute(sql`
     SELECT plataforma AS canal, DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(gmv_total_rateado) AS gmv
     FROM vendas_diarias
@@ -6313,7 +6433,7 @@ export async function getGmvByCanalTimeline() {
     ORDER BY mes_ano, plataforma
   `);
   const mesNamesTimeline = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  return ((result as any)[0] || []).map((r: any) => {
+  return ((result as any)[0] || []).filter((r: any) => releasedKeys.has(String(r.mes_ano || ""))).map((r: any) => {
     const [y, m] = (r.mes_ano || '').split('-');
     return {
       canal: r.canal || '',
@@ -6332,27 +6452,13 @@ export async function getClientesAtivosByCanal() {
   if (!db) return { periodo: '', totalAtivos: 0, data: [] };
   const excecoesSetCanal = await getExcecoesCompetenciaSet();
   const competEfetivaCanal = buildCompetenciaEfetivaSQL(excecoesSetCanal);
-  // Encontrar o último mês de vendas
-  const latestVdResult = await db.execute(sql`
-    SELECT DATE_FORMAT(dia, '%Y-%m') as mes_ano FROM vendas_diarias
-    WHERE pedidos > 0 AND plataforma != ''
-    ORDER BY dia DESC LIMIT 1
-  `);
-  const latestVd = (latestVdResult as any)[0]?.[0];
-  if (!latestVd) return { periodo: '', totalAtivos: 0, data: [] };
-  const vdMesAno = latestVd.mes_ano;
+  const latestReleased = await getLatestReleasedCompetence();
+  if (!latestReleased) return { periodo: '', totalAtivos: 0, data: [] };
+  const vdMesAno = latestReleased.key;
   const [yVd, mVd] = vdMesAno.split('-');
   const mesNamesCA = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const periodoCA = `${mesNamesCA[parseInt(mVd) - 1]}/${yVd}`;
-  // Encontrar a última competência efetiva disponível
-  const latestCompetResult = await db.execute(sql.raw(`
-    SELECT (${competEfetivaCanal}) as compet_efetiva FROM totvs_faturamento tf
-    JOIN planos p ON p.codigo_produto = tf.produto
-    WHERE (${competEfetivaCanal}) IS NOT NULL AND (${competEfetivaCanal}) != ''
-    ORDER BY SUBSTRING((${competEfetivaCanal}), 4, 4) DESC, SUBSTRING((${competEfetivaCanal}), 1, 2) DESC
-    LIMIT 1
-  `));
-  const latestCompetCanal = (latestCompetResult as any)[0]?.[0]?.compet_efetiva || '';
+  const latestCompetCanal = latestReleased.compet;
   const totalAtivosResult = await db.execute(sql.raw(`
     SELECT COUNT(DISTINCT active_tenants.tenant_id) AS total FROM (
       SELECT DISTINCT tuh.tenant_id
@@ -6415,25 +6521,20 @@ export async function getClientesAtivosByCanal() {
 export async function getClientesAtivosHubPorMes() {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   // Competência efetiva para faturamento
   const excecoesSetMes = await getExcecoesCompetenciaSet();
   const competEfetivaMes = buildCompetenciaEfetivaSQL(excecoesSetMes);
 
-  // Gerar lista de meses de Jan/2026 até o mês atual
   const meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1; // 1-12
-  
-  const periods: { mes: string; ano: number; mesNum: number }[] = [];
-  for (let ano = 2026; ano <= currentYear; ano++) {
-    const startMonth = 1;
-    const endMonth = ano === currentYear ? currentMonth : 12;
-    for (let m = startMonth; m <= endMonth; m++) {
-      periods.push({ mes: meses[m - 1], ano, mesNum: m });
-    }
-  }
+  const periods = Array.from(releasedKeys)
+    .filter((key) => key >= COMPETENCIA_START_KEY)
+    .sort()
+    .map((key) => {
+      const [ano, mesNum] = key.split("-").map(Number);
+      return { mes: meses[mesNum - 1], ano, mesNum };
+    });
 
   if (periods.length === 0) return [];
 
@@ -7241,7 +7342,7 @@ export async function getGmvTotalByCanalVendas() {
   const db = await getDb();
   if (!db) return { periodo: '', data: [] };
   
-  const ultimoMes = await getUltimoMesVendas();
+  const ultimoMes = (await getLatestReleasedCompetence())?.key || null;
   if (!ultimoMes) return { periodo: '', data: [] };
 
   const result = await db.execute(sql`
@@ -7273,6 +7374,7 @@ export async function getGmvTotalByCanalVendas() {
 export async function getGmvByCanalTimelineVendas() {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
   const result = await db.execute(sql`
     SELECT plataforma as canal, DATE_FORMAT(dia, '%Y-%m') as mes_ano, SUM(gmv_total_rateado) as gmv
     FROM vendas_diarias
@@ -7281,7 +7383,7 @@ export async function getGmvByCanalTimelineVendas() {
   `);
   
   const mesNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  return ((result as any)[0] || []).map((r: any) => {
+  return ((result as any)[0] || []).filter((r: any) => releasedKeys.has(String(r.mes_ano || ""))).map((r: any) => {
     const [y, m] = (r.mes_ano || '').split('-');
     return {
       canal: r.canal || '',
@@ -7300,7 +7402,7 @@ export async function getClientesAtivosByCanalVendas() {
   const db = await getDb();
   if (!db) return { periodo: '', totalAtivos: 0, data: [] };
 
-  const ultimoMes = await getUltimoMesVendas();
+  const ultimoMes = (await getLatestReleasedCompetence())?.key || null;
   if (!ultimoMes) return { periodo: '', totalAtivos: 0, data: [] };
 
   // Total de tenants ativos no último mês (que tiveram vendas)
@@ -7426,6 +7528,8 @@ export async function deleteVendasDiariasMes(mesAno: string) {
 export async function getGmvMensalSegmentado() {
   const db = await getDb();
   if (!db) return { barras: [], yoy: [] };
+  const releasedKeys = await getReleasedCompetenceKeys();
+  const releasedListSql = Array.from(releasedKeys).map((key) => `'${key}'`).join(",") || "'__none__'";
 
   // Passo 1: Calcular "primeira venda real" por tenant
   // Ignora meses de implantação/teste nos primeiros 3 meses:
@@ -7456,6 +7560,7 @@ export async function getGmvMensalSegmentado() {
             DATE_FORMAT(dia, '%Y-%m') as mes,
             SUM(gmv_total_rateado) as gmv
           FROM vendas_diarias
+          WHERE DATE_FORMAT(dia, '%Y-%m') IN (${releasedListSql})
           GROUP BY tenant_id, DATE_FORMAT(dia, '%Y-%m')
         ) agrupado
       ) wf
@@ -7482,6 +7587,7 @@ export async function getGmvMensalSegmentado() {
         vd.tenant_id,
         SUM(vd.gmv_total_rateado) as gmv
       FROM vendas_diarias vd
+      WHERE DATE_FORMAT(vd.dia, '%Y-%m') IN (${releasedListSql})
       GROUP BY DATE_FORMAT(vd.dia, '%Y-%m'), vd.tenant_id
     ) sub
     ORDER BY sub.mes
@@ -7536,11 +7642,13 @@ export async function getGmvMensalSegmentado() {
     FROM (
       SELECT DATE_FORMAT(dia, '%Y-%m') as mes, tenant_id, SUM(gmv_total_rateado) as gmv
       FROM vendas_diarias
+      WHERE DATE_FORMAT(dia, '%Y-%m') IN (${releasedListSql})
       GROUP BY DATE_FORMAT(dia, '%Y-%m'), tenant_id
     ) curr
     INNER JOIN (
       SELECT DATE_FORMAT(dia, '%Y-%m') as mes, tenant_id, SUM(gmv_total_rateado) as gmv
       FROM vendas_diarias
+      WHERE DATE_FORMAT(dia, '%Y-%m') IN (${releasedListSql})
       GROUP BY DATE_FORMAT(dia, '%Y-%m'), tenant_id
     ) prev ON prev.tenant_id = curr.tenant_id
       AND prev.mes = DATE_FORMAT(DATE_SUB(CONCAT(curr.mes, '-01'), INTERVAL 12 MONTH), '%Y-%m')
@@ -7647,6 +7755,7 @@ export async function getGmvOrganizacoesMensal(): Promise<{
 }> {
   const db = await getDb();
   if (!db) return { organizacoes: [], mesesDisponiveis: [] };
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   // Buscar GMV e pedidos por tenant/mês
   const [rows] = await db.execute(sql.raw(`
@@ -7690,6 +7799,7 @@ export async function getGmvOrganizacoesMensal(): Promise<{
   for (const row of (rows as unknown as any[])) {
     const tid = row.tenant_id as number;
     const mes = row.mes as string;
+    if (!releasedKeys.has(mes)) continue;
     const gmv = Number(row.gmv); // já em reais
     const pedidos = Number(row.pedidos);
 
@@ -7732,6 +7842,7 @@ export async function getGmvOrganizacoesMensal(): Promise<{
 export async function getPedidosPorMesHub(): Promise<Array<{ mes: string; pedidos: number }>> {
   const db = await getDb();
   if (!db) return [];
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   const [rows] = await db.execute(sql.raw(`
     SELECT 
@@ -7744,7 +7855,7 @@ export async function getPedidosPorMesHub(): Promise<Array<{ mes: string; pedido
     ORDER BY mes
   `));
 
-  return (rows as unknown as any[]).map((r: any) => ({
+  return (rows as unknown as any[]).filter((r: any) => releasedKeys.has(String(r.mes || ""))).map((r: any) => ({
     mes: r.mes as string,
     pedidos: Number(r.pedidos),
   }));
@@ -7765,6 +7876,8 @@ export async function getGmvByMarketplace(mes: string): Promise<{
 }> {
   const db = await getDb();
   if (!db) return { organizacoes: [], marketplaces: [], mesesDisponiveis: [] };
+  const releasedKeys = await getReleasedCompetenceKeys();
+  const requestedMonth = releasedKeys.has(mes) ? mes : Array.from(releasedKeys).sort().at(-1) || "";
 
   // Buscar meses disponíveis
   const [mesesRows] = await db.execute(sql.raw(`
@@ -7773,7 +7886,7 @@ export async function getGmvByMarketplace(mes: string): Promise<{
     WHERE dia >= '2025-01-01'
     ORDER BY mes
   `));
-  const mesesDisponiveis = (mesesRows as unknown as any[]).map((r: any) => r.mes);
+  const mesesDisponiveis = (mesesRows as unknown as any[]).map((r: any) => r.mes).filter((key: string) => releasedKeys.has(key));
 
   // Buscar GMV e pedidos por tenant/plataforma para o mês selecionado
   const [rows] = await db.execute(sql.raw(`
@@ -7783,7 +7896,7 @@ export async function getGmvByMarketplace(mes: string): Promise<{
       SUM(vd.gmv_total_rateado) as gmv,
       SUM(vd.pedidos) as pedidos
     FROM vendas_diarias vd
-    WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${mes}'
+    WHERE DATE_FORMAT(vd.dia, '%Y-%m') = '${requestedMonth}'
       AND vd.plataforma_label IS NOT NULL
       AND vd.plataforma_label != ''
     GROUP BY vd.tenant_id, vd.plataforma_label
@@ -8223,14 +8336,8 @@ export async function getUnidadesVendaWithStats() {
   if (!db) return { unidades: [], ultimoMes: null };
   const { sql } = await import("drizzle-orm");
 
-  // Get last month of receita_contabil with proper month ordering
-  const [lastMonthRows] = await db.execute(sql`
-    SELECT ano, mes FROM receita_contabil 
-    ORDER BY ano DESC, 
-      CASE mes WHEN 'DEZ' THEN 12 WHEN 'NOV' THEN 11 WHEN 'OUT' THEN 10 WHEN 'SET' THEN 9 WHEN 'AGO' THEN 8 WHEN 'JUL' THEN 7 WHEN 'JUN' THEN 6 WHEN 'MAI' THEN 5 WHEN 'ABR' THEN 4 WHEN 'MAR' THEN 3 WHEN 'FEV' THEN 2 WHEN 'JAN' THEN 1 END DESC
-    LIMIT 1
-  `) as any;
-  const lastMonth = lastMonthRows?.[0];
+  const latestReleased = await getLatestReleasedCompetence();
+  const lastMonth = latestReleased ? { ano: latestReleased.ano, mes: MESES_ABREV[latestReleased.mes - 1] } : null;
 
   // Only count clientes that are "Lexos ativas" = have contrato ativo OR receita OR GMV
   // Also count organizações ativas
@@ -8272,6 +8379,7 @@ export async function getOrgsAtivasPorMesByUnidade(unidadeCode: string) {
   const db = await getDb();
   if (!db) return [];
   const { sql } = await import("drizzle-orm");
+  const releasedKeys = await getReleasedCompetenceKeys();
 
   // Count distinct organizacoes with receita_contabil per month for this unidade
   const [rows] = await db.execute(sql`
@@ -8290,7 +8398,9 @@ export async function getOrgsAtivasPorMesByUnidade(unidadeCode: string) {
       END ASC
   `) as any;
 
-  return rows.map((r: any) => ({
+  return rows
+    .filter((r: any) => releasedKeys.has(competenciaMesAnoToKey(r.mes, r.ano) || ""))
+    .map((r: any) => ({
     ano: r.ano,
     mes: r.mes,
     numOrgs: Number(r.num_orgs),
@@ -8301,6 +8411,8 @@ export async function getOrgsByUnidadeAndMonth(unidadeCode: string, ano: number,
   const db = await getDb();
   if (!db) return [];
   const { sql } = await import("drizzle-orm");
+  const releasedKeys = await getReleasedCompetenceKeys();
+  if (!releasedKeys.has(competenciaMesAnoToKey(mes, ano) || "")) return [];
 
   // Get orgs with receita, GMV and ESN for this unidade/month
   const [rows] = await db.execute(sql`

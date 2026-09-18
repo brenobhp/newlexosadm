@@ -118,6 +118,9 @@ import {
   getContatosInternosByCodigoT,
   getContatosInternosByUnidade,
   getAllContatosInternos,
+  getCompetenciasPublicacaoStatus,
+  setCompetenciaPublicacao,
+  isRequestedCompetenceReleased,
 } from "./db";
 import {
   getErpsAtivosPorMesAligned,
@@ -125,6 +128,7 @@ import {
   getMrrWaterfallDrillDownAligned,
   getOrgsAtivasPorMesReceitaFatAligned,
   getMonthlyMrrChurnAligned,
+  invalidateAnalyticsMatricesCache,
 } from "./analyticsActivity";
 import { getHubGmvRangeRevenueChurn, getHubPlanChurn } from "./hubPlanChurn";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
@@ -817,6 +821,10 @@ export const appRouter = router({
     hubVariacaoAtivosMensal: protectedProcedure
       .input(z.object({ mes: z.string(), ano: z.number() }))
       .query(async ({ input }) => {
+        const meses: Record<string, string> = { Jan: "01", Fev: "02", Mar: "03", Abr: "04", Mai: "05", Jun: "06", Jul: "07", Ago: "08", Set: "09", Out: "10", Nov: "11", Dez: "12" };
+        if (!await isRequestedCompetenceReleased(`${String(meses[input.mes] || input.mes).padStart(2, "0")}/${input.ano}`)) {
+          return { mesAtual: `${input.mes}/${input.ano}`, mesAnterior: "", entraram: [], sairam: [] };
+        }
         return getVariacaoAtivosHubMensal(input.mes, input.ano);
       }),
     hubDistribuicaoCategorias: protectedProcedure.query(async () => {
@@ -990,6 +998,20 @@ export const appRouter = router({
       produtosNaoCadastradosLexosMkpt: adminProcedure.query(async () => {
         return getProdutosNaoCadastradosLexosMkpt();
       }),
+      competencias: adminProcedure.query(async () => {
+        return getCompetenciasPublicacaoStatus();
+      }),
+      setCompetenciaLiberada: adminProcedure
+        .input(z.object({
+          ano: z.number().int().min(2026).max(2100),
+          mes: z.number().int().min(1).max(12),
+          liberado: z.boolean(),
+        }))
+        .mutation(async ({ input, ctx }) => {
+          const result = await setCompetenciaPublicacao({ ...input, atualizadoPor: ctx.user.id });
+          invalidateAnalyticsMatricesCache();
+          return result;
+        }),
     }),
   }),
 
@@ -1021,11 +1043,15 @@ export const appRouter = router({
     pedidosBreakdown: protectedProcedure
       .input(z.object({ tenantId: z.number(), mes: z.string(), ano: z.number() }))
       .query(async ({ input }) => {
+        const meses: Record<string, string> = { Jan: "01", Fev: "02", Mar: "03", Abr: "04", Mai: "05", Jun: "06", Jul: "07", Ago: "08", Set: "09", Out: "10", Nov: "11", Dez: "12" };
+        if (!await isRequestedCompetenceReleased(`${String(meses[input.mes] || input.mes).padStart(2, "0")}/${input.ano}`)) return [];
         return getPedidosByPlataforma(input.tenantId, input.mes, input.ano);
       }),
     gmvBreakdown: protectedProcedure
       .input(z.object({ tenantId: z.number(), mes: z.string(), ano: z.number() }))
       .query(async ({ input }) => {
+        const meses: Record<string, string> = { Jan: "01", Fev: "02", Mar: "03", Abr: "04", Mai: "05", Jun: "06", Jul: "07", Ago: "08", Set: "09", Out: "10", Nov: "11", Dez: "12" };
+        if (!await isRequestedCompetenceReleased(`${String(meses[input.mes] || input.mes).padStart(2, "0")}/${input.ano}`)) return [];
         return getGmvByPlataforma(input.tenantId, input.mes, input.ano);
       }),
   }),

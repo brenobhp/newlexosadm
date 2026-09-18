@@ -19,7 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ClipboardCopy, AlertTriangle, ChevronRight, Clock, Database, Package, Users } from "lucide-react";
+import { ClipboardCopy, AlertTriangle, ChevronRight, Clock, Database, Package, Users, LockKeyhole, LockKeyholeOpen, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 function copyTableToClipboard(headers: string[], rows: string[][]) {
@@ -72,6 +72,7 @@ function getStatusBadge(dateStr: string | null) {
 
 export default function StatusAtualizacao() {
   const canExport = useCanExport();
+  const utils = trpc.useUtils();
   const [showTenantsSemOrg, setShowTenantsSemOrg] = useState(false);
   const [showClientesHubSemOrg, setShowClientesHubSemOrg] = useState(false);
   const [showClientesErpSemOrg, setShowClientesErpSemOrg] = useState(false);
@@ -95,6 +96,23 @@ export default function StatusAtualizacao() {
     { enabled: showProdutosNaoCadastrados }
   );
   const { data: importacoes, isLoading: loadingImportacoes } = trpc.admin.statusAtualizacao.ultimasImportacoes.useQuery();
+  const { data: competencias, isLoading: loadingCompetencias } = trpc.admin.statusAtualizacao.competencias.useQuery();
+  const setCompetencia = trpc.admin.statusAtualizacao.setCompetenciaLiberada.useMutation({
+    onSuccess: async (result) => {
+      await Promise.all([
+        utils.admin.statusAtualizacao.competencias.invalidate(),
+        utils.analytics.invalidate(),
+        utils.clientes.invalidate(),
+        utils.organizacoesHub.invalidate(),
+        utils.unidadesVenda.invalidate(),
+        utils.totvs.monthlyActivityMatrix.invalidate(),
+        utils.totvs.monthlyMrrMatrix.invalidate(),
+        utils.totvs.cancelledClientsReport.invalidate(),
+      ]);
+      toast.success(result.liberado ? "Competência liberada" : "Competência bloqueada");
+    },
+    onError: () => toast.error("Não foi possível atualizar a competência"),
+  });
 
   return (
     <div className="space-y-8">
@@ -104,6 +122,77 @@ export default function StatusAtualizacao() {
           Indicadores de dados que precisam de atenção ou atualização
         </p>
       </div>
+
+      <Card className="overflow-hidden border-primary/20">
+        <CardHeader className="border-b bg-muted/20">
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-primary/10 p-2 text-primary">
+              <LockKeyhole className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle className="text-lg">Liberação de competências</CardTitle>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Meses bloqueados não aparecem em Clientes, Organizações HUB, Analytics, Unidades TOTVS, MRR ou Relatórios. Novas competências ficam bloqueadas por padrão. Ao liberar um mês, os anteriores também são liberados; ao bloquear, os posteriores também são bloqueados.
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {loadingCompetencias ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-14 w-full" />)}
+            </div>
+          ) : !competencias?.length ? (
+            <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma competência encontrada.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Competência</TableHead>
+                    <TableHead className="text-right">Faturamento</TableHead>
+                    <TableHead className="text-right">Receita contábil</TableHead>
+                    <TableHead className="text-right">Vendas</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Ação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {competencias.map((competencia) => {
+                    const changing = setCompetencia.isPending && setCompetencia.variables?.ano === competencia.ano && setCompetencia.variables?.mes === competencia.mes;
+                    return (
+                      <TableRow key={competencia.key}>
+                        <TableCell className="font-medium">{competencia.label}</TableCell>
+                        <TableCell className="text-right tabular-nums">{competencia.faturamentoRegistros.toLocaleString("pt-BR")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{competencia.receitaRegistros.toLocaleString("pt-BR")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{competencia.vendasRegistros.toLocaleString("pt-BR")}</TableCell>
+                        <TableCell>
+                          {competencia.liberado ? (
+                            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100"><LockKeyholeOpen className="mr-1 h-3 w-3" />Liberado</Badge>
+                          ) : (
+                            <Badge variant="secondary"><LockKeyhole className="mr-1 h-3 w-3" />Bloqueado</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant={competencia.liberado ? "outline" : "default"}
+                            disabled={setCompetencia.isPending}
+                            onClick={() => setCompetencia.mutate({ ano: competencia.ano, mes: competencia.mes, liberado: !competencia.liberado })}
+                          >
+                            {changing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            {competencia.liberado ? "Bloquear" : "Liberar mês"}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Seção: Última Atualização das Importações */}
       <div>

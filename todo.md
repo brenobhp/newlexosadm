@@ -1,5 +1,12 @@
 # Base Ativa 360 — TODO
 
+## Controle de liberação mensal
+- [x] Persistir status de liberação por competência, com meses novos bloqueados por padrão
+- [x] Adicionar controle administrativo na página Status de Atualização
+- [x] Ocultar competências bloqueadas em Clientes, Organizações HUB, Analytics, Unidades TOTVS, MRR e Relatórios
+- [x] Inicializar janeiro a julho/2026 liberados e agosto/2026 bloqueado
+- [x] Validar regras financeiras, 233 testes, build de produção e TypeScript
+
 ## Banco de Dados
 - [x] Schema: tabela clientes (codigo_t PK, nome, nome_fantasia, unidade, cnpj, ativo, mrr_real)
 - [x] Schema: tabela planos (codigo_produto PK, descricao_produto, tipo_contrato, agrupador, produto)

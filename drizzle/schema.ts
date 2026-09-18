@@ -587,3 +587,27 @@ export const contatosInternosClientes = mysqlTable(
 
 export type ContatoInternoCliente = typeof contatosInternosClientes.$inferSelect;
 export type InsertContatoInternoCliente = typeof contatosInternosClientes.$inferInsert;
+
+/**
+ * Controle de publicação das competências mensais.
+ * Competências sem registro permanecem bloqueadas por padrão.
+ */
+export const competenciasPublicacao = mysqlTable(
+  "competencias_publicacao",
+  {
+    id: serial("id").primaryKey(),
+    ano: int("ano").notNull(),
+    mes: int("mes").notNull(),
+    liberado: boolean("liberado").default(false).notNull(),
+    atualizadoPor: int("atualizado_por"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_competencia_publicacao").on(table.ano, table.mes),
+    index("idx_competencia_publicacao_status").on(table.liberado, table.ano, table.mes),
+  ]
+);
+
+export type CompetenciaPublicacao = typeof competenciasPublicacao.$inferSelect;
+export type InsertCompetenciaPublicacao = typeof competenciasPublicacao.$inferInsert;
