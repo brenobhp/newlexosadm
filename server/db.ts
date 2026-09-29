@@ -18,6 +18,7 @@ import {
 import { ENV } from "./_core/env";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { classifyOrganizationChannel, normalizeOrganizationChannel, type OrganizationChannel } from "../shared/organizationChannel";
+import { buildOrganizationExternalContactsMap } from "../shared/organizationContactExport";
 import {
   COMPETENCIA_START_KEY,
   MESES_ABREV,
@@ -8106,6 +8107,26 @@ export async function getAllEmailsByOrganizacaoMap(): Promise<Record<string, str
     }
   }
   return result;
+}
+
+export async function getAllExternalContactsByOrganizacaoMap() {
+  const db = await getDb();
+  if (!db) return {};
+  const rows = await db.execute(sql`
+    SELECT
+      o.organizacao_id as organizacaoId,
+      c.nome,
+      c.telefone,
+      c.email
+    FROM contatos c
+    INNER JOIN organizacoes o ON o.codigo_t = c.codigo_t
+    WHERE
+      (c.nome IS NOT NULL AND TRIM(c.nome) != '')
+      OR (c.telefone IS NOT NULL AND TRIM(c.telefone) != '')
+      OR (c.email IS NOT NULL AND TRIM(c.email) != '')
+    ORDER BY o.organizacao_id, c.nome, c.email, c.telefone
+  `);
+  return buildOrganizationExternalContactsMap((rows as any)[0] || []);
 }
 
 

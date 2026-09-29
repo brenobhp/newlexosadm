@@ -2,6 +2,10 @@ import { trpc } from "@/lib/trpc";
 import { formatCurrency, MONTH_ORDER } from "@/lib/format";
 import { useCanExport } from "@/hooks/useCanExport";
 import { isOrganizacaoEmUsoHub } from "@shared/organizacoesHubUsage";
+import {
+  formatOrganizationExternalContactEmails,
+  formatOrganizationExternalContacts,
+} from "@shared/organizationContactExport";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -386,12 +390,12 @@ export default function OrganizacoesHub() {
   const handleCopyToClipboard = async () => {
     setIsCopying(true);
     try {
-      // Fetch emails map for all organizations
-      const emailsMap = await trpcUtils.contatos_crud.emailsMap.fetch();
+      const contactsMap = await trpcUtils.contatos_crud.externalContactsMap.fetch();
 
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'E-mails', 'Última Atividade', 'Inconsistências'];
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'E-mails', 'Contatos do cliente', 'Última Atividade', 'Inconsistências'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
+        const externalContacts = contactsMap[org.organizacao_id] || [];
         const tags: string[] = [];
         const scenario = getFatScenario(org);
         const scenarioLabel = scenario === 'nenhum' ? '(nenhum)' : scenario === 'sem_lexos' ? '(s/ Lexos)' : '';
@@ -420,7 +424,8 @@ export default function OrganizacoesHub() {
           ...(showReceitaCol ? [org.receita_contabil ? String(Number(org.receita_contabil).toFixed(2)).replace('.', ',') : '0'] : []),
           String(org.total_clientes || 0),
           org.codigos_clientes || '',
-          emailsMap[org.organizacao_id] || '',
+          formatOrganizationExternalContactEmails(externalContacts),
+          formatOrganizationExternalContacts(externalContacts),
           org.ultima_atividade ? new Date(org.ultima_atividade).toLocaleDateString('pt-BR') : '',
           tags.join(', '),
         ];

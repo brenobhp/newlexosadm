@@ -1,5 +1,10 @@
 # Base Ativa 360 — TODO
 
+## Exportação de contatos nas Organizações HUB
+- [x] Incluir contatos externos no botão Copiar tudo, ignorando contatos internos
+- [x] Consolidar múltiplos contatos em uma célula legível e segura para Google Sheets
+- [x] Validar permissões, TypeScript, 238 testes, smoke test real e build
+
 ## Controle de liberação mensal
 - [x] Persistir status de liberação por competência, com meses novos bloqueados por padrão
 - [x] Adicionar controle administrativo na página Status de Atualização

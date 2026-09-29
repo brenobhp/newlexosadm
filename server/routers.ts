@@ -114,6 +114,7 @@ import {
   upsertContatosBatch,
   getEmailsByOrganizacao,
   getAllEmailsByOrganizacaoMap,
+  getAllExternalContactsByOrganizacaoMap,
   getUnidadesVenda,
   getContatosInternosByCodigoT,
   getContatosInternosByUnidade,
@@ -139,6 +140,13 @@ import { contratosRouter } from "./contratos";
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "admin") {
     throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito a administradores" });
+  }
+  return next({ ctx });
+});
+
+const exportProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (ctx.user.role === "viewer") {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Seu perfil não permite copiar ou exportar dados" });
   }
   return next({ ctx });
 });
@@ -1115,9 +1123,13 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return getEmailsByOrganizacao(input.organizacaoId);
       }),
-    emailsMap: protectedProcedure
+    emailsMap: exportProcedure
       .query(async () => {
         return getAllEmailsByOrganizacaoMap();
+      }),
+    externalContactsMap: exportProcedure
+      .query(async () => {
+        return getAllExternalContactsByOrganizacaoMap();
       }),
     create: adminProcedure
       .input(z.object({

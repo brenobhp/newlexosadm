@@ -44,6 +44,26 @@ function createUserContext(): TrpcContext {
   };
 }
 
+function createViewerContext(): TrpcContext {
+  const user: AuthenticatedUser = {
+    id: 3,
+    openId: "viewer-user",
+    email: "viewer@example.com",
+    name: "Viewer User",
+    loginMethod: "manus",
+    role: "viewer",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    lastSignedIn: new Date(),
+  };
+
+  return {
+    user,
+    req: { protocol: "https", headers: {} } as TrpcContext["req"],
+    res: { clearCookie: () => {} } as unknown as TrpcContext["res"],
+  };
+}
+
 function createUnauthContext(): TrpcContext {
   return {
     user: null,
@@ -154,6 +174,18 @@ describe("clientes procedures - access control", () => {
     } catch (e: any) {
       expect(e.code).toBe("UNAUTHORIZED");
     }
+  });
+});
+
+describe("contatos export procedures - access control", () => {
+  it("viewer cannot fetch external contacts map", async () => {
+    const caller = appRouter.createCaller(createViewerContext());
+    await expect(caller.contatos_crud.externalContactsMap()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("viewer cannot fetch bulk emails map", async () => {
+    const caller = appRouter.createCaller(createViewerContext());
+    await expect(caller.contatos_crud.emailsMap()).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
 
