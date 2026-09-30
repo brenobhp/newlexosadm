@@ -48,6 +48,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { runImportBatches, type ImportBatchError, type ImportEntry } from "@shared/importBatchRunner";
+import { ERP_INTEGRACOES_SQL } from "@shared/importSqlHelpers";
 
 type ImportResult = {
   inserted: number;
@@ -479,31 +480,46 @@ function ImportTab({
     setColumnOverrides({});
   };
 
+  const handleCopySql = async () => {
+    if (!sqlHelper) return;
+    try {
+      await navigator.clipboard.writeText(sqlHelper);
+      toast.success("SQL copiado!");
+    } catch {
+      toast.error("Não foi possível copiar o SQL", { duration: 10000 });
+    }
+  };
+
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{description}</p>
 
       {sqlHelper && (
-        <details className="border border-border rounded-md p-3 bg-muted/30">
-          <summary className="text-sm font-medium cursor-pointer flex items-center gap-2">
-            <HelpCircle className="h-4 w-4" />
-            Consulta SQL de referência
-          </summary>
-          <div className="mt-2 relative">
-            <pre className="text-xs font-mono bg-background p-3 rounded border overflow-x-auto whitespace-pre-wrap">{sqlHelper}</pre>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="absolute top-1 right-1"
-              onClick={() => {
-                navigator.clipboard.writeText(sqlHelper);
-                toast.success("SQL copiado!");
-              }}
-            >
-              <Copy className="h-3 w-3" />
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="outline" size="sm">
+              <FileText className="h-4 w-4 mr-2" />
+              SQL Helper
             </Button>
-          </div>
-        </details>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>Consulta SQL - {label}</DialogTitle>
+              <DialogDescription>
+                Execute no Management Studio e copie o resultado com cabeçalho para esta aba.
+              </DialogDescription>
+            </DialogHeader>
+            <pre className="max-h-[55vh] overflow-auto rounded-md border bg-muted/40 p-4 text-xs font-mono whitespace-pre-wrap break-words">
+              {sqlHelper}
+            </pre>
+            <DialogFooter>
+              <Button onClick={handleCopySql}>
+                <Copy className="h-4 w-4 mr-2" />
+                Copiar SQL
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
 
       {!preview && !result && (
@@ -945,6 +961,7 @@ export default function AdminImportacao() {
             entity="erpIntegracoes"
             label="ERPs Integrados"
             description="Importe ERPs integrados por tenant. Colunas esperadas: TenantId, Nome. Um tenant pode ter múltiplos ERPs. Cole direto do Management Studio com header."
+            sqlHelper={ERP_INTEGRACOES_SQL}
           />
         </TabsContent>
 

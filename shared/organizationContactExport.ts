@@ -58,8 +58,3 @@ export function formatOrganizationExternalContacts(contacts: OrganizationExterna
     return `${index + 1}) ${identity}${details.length ? ` | ${details.join(" | ")}` : ""}`;
   }).join(" • ");
 }
-
-export function formatOrganizationExternalContactEmails(contacts: OrganizationExternalContact[] | undefined): string {
-  if (!contacts?.length) return "";
-  return Array.from(new Set(contacts.map((contact) => contact.email).filter(Boolean))).join(";");
-}

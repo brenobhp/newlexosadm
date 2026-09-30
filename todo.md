@@ -1,5 +1,10 @@
 # Base Ativa 360 — TODO
 
+## Ajustes exportação HUB e importação de ERPs
+- [x] Remover coluna E-mails do Copiar tudo das Organizações HUB
+- [x] Adicionar SQL Helper copiável na aba ERPs da Importação
+- [x] Validar TypeScript, 239 testes e build
+
 ## Exportação de contatos nas Organizações HUB
 - [x] Incluir contatos externos no botão Copiar tudo, ignorando contatos internos
 - [x] Consolidar múltiplos contatos em uma célula legível e segura para Google Sheets

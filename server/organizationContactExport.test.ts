@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOrganizationExternalContactsMap,
-  formatOrganizationExternalContactEmails,
   formatOrganizationExternalContacts,
 } from "../shared/organizationContactExport";
 
@@ -36,11 +35,9 @@ describe("exportação de contatos externos por organização", () => {
       "1) Ana Souza | E-mail: ana@example.com • 2) Maria Silva | Tel: (11) 99999-0000 | E-mail: maria@example.com • 3) Sem nome | Tel: (11) 3333-4444",
     );
     expect(formatOrganizationExternalContacts(contacts)).not.toMatch(/[\t\r\n]/);
-    expect(formatOrganizationExternalContactEmails(contacts)).toBe("ana@example.com;maria@example.com");
   });
 
   it("retorna célula vazia quando não há contato externo", () => {
     expect(formatOrganizationExternalContacts(undefined)).toBe("");
-    expect(formatOrganizationExternalContactEmails([])).toBe("");
   });
 });
