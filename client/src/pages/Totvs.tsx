@@ -1370,7 +1370,7 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.5.zip"
+                    download="adm-lexos-extension-v5.9.6.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >

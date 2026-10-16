@@ -1,5 +1,12 @@
 # Base Ativa 360 — TODO
 
+## Extensão: recuperação de autenticação Empodera v5.9.6
+- [x] Capturar autenticação desde document_start e headers de fetch(Request)
+- [x] Recuperar headers da aba Empodera antes da checagem e importação
+- [x] Adicionar verificação manual na configuração de clientes
+- [x] Validar 255 testes, TypeScript, build, pacote ZIP completo e download HTTP 200 com bytes idênticos
+- Diagnóstico GMV em 16/10/2026: o gráfico de maturidade usa vendas_diarias; agosto/2026 não tem registros nessa fonte e permanece bloqueado em competencias_publicacao. Nenhum dado ou status mensal foi alterado.
+
 ## Ajustes exportação HUB e importação de ERPs
 - [x] Remover coluna E-mails do Copiar tudo das Organizações HUB
 - [x] Adicionar SQL Helper copiável na aba ERPs da Importação

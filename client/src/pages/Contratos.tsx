@@ -1138,7 +1138,7 @@ function ImportacaoContratosTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.5.zip"
+                    download="adm-lexos-extension-v5.9.6.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
@@ -1213,6 +1213,8 @@ function ImportacaoClientesTab() {
   const [empoderaAuthActive, setEmpoderaAuthActive] = useState(false);
   const [extensionToken, setExtensionToken] = useState<string | null>(null);
   const [showSetupDialog, setShowSetupDialog] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const [empoderaAuthError, setEmpoderaAuthError] = useState<string | null>(null);
 
   // Persist import state to localStorage
   useEffect(() => {
@@ -1309,6 +1311,8 @@ function ImportacaoClientesTab() {
           break;
         case "BA360_EMPODERA_AUTH_STATUS":
           setEmpoderaAuthActive(event.data.hasAuth === true);
+          setEmpoderaAuthError(event.data.error || null);
+          setCheckingConnection(false);
           break;
         case "BA360_TOKEN_SAVED":
           if (event.data.success) {
@@ -1334,6 +1338,23 @@ function ImportacaoClientesTab() {
     return () => { clearTimeout(timer); clearInterval(interval); };
   }, [checkExtensionStatus, checkEmpoderaAuth]);
 
+  const handleCheckConnection = () => {
+    setCheckingConnection(true);
+    checkExtensionStatus();
+    checkEmpoderaAuth();
+  };
+  useEffect(() => {
+    if (!checkingConnection) return;
+    const timeout = setTimeout(() => {
+      setCheckingConnection(false);
+      toast.error("Extensão não respondeu. Recarregue esta página após atualizar a extensão.");
+    }, 8000);
+    return () => clearTimeout(timeout);
+  }, [checkingConnection]);
+  useEffect(() => {
+    window.addEventListener("focus", checkEmpoderaAuth);
+    return () => window.removeEventListener("focus", checkEmpoderaAuth);
+  }, [checkEmpoderaAuth]);
   const handleBatchComplete = (data: any) => {
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
@@ -1384,8 +1405,9 @@ function ImportacaoClientesTab() {
       return;
     }
     if (!empoderaAuthActive) {
-      toast.error("Autenticação Empodera não detectada. Navegue no Empodera primeiro.");
-      window.open("https://empodera.totvs.com", "_blank");
+      handleCheckConnection();
+      toast.error("Verifique a conexão. Se persistir, recarregue a aba Empodera (F5) e abra Clientes.");
+      setShowSetupDialog(true);
       return;
     }
 
@@ -1625,6 +1647,15 @@ function ImportacaoClientesTab() {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Button variant="outline" size="sm" onClick={handleCheckConnection} disabled={checkingConnection}>
+                {checkingConnection ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plug className="h-4 w-4 mr-2" />}
+                {checkingConnection ? "Verificando..." : "Verificar conexão"}
+              </Button>
+              {!empoderaAuthActive && <p className="text-xs text-amber-700">
+                {empoderaAuthError || "Mantenha o Empodera aberto no mesmo perfil do Chrome. Após atualizar a extensão, recarregue as duas abas."}
+              </p>}
+            </div>
             <div className="space-y-3 p-4 rounded-md border bg-muted/30">
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
@@ -1634,7 +1665,7 @@ function ImportacaoClientesTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.5.zip"
+                    download="adm-lexos-extension-v5.9.6.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
@@ -1671,7 +1702,7 @@ function ImportacaoClientesTab() {
                     Abrir Empodera TOTVS →
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Faça login e navegue em qualquer página. A extensão capturará os headers de autenticação automaticamente.
+                    Faça login, recarregue a aba (F5) e abra Clientes. Mantenha a aba aberta e volte aqui para verificar a conexão.
                   </p>
                 </div>
               </div>
@@ -2142,7 +2173,7 @@ function ImportacaoContatosEmpoderaTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.5.zip"
+                    download="adm-lexos-extension-v5.9.6.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >

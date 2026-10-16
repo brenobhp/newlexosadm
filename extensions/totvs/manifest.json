@@ -1,0 +1,74 @@
+{
+  "manifest_version": 3,
+  "name": "ADM Lexos \u2014 TOTVS Connector",
+  "version": "5.9.6",
+  "description": "Importa fichas de faturamento, contratos e clientes do Portal TOTVS/Empodera para o ADM Lexos.",
+  "permissions": [
+    "cookies",
+    "activeTab",
+    "storage",
+    "alarms",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://suporte.totvs.com/*",
+    "https://empodera.totvs.com/*",
+    "https://*.manus.space/*",
+    "https://*.manus.computer/*",
+    "https://adm.lexos.com.br/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://suporte.totvs.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://empodera.totvs.com/*"
+      ],
+      "js": [
+        "empodera-bridge.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://empodera.totvs.com/*"
+      ],
+      "js": [
+        "empodera-content.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://*.manus.space/*",
+        "https://*.manus.computer/*",
+        "https://adm.lexos.com.br/*"
+      ],
+      "js": [
+        "app-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}
