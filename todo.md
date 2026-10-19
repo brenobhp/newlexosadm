@@ -1,5 +1,12 @@
 # Base Ativa 360 — TODO
 
+## Extensão: autenticação via empoderaToken v5.9.7
+- [x] Ler empoderaToken da sessão local sem exigir Authorization
+- [x] Atualizar token antes de checagem e consulta, sem expor valores nos eventos de diagnóstico
+- [x] Preservar endpoint de clientes validado com HTTP 200 e sinalizar versão/origem da autenticação
+- [x] Validar 265 testes (26 específicos de autenticação), TypeScript, build, ZIP completo e download HTTP 200 com bytes idênticos; revisão independente sem problemas materiais
+- Evidência em 19/10/2026: tokenArmazenado true, formato string; GET de clientes retorna HTTP 200/lista tanto com header Token quanto Authorization + Token. Cookie-only retornou 401. Endpoint permanece correto.
+
 ## Extensão: recuperação de autenticação Empodera v5.9.6
 - [x] Capturar autenticação desde document_start e headers de fetch(Request)
 - [x] Recuperar headers da aba Empodera antes da checagem e importação

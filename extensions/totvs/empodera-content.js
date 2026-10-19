@@ -1,4 +1,4 @@
-/** ADM Lexos Empodera relay v5.9.6 — ISOLATED world. */
+/** ADM Lexos Empodera relay v5.9.7 — ISOLATED world. */
 (function() {
   'use strict';
   if (globalThis.__ADM_LEXOS_EMPODERA_CONTENT__) return;
@@ -8,13 +8,10 @@
   }
   window.addEventListener('__BA360_EMPODERA_AUTH_HEADERS__', (event) => {
     const detail = event.detail || {};
-    if (detail.authorization || detail.token) notifyBackground({
-      type: 'EMPODERA_STORE_HEADERS', authorization: detail.authorization || null, token: detail.token || null
+    notifyBackground({
+      type: 'EMPODERA_AUTH_UPDATE', hasAuthorization: !!detail.hasAuthorization, hasToken: !!detail.hasToken,
+      authSource: detail.authSource || null, version: detail.version || null
     });
-  });
-  window.addEventListener('__BA360_EMPODERA_AUTH_STATUS__', (event) => {
-    const detail = event.detail || {};
-    notifyBackground({ type: 'EMPODERA_AUTH_UPDATE', hasAuthorization: !!detail.hasAuthorization, hasToken: !!detail.hasToken });
   });
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'EMPODERA_CHECK_AUTH') {
@@ -24,9 +21,10 @@
         completed = true;
         clearTimeout(timeout);
         window.removeEventListener('__BA360_EMPODERA_AUTH_HEADERS__', handler);
-        // Values stay within the extension channel. ADM receives booleans only.
-        sendResponse({ received: true, hasAuth: !!detail.authorization, hasToken: !!detail.token,
-          authorization: detail.authorization || null, token: detail.token || null });
+        sendResponse({ received: true, hasAuth: !!(detail.hasAuthorization || detail.hasToken),
+          hasAuthorization: !!detail.hasAuthorization, hasToken: !!detail.hasToken,
+          authSource: detail.authSource || null, version: detail.version || null,
+          headersCount: Number(detail.headersCount || 0) });
       };
       const handler = (event) => finish(event.detail || {});
       const timeout = setTimeout(() => finish({}), 1500);

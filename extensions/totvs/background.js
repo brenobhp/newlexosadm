@@ -1,5 +1,5 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.6)
+ * ADM Lexos — TOTVS Extension Background (v5.9.7)
  *
  * v5.6.3 CHANGES:
  * - Fix: Contatos job agora usa endpoints corretos (/api/contatos-extension/*)
@@ -71,7 +71,7 @@ const NF_HEADER_PATH = '/customer-portal-wdgt-self-service-business/api/rest/cst
 const NF_DETAIL_PATH = '/customer-portal-wdgt-self-service-business/api/rest/cst/pendingInvoiceDetail';
 
 // In-memory volatile state (non-critical, rebuilt on resume)
-let empoderaAuthHeaders = null;
+let empoderaAuthState = { hasAuthorization: false, hasToken: false, authSource: null };
 let empoderaTabId = null;
 let faturamentoRunning = false;
 let contratosRunning = false;
@@ -82,12 +82,11 @@ let contratosAbort = false;
 let clientesAbort = false;
 let contatosAbort = false;
 
-// Await restoration before any status/start message; fresh captures take precedence.
+// Restore only the tab ID. Credentials remain in the Empodera page, never in this worker's storage.
 const empoderaAuthReady = new Promise(resolve => {
-  chrome.storage.local.get(['ba360_empodera_headers', 'ba360_empodera_tab'], stored => {
-    empoderaAuthHeaders = { ...(stored.ba360_empodera_headers || {}), ...(empoderaAuthHeaders || {}) };
+  chrome.storage.local.get(['ba360_empodera_tab'], stored => {
     if (!Number.isInteger(empoderaTabId)) empoderaTabId = stored.ba360_empodera_tab ?? null;
-    resolve();
+    chrome.storage.local.remove(['ba360_empodera_headers'], resolve);
   });
 });
 let empoderaRecovery = null;
@@ -316,32 +315,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
 
     case 'EMPODERA_AUTH_UPDATE':
-      if (!isEmpoderaTab(sender?.tab)) { sendResponse({ received: false }); return false; }
-      if (msg.hasAuthorization || msg.hasToken) {
-        if (sender && sender.tab) empoderaTabId = sender.tab.id;
-      }
-      sendResponse({ received: true });
-      return false;
-
     case 'EMPODERA_STORE_HEADERS':
       if (!isEmpoderaTab(sender?.tab)) { sendResponse({ success: false }); return false; }
-      if (msg.authorization) {
-        empoderaAuthHeaders = empoderaAuthHeaders || {};
-        empoderaAuthHeaders.authorization = msg.authorization;
-      }
-      if (msg.token) {
-        empoderaAuthHeaders = empoderaAuthHeaders || {};
-        empoderaAuthHeaders.token = msg.token;
-      }
-      if (sender && sender.tab) empoderaTabId = sender.tab.id;
-      // Also persist to storage for resume
-      chrome.storage.local.set({ ba360_empodera_headers: empoderaAuthHeaders, ba360_empodera_tab: empoderaTabId });
-      console.log('[BA360 BG] Empodera headers stored:', {
-        hasAuth: !!(empoderaAuthHeaders && empoderaAuthHeaders.authorization),
-        hasToken: !!(empoderaAuthHeaders && empoderaAuthHeaders.token),
-        tabId: empoderaTabId,
-      });
-      sendResponse({ success: true });
+      empoderaAuthState = {
+        hasAuthorization: msg.hasAuthorization === true,
+        hasToken: msg.hasToken === true,
+        authSource: msg.authSource === 'localStorage' ? 'localStorage' : msg.authSource === 'headers' ? 'headers' : null
+      };
+      persistEmpoderaTabId(sender.tab.id).catch(() => {});
+      sendResponse({ received: true, success: true });
       return false;
 
     case 'GENERATE_SINGLE':
@@ -378,7 +360,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           jobId: state?.jobId || null,
           isRunning: faturamentoRunning || contratosRunning || clientesRunning || contatosRunning,
           abortRequested: faturamentoAbort || contratosAbort || clientesAbort || contatosAbort,
-          empoderaAuth: !!(empoderaAuthHeaders && empoderaAuthHeaders.authorization),
+          empoderaAuth: !!(empoderaAuthState.hasAuthorization || empoderaAuthState.hasToken),
         });
       });
       return true;
@@ -530,22 +512,18 @@ async function recoverEmpoderaAuth() {
     if (!tabId) return { hasAuth: false, hasToken: false, hasTab: false,
       error: 'Abra o Empodera no mesmo perfil do Chrome e mantenha a aba aberta.' };
     let response = await requestEmpoderaHeaders(tabId);
-    if ((!response || !response.authorization) && await reinjectEmpoderaScripts()) {
+    if ((!response || typeof response.hasToken !== 'boolean') && await reinjectEmpoderaScripts()) {
       response = await requestEmpoderaHeaders(empoderaTabId);
     }
-    // Older relays answer only received:true; their events still update the worker.
-    const authorization = response?.hasAuth === undefined && response?.received
-      ? empoderaAuthHeaders?.authorization : response?.authorization;
-    const token = response?.hasToken === undefined && response?.received
-      ? empoderaAuthHeaders?.token : response?.token;
-    if (authorization || token) {
-      empoderaAuthHeaders = { authorization: authorization || null, token: token || null };
-      await new Promise(resolve => chrome.storage.local.set({
-        ba360_empodera_headers: empoderaAuthHeaders, ba360_empodera_tab: empoderaTabId
-      }, resolve));
-    }
-    return { hasAuth: !!authorization, hasToken: !!token, hasTab: true,
-      error: authorization ? null : 'Recarregue a aba Empodera (F5), abra Clientes e clique em Verificar conexão.' };
+    const hasAuthorization = response?.hasAuthorization === true;
+    const hasToken = response?.hasToken === true;
+    const hasAuth = hasAuthorization || hasToken;
+    empoderaAuthState = { hasAuthorization, hasToken,
+      authSource: response?.authSource === 'localStorage' ? 'localStorage' : hasAuth ? 'headers' : null };
+    return { hasAuth, hasAuthorization, hasToken, hasTab: true,
+      authSource: empoderaAuthState.authSource, version: response?.version || null,
+      headersCount: Number(response?.headersCount || 0),
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.7, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }

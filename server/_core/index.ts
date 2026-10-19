@@ -10,8 +10,8 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { storageGetSignedUrl } from "../storage";
 
-const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.6_f9f57bab.zip";
-const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.6.zip";
+const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.7_142b64ea.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.7.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {

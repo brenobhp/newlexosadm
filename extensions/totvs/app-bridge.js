@@ -1,4 +1,4 @@
-// App Bridge v5.9.6 - runs on the ADM Lexos domain
+// App Bridge v5.9.7 - runs on the ADM Lexos domain
 // Handles: token configuration from URL params, extension status checks,
 // and forwarding generation requests from the app to the extension background
 //
@@ -77,7 +77,7 @@
               type: "BA360_EXTENSION_STATUS",
               installed: true,
               configured: !!(result && result.token),
-              token: result?.token || null,
+              version: '5.9.7',
               appUrl: result?.appUrl || null,
             },
             "*"
@@ -85,7 +85,7 @@
         })
         .catch(() => {
           window.postMessage(
-            { type: "BA360_EXTENSION_STATUS", installed: true, configured: false, token: null, appUrl: null },
+            { type: "BA360_EXTENSION_STATUS", installed: true, configured: false, version: '5.9.7', appUrl: null },
             "*"
           );
         });
@@ -285,6 +285,8 @@
             hasAuth: result?.hasAuth || false,
             hasToken: result?.hasToken || false,
             hasTab: result?.hasTab || false,
+            version: result?.version || '5.9.7',
+            authSource: result?.authSource || null,
             error: result?.error || null
           }, "*");
         })

@@ -9,12 +9,15 @@ class CustomEventMock {
   constructor(public type: string, public options: { detail?: any } = {}) {}
   get detail() { return this.options.detail; }
 }
-function pageHarness(bodyPresent = false) {
+function pageHarness(bodyPresent = false, localToken?: string) {
   const listeners = new Map<string, Set<(event: any) => void>>();
   const domListeners = new Map<string, () => void>();
+  const local = new Map<string, string>(localToken ? [["empoderaToken", localToken]] : []);
+  const elements = new Map<string, any>();
+  const appendChild = vi.fn((element: any) => { if (element.id) elements.set(element.id, element); });
   const document: any = {
-    body: bodyPresent ? { appendChild: vi.fn() } : null,
-    getElementById: () => null,
+    body: bodyPresent ? { appendChild } : null,
+    getElementById: (id: string) => elements.get(id) || null,
     createElement: () => ({ style: {} }),
     addEventListener: (type: string, fn: () => void) => domListeners.set(type, fn),
   };
@@ -23,13 +26,17 @@ function pageHarness(bodyPresent = false) {
     setRequestHeader = function() {};
     send = function() {};
   }
-  // Real prototype methods are needed for the monkey patches.
   XHR.prototype.open = function() {};
   XHR.prototype.setRequestHeader = function() {};
   XHR.prototype.send = function() {};
-  const originalFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: "OK", text: async () => "{}" });
+  const originalFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: "OK", text: async () => "[]" });
   const window: any = {
     location: { href: `${EMPODERA}/customers` }, fetch: originalFetch,
+    localStorage: {
+      getItem: (key: string) => local.get(key) ?? null,
+      setItem: (key: string, value: string) => local.set(key, value),
+      removeItem: (key: string) => local.delete(key),
+    },
     addEventListener: (type: string, fn: (event: any) => void) => {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type)!.add(fn);
@@ -43,10 +50,19 @@ function pageHarness(bodyPresent = false) {
   window.addEventListener("__BA360_EMPODERA_AUTH_HEADERS__", (e: any) => events.push(e.detail));
   const loadBridge = () => vm.runInContext(source("empodera-bridge.js"), context);
   const dispatch = (type: string, detail?: any) => window.dispatchEvent(new CustomEventMock(type, { detail }));
-  return { window, context, document, domListeners, originalFetch, events, loadBridge, dispatch, XHR };
+  const bridgeFetch = (req: any) => new Promise<any>(resolve => {
+    const handler = (event: any) => {
+      if (event.detail.id !== req.id) return;
+      window.removeEventListener("__BA360_EMPODERA_FETCH_RESULT__", handler);
+      resolve(event.detail);
+    };
+    window.addEventListener("__BA360_EMPODERA_FETCH_RESULT__", handler);
+    dispatch("__BA360_EMPODERA_FETCH__", req);
+  });
+  return { window, context, document, domListeners, originalFetch, events, loadBridge, dispatch, XHR, local, elements, bridgeFetch };
 }
 function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/customers`, active: true }],
-  response = { received: true, hasAuth: true, hasToken: true, authorization: "[REMOVIDO:CREDENCIAL]", token: "test-token" },
+  response = { received: true, hasAuth: true, hasAuthorization: true, hasToken: true, authSource: "headers", version: "5.9.7" },
   missingReceiver = false, delayRestore = false }:
   { stored?: any; tabs?: any[]; response?: any; missingReceiver?: boolean; delayRestore?: boolean } = {}) {
   const storage: any = { ...stored };
@@ -59,7 +75,7 @@ function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/cus
     storage: { local: {
       get: (keys: string[], cb: (value: any) => void) => {
         const result = Object.fromEntries(keys.map(k => [k, storage[k]]));
-        if (delayRestore && keys.includes("ba360_empodera_headers")) restore = () => cb(result);
+        if (delayRestore && keys.includes("ba360_empodera_tab")) restore = () => cb(result);
         else queueMicrotask(() => cb(result));
       },
       set: (data: any, cb?: () => void) => { Object.assign(storage, data); cb?.(); },
@@ -82,7 +98,7 @@ function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/cus
     scripting: { executeScript: vi.fn().mockImplementation(async () => { injected = true; return []; }) },
   };
   const context = vm.createContext({ chrome, console: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
-    setTimeout, clearTimeout, setInterval, clearInterval, URL, AbortController, fetch: vi.fn() });
+    setTimeout, clearTimeout, setInterval, clearInterval, URL, URLSearchParams, AbortController, fetch: vi.fn() });
   vm.runInContext(source("background.js"), context);
   const listener = runtime.onMessage.addListener.mock.calls[0][0];
   const message = (data: any, sender: any = {}) => new Promise<any>(resolve => listener(data, sender, resolve));
@@ -90,128 +106,180 @@ function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/cus
   return { context, chrome, storage, sent, recover, message, restore: () => restore?.() };
 }
 
-describe("Empodera extension auth v5.9.6", () => {
-  it("injects both Empodera scripts before the SPA starts, without broader permissions", () => {
+describe("Empodera extension auth v5.9.7", () => {
+  it("injects both scripts before the SPA without adding host/API permissions", () => {
     const manifest = JSON.parse(source("manifest.json"));
-    expect(manifest.version).toBe("5.9.6");
+    expect(manifest.version).toBe("5.9.7");
     for (const script of manifest.content_scripts.filter((s: any) => s.matches.includes(`${EMPODERA}/*`))) {
       expect(script.run_at).toBe("document_start");
     }
     expect(manifest.permissions).not.toContain("webRequest");
+    expect(manifest.host_permissions).toHaveLength(5);
   });
-  it("does not need document.body to capture the initial Request headers", async () => {
-    const h = pageHarness();
-    expect(h.loadBridge).not.toThrow();
-    await h.window.fetch(new Request(API, { headers: { Authorization: "[REMOVIDO:CREDENCIAL]", Token: "token-a" } }));
-    expect(h.events.at(-1)).toEqual({ authorization: "[REMOVIDO:CREDENCIAL]", token: "token-a" });
+  it("captures initial Request headers before document.body exists without exposing values", async () => {
+    const h = pageHarness(); expect(h.loadBridge).not.toThrow();
+    await h.window.fetch(new Request(API, { headers: { Authorization: "[REMOVIDO:CREDENCIAL]", Token: "token-secret" } }));
+    expect(h.events.at(-1)).toMatchObject({ hasAuthorization: true, hasToken: true });
+    expect(JSON.stringify(h.events)).not.toContain("request-secret");
+    expect(JSON.stringify(h.events)).not.toContain("token-secret");
     expect(h.document.body).toBeNull();
-    h.document.body = { appendChild: vi.fn() };
-    h.domListeners.get("DOMContentLoaded")!();
+    h.document.body = { appendChild: vi.fn() }; h.domListeners.get("DOMContentLoaded")!();
     expect(h.document.body.appendChild).toHaveBeenCalledOnce();
   });
-  it("respects init.headers overriding Request.headers", async () => {
+  it("respects init.headers overriding Request.headers when making authenticated calls", async () => {
     const h = pageHarness(); h.loadBridge();
     await h.window.fetch(new Request(API, { headers: { Authorization: "[REMOVIDO:CREDENCIAL]" } }), {
       headers: new Headers({ authorization: "[REMOVIDO:CREDENCIAL]", "x-access-token": "[REMOVIDO:CREDENCIAL]" }),
     });
-    expect(h.events.at(-1)).toEqual({ authorization: "[REMOVIDO:CREDENCIAL]", token: "token-b" });
+    await h.bridgeFetch({ id: "override", url: API });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers).toMatchObject({ authorization: "[REMOVIDO:CREDENCIAL]", token: "token-new" });
   });
   it("captures XHR headers case-insensitively", () => {
     const h = pageHarness(); h.loadBridge();
     const xhr: any = Object.create(h.XHR.prototype);
     xhr.open("GET", API); xhr.setRequestHeader("AUTHORIZATION", "Bearer xhr");
     xhr.setRequestHeader("X-Token", "xhr-token"); xhr.send();
-    expect(h.events.at(-1)).toEqual({ authorization: "[REMOVIDO:CREDENCIAL]", token: "xhr-token" });
+    expect(h.events.at(-1)).toMatchObject({ hasAuthorization: true, hasToken: true, authSource: "headers" });
   });
-  it("replays captured headers after a missed notification or reinjection", async () => {
+  it("replays auth presence after a missed notification/reinjection", async () => {
     const h = pageHarness(); h.loadBridge();
     await h.window.fetch(API, { headers: { Authorization: "[REMOVIDO:CREDENCIAL]" } });
     const before = h.events.length;
     h.dispatch("__BA360_EMPODERA_GET_STATUS__"); h.loadBridge();
-    expect(h.events.length).toBe(before + 2);
-    expect(h.events.at(-1).authorization).toBe("Bearer recovered");
+    expect(h.events.length).toBe(before + 2); expect(h.events.at(-1).hasAuthorization).toBe(true);
   });
-  it("does not capture foreign credentials or forward Empodera headers to another origin", async () => {
-    const h = pageHarness(); h.loadBridge();
+  it("ignores foreign credentials and never forwards the local token to another origin", async () => {
+    const h = pageHarness(false, "local-secret"); h.loadBridge();
+    const count = h.events.length;
     await h.window.fetch("https://other.example/api/test", { headers: { Authorization: "[REMOVIDO:CREDENCIAL]" } });
-    expect(h.events).toHaveLength(0);
-    const count = h.originalFetch.mock.calls.length;
-    h.dispatch("__BA360_EMPODERA_FETCH__", { id: "x", url: "https://other.example/api/test" });
-    await Promise.resolve();
-    expect(h.originalFetch).toHaveBeenCalledTimes(count);
+    expect(h.events).toHaveLength(count);
+    const before = h.originalFetch.mock.calls.length;
+    expect((await h.bridgeFetch({ id: "x", url: "https://other.example/api/test" })).ok).toBe(false);
+    expect(h.originalFetch).toHaveBeenCalledTimes(before);
   });
-  it("queries live headers instead of trusting empty worker memory", async () => {
-    const h = backgroundHarness();
-    const status = await h.message({ type: "BA360_CHECK_EMPODERA_AUTH" });
+  it("recognizes empoderaToken as the sole credential, without observing any API request", async () => {
+    const h = pageHarness(false, "session-secret"); h.loadBridge();
+    expect(h.events.at(-1)).toMatchObject({ hasToken: true, hasAuthorization: false, authSource: "localStorage", headersCount: 0 });
+    await h.bridgeFetch({ id: "local", url: API });
+    const options = h.originalFetch.mock.calls[0][1];
+    expect(options.headers.token).toBe("session-secret"); expect(options.headers.authorization).toBeUndefined();
+    expect(options.credentials).toBe("include"); expect(options.method).toBe("GET");
+    expect(JSON.stringify(h.events)).not.toContain("session-secret");
+  });
+  it("supports quoted/local JSON token values and updates the token before every request", async () => {
+    const h = pageHarness(false, JSON.stringify("token-a")); h.loadBridge();
+    await h.bridgeFetch({ id: "a", url: API });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers.token).toBe("token-a");
+    h.local.set("empoderaToken", JSON.stringify({ accessToken: "[REMOVIDO:CREDENCIAL]" }));
+    await h.bridgeFetch({ id: "b", url: API });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers.token).toBe("token-b");
+  });
+  it("clears token-only auth on local logout without reusing historical credentials", async () => {
+    const h = pageHarness(false, "local-secret"); h.loadBridge();
+    await h.window.fetch(API, { headers: { token: "local-secret" } });
+    h.local.delete("empoderaToken"); h.dispatch("__BA360_EMPODERA_GET_STATUS__");
+    expect(h.events.at(-1).hasToken).toBe(false);
+    await h.bridgeFetch({ id: "logout", url: API });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers.token).toBeUndefined();
+  });
+  it("does not mistake missing, null, or object-only token storage for authentication", () => {
+    for (const value of [undefined, "null", "undefined", "{}", "[]"]) {
+      const h = pageHarness(false, value); h.loadBridge(); expect(h.events.at(-1).hasToken).toBe(false);
+    }
+  });
+  it("retains explicit-header support when localStorage is unavailable", async () => {
+    const h = pageHarness(); h.window.localStorage.getItem = () => { throw new Error("SecurityError"); };
+    expect(h.loadBridge).not.toThrow();
+    await h.window.fetch(API, { headers: { token: "header-token" } });
+    expect(h.events.at(-1)).toMatchObject({ hasToken: true, authSource: "headers" });
+  });
+  it("only permits read-only API requests from the bridge", async () => {
+    const h = pageHarness(false, "local-secret"); h.loadBridge();
+    expect((await h.bridgeFetch({ id: "post", url: API, method: "POST" })).ok).toBe(false);
+    expect((await h.bridgeFetch({ id: "page", url: `${EMPODERA}/a/vtex/v2/workplace` })).ok).toBe(false);
+    expect(h.originalFetch).not.toHaveBeenCalled();
+  });
+  it("preserves HTTP 401 failures without converting them into successful/empty JSON", async () => {
+    const h = pageHarness(); h.loadBridge();
+    h.originalFetch.mockResolvedValueOnce({ ok: false, status: 401, statusText: "Unauthorized", text: async () => "Unauthorized" });
+    expect(await h.bridgeFetch({ id: "401", url: API })).toMatchObject({ ok: false, status: 401, text: "Unauthorized" });
+  });
+  it("labels the page indicator as credential presence, not proven connectivity", () => {
+    const h = pageHarness(true); h.loadBridge();
+    expect(h.elements.get("adm-lexos-empodera-indicator").textContent).toContain("aguardando autenticação");
+    h.local.set("empoderaToken", "secret"); h.dispatch("__BA360_EMPODERA_GET_STATUS__");
+    expect(h.elements.get("adm-lexos-empodera-indicator").textContent).toContain("autenticação disponível");
+  });
+  it("recovers live presence without putting credentials in worker storage or public status", async () => {
+    const h = backgroundHarness(); const status = await h.message({ type: "BA360_CHECK_EMPODERA_AUTH" });
     expect(status.hasAuth).toBe(true); expect(status.hasTab).toBe(true);
-    expect(h.sent[0].msg.type).toBe("EMPODERA_CHECK_AUTH");
-    expect(h.storage.ba360_empodera_headers.authorization).toBe("Bearer test-auth");
+    expect(h.sent[0].msg.type).toBe("EMPODERA_CHECK_AUTH"); expect(h.storage.ba360_empodera_headers).toBeUndefined();
     expect(status).not.toHaveProperty("authorization"); expect(status).not.toHaveProperty("token");
   });
-  it("awaits storage restoration and preserves a newer capture received during startup", async () => {
+  it("accepts token-only live auth even with hasAuthorization=false", async () => {
+    const h = backgroundHarness({ response: { received: true, hasAuth: true, hasAuthorization: false, hasToken: true,
+      authSource: "localStorage", version: "5.9.7" } });
+    expect(await h.recover()).toMatchObject({ hasAuth: true, hasAuthorization: false, hasToken: true, authSource: "localStorage" });
+  });
+  it("awaits tab restoration and removes credentials retained by older extension versions", async () => {
     const h = backgroundHarness({ stored: { ba360_empodera_headers: { authorization: "[REMOVIDO:CREDENCIAL]" } }, delayRestore: true });
-    const pending = h.recover();
-    expect(h.sent).toHaveLength(0);
-    await h.message({ type: "EMPODERA_STORE_HEADERS", authorization: "[REMOVIDO:CREDENCIAL]" }, { tab: { id: 7, url: API } });
-    h.restore();
-    expect(vm.runInContext("empoderaAuthHeaders.authorization", h.context)).toBe("fresh");
-    expect((await pending).hasAuth).toBe(true);
-    expect(h.storage.ba360_empodera_headers.authorization).toBe("Bearer test-auth");
+    const pending = h.recover(); expect(h.sent).toHaveLength(0);
+    h.restore(); expect((await pending).hasAuth).toBe(true); expect(h.storage.ba360_empodera_headers).toBeUndefined();
   });
   it("replaces an obsolete tab ID with a valid Empodera tab", async () => {
     const h = backgroundHarness({ stored: { ba360_empodera_tab: 999 } });
-    expect((await h.recover()).hasAuth).toBe(true);
-    expect(h.storage.ba360_empodera_tab).toBe(7);
-    expect(h.sent[0].id).toBe(7);
+    expect((await h.recover()).hasAuth).toBe(true); expect(h.storage.ba360_empodera_tab).toBe(7); expect(h.sent[0].id).toBe(7);
   });
   it("reinjects both scripts when the content receiver was lost", async () => {
-    const h = backgroundHarness({ missingReceiver: true });
-    expect((await h.recover()).hasAuth).toBe(true);
-    expect(h.chrome.scripting.executeScript).toHaveBeenCalledTimes(2);
-    expect(h.sent).toHaveLength(2);
+    const h = backgroundHarness({ missingReceiver: true }); expect((await h.recover()).hasAuth).toBe(true);
+    expect(h.chrome.scripting.executeScript).toHaveBeenCalledTimes(2); expect(h.sent).toHaveLength(2);
   });
-  it("does not label stale persisted headers as captured when the live page has none", async () => {
+  it("does not trust stale storage when the live page has no credential", async () => {
     const h = backgroundHarness({ stored: { ba360_empodera_headers: { authorization: "[REMOVIDO:CREDENCIAL]" } },
-      response: { received: true, hasAuth: false, hasToken: false, authorization: null, token: null } });
-    const status = await h.recover();
-    expect(status.hasAuth).toBe(false); expect(status.error).toContain("F5");
+      response: { received: true, hasAuth: false, hasAuthorization: false, hasToken: false } });
+    const status = await h.recover(); expect(status.hasAuth).toBe(false); expect(status.error).toContain("5.9.7");
+    expect(h.chrome.scripting.executeScript).not.toHaveBeenCalled();
   });
   it("does not claim authentication without an open Empodera tab", async () => {
     const h = backgroundHarness({ tabs: [], stored: { ba360_empodera_headers: { authorization: "[REMOVIDO:CREDENCIAL]" } } });
-    const status = await h.recover(); expect(status.hasAuth).toBe(false); expect(status.hasTab).toBe(false);
+    expect(await h.recover()).toMatchObject({ hasAuth: false, hasTab: false });
   });
-  it("rejects header updates sent from non-Empodera pages", async () => {
+  it("rejects auth status updates from non-Empodera pages", async () => {
     const h = backgroundHarness();
-    expect((await h.message({ type: "EMPODERA_STORE_HEADERS", authorization: "[REMOVIDO:CREDENCIAL]" },
+    expect((await h.message({ type: "EMPODERA_AUTH_UPDATE", hasToken: true },
       { tab: { id: 9, url: "https://adm.lexos.com.br/contratos" } })).success).toBe(false);
-    expect(h.storage.ba360_empodera_headers).toBeUndefined();
   });
-  it("relays a live auth snapshot from MAIN world to the worker", async () => {
-    const h = pageHarness(); h.loadBridge();
-    await h.window.fetch(API, { headers: { authorization: "[REMOVIDO:CREDENCIAL]", token: "relay-token" } });
-    let listener: any;
-    const chrome = { runtime: { sendMessage: vi.fn().mockResolvedValue({ success: true }),
-      onMessage: { addListener: (fn: any) => { listener = fn; } } } };
-    (h.context as any).chrome = chrome;
-    vm.runInContext(source("empodera-content.js"), h.context);
-    const response = await new Promise<any>(resolve => listener({ type: "EMPODERA_CHECK_AUTH" }, {}, resolve));
-    expect(response).toMatchObject({ hasAuth: true, authorization: "[REMOVIDO:CREDENCIAL]", token: "relay-token" });
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "EMPODERA_STORE_HEADERS" }));
-  });
-  it("starts the client import only after recovering live authentication", async () => {
-    const h = backgroundHarness({ stored: { ba360_token: "app-token", ba360_app_url: "https://adm.lexos.com.br" } });
-    vm.runInContext("startClientesJob = async () => ({ success: true, jobId: 'test-job' })", h.context);
-    const result = await h.message({ type: "BA360_START_CLIENTES" });
-    expect(result).toEqual({ success: true, jobId: "test-job" });
-    expect(h.sent[0].msg.type).toBe("EMPODERA_CHECK_AUTH");
-  });
-  it("does not start a client import when the live page has no captured authentication", async () => {
+  it("starts client imports with token-only authentication", async () => {
     const h = backgroundHarness({ stored: { ba360_token: "app-token", ba360_app_url: "https://adm.lexos.com.br" },
-      response: { received: true, hasAuth: false, authorization: null } });
-    (h.context as any).startSpy = vi.fn();
-    vm.runInContext("startClientesJob = startSpy", h.context);
-    const result = await h.message({ type: "BA360_START_CLIENTES" });
-    expect(result.success).toBe(false); expect(result.error).toContain("F5");
+      response: { received: true, hasAuth: true, hasAuthorization: false, hasToken: true, authSource: "localStorage" } });
+    vm.runInContext("startClientesJob = async () => ({ success: true, jobId: 'test-job' })", h.context);
+    expect(await h.message({ type: "BA360_START_CLIENTES" })).toEqual({ success: true, jobId: "test-job" });
+  });
+  it("does not start a client import when neither token nor authorization exists", async () => {
+    const h = backgroundHarness({ stored: { ba360_token: "app-token", ba360_app_url: "https://adm.lexos.com.br" },
+      response: { received: true, hasAuth: false, hasAuthorization: false, hasToken: false } });
+    (h.context as any).startSpy = vi.fn(); vm.runInContext("startClientesJob = startSpy", h.context);
+    expect((await h.message({ type: "BA360_START_CLIENTES" })).success).toBe(false);
     expect((h.context as any).startSpy).not.toHaveBeenCalled();
+  });
+  it("relays token-only readiness and makes the real bridge request end-to-end without credential events", async () => {
+    const page = pageHarness(false, "user-session-secret"); const bg = backgroundHarness();
+    let pageListener: any;
+    (page.context as any).chrome = { runtime: {
+      sendMessage: (data: any) => bg.message(data, { tab: { id: 7, url: API } }),
+      onMessage: { addListener: (fn: any) => { pageListener = fn; } },
+    } };
+    page.loadBridge(); vm.runInContext(source("empodera-content.js"), page.context);
+    bg.chrome.tabs.sendMessage = (_id: number, msg: any, cb: (response: any) => void) => pageListener(msg, {}, cb);
+    expect(await bg.recover()).toMatchObject({ hasAuth: true, hasAuthorization: false, hasToken: true, authSource: "localStorage" });
+    expect(await vm.runInContext("empoderaFetch(CLIENTES_API_URL)", bg.context)).toBe("[]");
+    expect(page.originalFetch.mock.calls.at(-1)?.[1].headers.token).toBe("user-session-secret");
+    expect(JSON.stringify(page.events)).not.toContain("user-session-secret");
+    expect(JSON.stringify(bg.storage)).not.toContain("user-session-secret");
+  });
+  it("does not expose the ADM token in the public extension-status message", () => {
+    const app = source("app-bridge.js");
+    const status = app.slice(app.indexOf('// Listen for extension status check requests'), app.indexOf('// Listen for TOTVS session check requests'));
+    expect(status).not.toMatch(/token:\s*result/); expect(status).toContain("version: '5.9.7'");
   });
 });
