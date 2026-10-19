@@ -16,6 +16,7 @@ import {
   competenciasPublicacao,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { normalizeClientCode } from "../shared/clientCode";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { classifyOrganizationChannel, normalizeOrganizationChannel, type OrganizationChannel } from "../shared/organizationChannel";
 import { buildOrganizationExternalContactsMap } from "../shared/organizationContactExport";
@@ -2007,10 +2008,10 @@ export async function upsertClientes(rows: any[]) {
   const errors: { line: number; error: string }[] = [];
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
+    const row = { ...rows[i], codigo_t: normalizeClientCode(rows[i]?.codigo_t) };
     try {
       if (!row.codigo_t) {
-        errors.push({ line: i + 2, error: "Código T é obrigatório" });
+        errors.push({ line: i + 2, error: "Código T é obrigatório e não pode ser vazio ou placeholder" });
         continue;
       }
       const existing = await db
@@ -2115,7 +2116,7 @@ export async function upsertContratos(rows: any[]) {
   const errors: { line: number; error: string }[] = [];
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
+    const row = { ...rows[i], codigo_t: normalizeClientCode(rows[i]?.codigo_t) };
     try {
       if (!row.codigo_t || !row.numero_contrato || !row.codigo_produto) {
         errors.push({ line: i + 2, error: "Código T, Número do Contrato e Código do Produto são obrigatórios" });

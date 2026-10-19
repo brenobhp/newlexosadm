@@ -62,7 +62,7 @@ function pageHarness(bodyPresent = false, localToken?: string) {
   return { window, context, document, domListeners, originalFetch, events, loadBridge, dispatch, XHR, local, elements, bridgeFetch };
 }
 function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/customers`, active: true }],
-  response = { received: true, hasAuth: true, hasAuthorization: true, hasToken: true, authSource: "headers", version: "5.9.7" },
+  response = { received: true, hasAuth: true, hasAuthorization: true, hasToken: true, authSource: "headers", version: "5.9.8" },
   missingReceiver = false, delayRestore = false }:
   { stored?: any; tabs?: any[]; response?: any; missingReceiver?: boolean; delayRestore?: boolean } = {}) {
   const storage: any = { ...stored };
@@ -106,10 +106,10 @@ function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/cus
   return { context, chrome, storage, sent, recover, message, restore: () => restore?.() };
 }
 
-describe("Empodera extension auth v5.9.7", () => {
+describe("Empodera extension auth v5.9.8", () => {
   it("injects both scripts before the SPA without adding host/API permissions", () => {
     const manifest = JSON.parse(source("manifest.json"));
-    expect(manifest.version).toBe("5.9.7");
+    expect(manifest.version).toBe("5.9.8");
     for (const script of manifest.content_scripts.filter((s: any) => s.matches.includes(`${EMPODERA}/*`))) {
       expect(script.run_at).toBe("document_start");
     }
@@ -218,7 +218,7 @@ describe("Empodera extension auth v5.9.7", () => {
   });
   it("accepts token-only live auth even with hasAuthorization=false", async () => {
     const h = backgroundHarness({ response: { received: true, hasAuth: true, hasAuthorization: false, hasToken: true,
-      authSource: "localStorage", version: "5.9.7" } });
+      authSource: "localStorage", version: "5.9.8" } });
     expect(await h.recover()).toMatchObject({ hasAuth: true, hasAuthorization: false, hasToken: true, authSource: "localStorage" });
   });
   it("awaits tab restoration and removes credentials retained by older extension versions", async () => {
@@ -237,7 +237,7 @@ describe("Empodera extension auth v5.9.7", () => {
   it("does not trust stale storage when the live page has no credential", async () => {
     const h = backgroundHarness({ stored: { ba360_empodera_headers: { authorization: "[REMOVIDO:CREDENCIAL]" } },
       response: { received: true, hasAuth: false, hasAuthorization: false, hasToken: false } });
-    const status = await h.recover(); expect(status.hasAuth).toBe(false); expect(status.error).toContain("5.9.7");
+    const status = await h.recover(); expect(status.hasAuth).toBe(false); expect(status.error).toContain("5.9.8");
     expect(h.chrome.scripting.executeScript).not.toHaveBeenCalled();
   });
   it("does not claim authentication without an open Empodera tab", async () => {
@@ -277,9 +277,71 @@ describe("Empodera extension auth v5.9.7", () => {
     expect(JSON.stringify(page.events)).not.toContain("user-session-secret");
     expect(JSON.stringify(bg.storage)).not.toContain("user-session-secret");
   });
+  it("reproduces the contracts endpoint requiring Authorization plus Token", async () => {
+    const h = pageHarness(false, "contract-session-token"); h.loadBridge();
+    h.originalFetch.mockImplementation(async (_url: any, opts: any) => {
+      const ok = opts.headers.token === "contract-session-token" && opts.headers.authorization === "Bearer contract-session-token";
+      return { ok, status: ok ? 200 : 401, statusText: ok ? "OK" : "Unauthorized", text: async () => JSON.stringify(ok ? { total: 0, data: [] } : { error: "Unauthorized" }) };
+    });
+    expect(await h.bridgeFetch({ id: "contract", url: `${EMPODERA}/services/api/v1/contracts/T75282` })).toMatchObject({ ok: true, status: 200 });
+    expect(JSON.stringify(h.events)).not.toContain("contract-session-token");
+  });
+  it("derives contracts Authorization from the current token after rotation, not stale capture", async () => {
+    const h = pageHarness(false, "new-token"); h.loadBridge();
+    await h.window.fetch(`${EMPODERA}/services/api/v1/contracts/T75282`, { headers: { authorization: "[REMOVIDO:CREDENCIAL]" } });
+    await h.bridgeFetch({ id: "rotation", url: `${EMPODERA}/services/api/v1/contracts/T75282?contract_status=CANCELADO` });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers).toMatchObject({ token: "new-token", authorization: "[REMOVIDO:CREDENCIAL]" });
+  });
+  it("does not duplicate an existing Bearer prefix in a stored token", async () => {
+    const h = pageHarness(false, "Bearer stored-token"); h.loadBridge();
+    await h.bridgeFetch({ id: "prefix", url: `${EMPODERA}/services/api/v1/contracts/T75282` });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers.authorization).toBe("Bearer stored-token");
+  });
+  it("keeps customers Token-only and does not synthesize Authorization outside contracts", async () => {
+    const h = pageHarness(false, "client-token"); h.loadBridge();
+    await h.bridgeFetch({ id: "customers", url: API });
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers.token).toBe("client-token");
+    expect(h.originalFetch.mock.calls.at(-1)?.[1].headers.authorization).toBeUndefined();
+  });
+  it("rejects invalid codes in fetchContratosCliente before any bridge or network call", async () => {
+    const h = backgroundHarness();
+    const spy = vi.fn(); (h.context as any).fetchSpy = spy;
+    vm.runInContext("empoderaFetchJson = fetchSpy", h.context);
+    for (const code of ["(vazio)", " (VAZIO) ", "", " ", null]) {
+      (h.context as any).testCode = code;
+      await expect(vm.runInContext("fetchContratosCliente(testCode)", h.context)).rejects.toThrow("Código T inválido");
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("does not create an import job when its list contains no valid code", async () => {
+    const h = backgroundHarness();
+    expect(await vm.runInContext("startContratosJob(['(vazio)', ' '], 'https://adm.lexos.com.br', 'test')", h.context)).toMatchObject({ success: false });
+    expect((h.context as any).fetch).not.toHaveBeenCalled();
+  });
+  it("filters and deduplicates invalid selections before persisting a worker job", async () => {
+    const h = backgroundHarness();
+    (h.context as any).fetch.mockResolvedValue({ ok: true });
+    vm.runInContext("runContratosLoop = async state => ({ clients: state.clients })", h.context);
+    const result = await vm.runInContext("startContratosJob(['(vazio)', ' t75282 ', 'T75282', 'TDCLRT'], 'https://adm.lexos.com.br', 'test')", h.context);
+    expect(Array.from(result.clients)).toEqual(["T75282", "TDCLRT"]);
+    const payload = JSON.parse((h.context as any).fetch.mock.calls[0][1].body);
+    expect(payload.totalClients).toBe(2);
+    expect(payload.clientCodes).toEqual(["T75282", "TDCLRT"]);
+    expect(Array.from(h.storage.ba360_job_state.clients)).toEqual(["T75282", "TDCLRT"]);
+  });
+  it("marks auth interruption as stopped and explains it instead of reporting completion", async () => {
+    const h = backgroundHarness();
+    (h.context as any).fetch.mockResolvedValue({ ok: true });
+    vm.runInContext("sleep = async () => {}; fetchContratosCliente = async () => { throw new Error('HTTP 401 Unauthorized'); }; sendContratosResultsWithRetry = async () => true", h.context);
+    const result = await vm.runInContext("runContratosLoop({ jobId:'test',clients:['T75282'],appUrl:'https://adm.lexos.com.br',token:'test',index:0,successCount:0,errorCount:0,totalRecords:0,sendFailures:0 })", h.context);
+    expect(result).toMatchObject({ success: false, authExpired: true });
+    expect(result.error).toContain("API de contratos do Empodera");
+    const completion = (h.context as any).fetch.mock.calls.find((c: any[]) => c[0].endsWith('/complete-job'));
+    expect(JSON.parse(completion[1].body).aborted).toBe(true);
+  });
   it("does not expose the ADM token in the public extension-status message", () => {
     const app = source("app-bridge.js");
     const status = app.slice(app.indexOf('// Listen for extension status check requests'), app.indexOf('// Listen for TOTVS session check requests'));
-    expect(status).not.toMatch(/token:\s*result/); expect(status).toContain("version: '5.9.7'");
+    expect(status).not.toMatch(/token:\s*result/); expect(status).toContain("version: '5.9.8'");
   });
 });

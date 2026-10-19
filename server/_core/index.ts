@@ -1,5 +1,6 @@
 
 import express from "express";
+import { normalizeClientCode, sanitizeClientCodes } from "../../shared/clientCode";
 import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
@@ -10,8 +11,8 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { storageGetSignedUrl } from "../storage";
 
-const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.7_142b64ea.zip";
-const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.7.zip";
+const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.8_05001f1d.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.8.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -313,8 +314,9 @@ async function startServer() {
       if (!user) return res.status(401).json({ error: "Token inválido" });
 
       const { jobId, totalClients, clientCodes } = req.body;
-      if (!jobId || !totalClients) {
-        return res.status(400).json({ error: "jobId e totalClients são obrigatórios" });
+      const validCodes = sanitizeClientCodes(clientCodes);
+      if (!jobId || !validCodes.length) {
+        return res.status(400).json({ error: "jobId e Códigos T válidos são obrigatórios" });
       }
 
       const { getDb } = await import("../db");
@@ -324,7 +326,7 @@ async function startServer() {
 
       await db.execute(sql`
         INSERT INTO contratos_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
-        VALUES (${jobId}, 'running', ${totalClients}, ${JSON.stringify(clientCodes || [])}, NOW(), ${user.userId})
+        VALUES (${jobId}, 'running', ${validCodes.length}, ${JSON.stringify(validCodes)}, NOW(), ${user.userId})
       `);
       return res.json({ success: true, jobId });
     } catch (err: any) {
@@ -338,8 +340,9 @@ async function startServer() {
       const user = await validateExtensionToken(req);
       if (!user) return res.status(401).json({ error: "Token inválido" });
 
-      const { jobId, clientCode, records, error } = req.body;
-      if (!clientCode) return res.status(400).json({ error: "clientCode é obrigatório" });
+      const { jobId, records, error } = req.body;
+      const clientCode = normalizeClientCode(req.body.clientCode);
+      if (!clientCode) return res.status(400).json({ error: "Código T inválido" });
       if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
 
       const { upsertContratos, getDb } = await import("../db");
@@ -360,7 +363,7 @@ async function startServer() {
 
       if (records && records.length > 0) {
         const mapped = records.map((r: any) => ({
-          codigo_t: r.codigoCadastroCliente || clientCode,
+          codigo_t: normalizeClientCode(r.codigoCadastroCliente) || clientCode,
           numero_contrato: r.numeroContrato || "",
           codigo_agrupador: r.codigoAgrupador || null,
           agrupador: r.agrupador || null,
@@ -495,7 +498,7 @@ async function startServer() {
       if (clients && clients.length > 0) {
         // Map Empodera client format to our upsert format
         const mapped = clients.map((c: any) => ({
-          codigo_t: c.codT || c.code || '',
+          codigo_t: normalizeClientCode(c.codT) || normalizeClientCode(c.code),
           nome: c.name || '',
           nome_fantasia: c.tradeName || c.trade_name || '',
           cnpj: c.cnpj || c.cpf_cnpj || '',
@@ -513,7 +516,7 @@ async function startServer() {
               total_records = total_records + ${result.inserted + result.updated}
           WHERE job_id = ${jobId}
         `);
-        return res.json({ success: true, saved: result.inserted + result.updated });
+        return res.json({ success: true, saved: result.inserted + result.updated, skipped: clients.length - mapped.length });
       }
 
       // No clients, no error - empty page

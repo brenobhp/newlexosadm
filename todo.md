@@ -1,5 +1,14 @@
 # Base Ativa 360 — TODO
 
+## Extensão: contratos com Authorization e proteção de Código T v5.9.8
+- [x] Usar Authorization + Token na API de contratos, preservando clientes token-only
+- [x] Excluir códigos vazios/placeholder da seleção e bloquear chamadas/importações inválidas
+- [x] Impedir novos cadastros/contratos com Código T inválido, sem apagar registros existentes
+- [x] Diferenciar parada por autenticação de importação concluída
+- [x] Validar 284 testes, TypeScript, build, ZIP completo e download HTTP 200 com bytes idênticos
+- Evidência em 19/10/2026: /services/api/v1/contracts/T75282 retorna HTTP 401 com Token e HTTP 200/objeto total+data com Authorization + Token. Cadastro '(vazio)' está persistido e entra sem filtro em Todos os clientes (base com 3.648 registros).
+- Smoke test real: 3.647 Códigos T válidos selecionáveis; registro legado '(vazio)' continua preservado. Revisão levantou risco de variantes legadas de caixa/espaços; auditoria somente leitura encontrou zero variantes em clientes e contratos na base atual.
+
 ## Extensão: autenticação via empoderaToken v5.9.7
 - [x] Ler empoderaToken da sessão local sem exigir Authorization
 - [x] Atualizar token antes de checagem e consulta, sem expor valores nos eventos de diagnóstico

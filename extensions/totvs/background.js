@@ -1,5 +1,5 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.7)
+ * ADM Lexos — TOTVS Extension Background (v5.9.8)
  *
  * v5.6.3 CHANGES:
  * - Fix: Contatos job agora usa endpoints corretos (/api/contatos-extension/*)
@@ -69,6 +69,16 @@ const TERMOS_BUSCA = ['lexos', 'mktp'];
 const NF_NEXT_PAYMENT_PATH = '/customer-portal-wdgt-self-service-business/api/rest/cst/nextPayment';
 const NF_HEADER_PATH = '/customer-portal-wdgt-self-service-business/api/rest/cst/header';
 const NF_DETAIL_PATH = '/customer-portal-wdgt-self-service-business/api/rest/cst/pendingInvoiceDetail';
+
+// Mirrors shared/clientCode.ts; tested against the same fixtures for the standalone extension.
+function normalizeClientCode(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  const code = String(value).trim().toUpperCase();
+  return ['', '(VAZIO)', 'VAZIO', 'NULL', '(NULL)', 'UNDEFINED', '(UNDEFINED)'].includes(code) ? '' : code;
+}
+function sanitizeClientCodes(values) {
+  return Array.isArray(values) ? [...new Set(values.map(normalizeClientCode).filter(Boolean))] : [];
+}
 
 // In-memory volatile state (non-critical, rebuilt on resume)
 let empoderaAuthState = { hasAuthorization: false, hasToken: false, authSource: null };
@@ -523,7 +533,7 @@ async function recoverEmpoderaAuth() {
     return { hasAuth, hasAuthorization, hasToken, hasTab: true,
       authSource: empoderaAuthState.authSource, version: response?.version || null,
       headersCount: Number(response?.headersCount || 0),
-      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.7, recarregue o Empodera e verifique a conexão.' };
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.8, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }
@@ -821,6 +831,8 @@ function dedupeRows(rows) {
 }
 
 async function fetchContratosCliente(code) {
+  code = normalizeClientCode(code);
+  if (!code) throw new Error('Código T inválido: cliente sem identificador válido.');
   const base = `${EMPODERA_API_BASE}/${encodeURIComponent(code)}`;
 
   async function tentarUrl(url) {
@@ -1170,6 +1182,8 @@ async function runFaturamentoLoop(state) {
 
 // ========== CONTRATOS JOB ==========
 async function startContratosJob(clients, appUrl, token) {
+  clients = sanitizeClientCodes(clients);
+  if (!clients.length) return { success: false, error: 'Nenhum Código T válido selecionado para importar contratos.' };
   const jobId = `cjob_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 
   try {
@@ -1358,7 +1372,7 @@ async function runContratosLoop(state) {
     await fetch(`${appUrl}/api/contratos-extension/complete-job`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId, aborted: aborted || undefined })
+      body: JSON.stringify({ jobId, aborted: (aborted || pausadoPorAuth || !!paradaPorEmpodera) || undefined })
     });
   } catch { /* ignore */ }
 
@@ -1369,7 +1383,7 @@ async function runContratosLoop(state) {
     success: !aborted && !pausadoPorAuth && !paradaPorEmpodera,
     aborted,
     authExpired: pausadoPorAuth,
-    error: paradaPorEmpodera || undefined,
+    error: paradaPorEmpodera || (pausadoPorAuth ? 'A API de contratos do Empodera recusou a autenticação. Refaça o login no Empodera e reinicie a importação; registros já salvos foram preservados.' : undefined),
     jobId,
     successCount,
     errorCount,
@@ -1470,8 +1484,8 @@ function getMrrReal(c) {
 
 function clienteMinimo(c) {
   return {
-    codT: String(c?.codT || c?.code || '').toUpperCase(),
-    code: c?.code || c?.codT || '',
+    codT: normalizeClientCode(c?.codT) || normalizeClientCode(c?.code),
+    code: normalizeClientCode(c?.code) || normalizeClientCode(c?.codT),
     name: c?.name || '',
     tradeName: c?.tradeName || c?.trade_name || '',
     cnpj: c?.cnpj || c?.cpf_cnpj || '',

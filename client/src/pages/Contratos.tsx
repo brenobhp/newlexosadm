@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
+import { sanitizeClientCodes } from "@shared/clientCode";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useCanExport } from "@/hooks/useCanExport";
 import { Button } from "@/components/ui/button";
@@ -549,25 +550,25 @@ function ImportacaoContratosTab() {
   // Update selectedCodes when selection mode queries return
   useEffect(() => {
     if (selectionMode === "all" && allClients.data) {
-      setSelectedCodes(allClients.data);
+      setSelectedCodes(sanitizeClientCodes(allClients.data));
     }
   }, [selectionMode, allClients.data]);
 
   useEffect(() => {
     if (selectionMode === "recent_contracts" && recentContractClients.data) {
-      setSelectedCodes(recentContractClients.data);
+      setSelectedCodes(sanitizeClientCodes(recentContractClients.data));
     }
   }, [selectionMode, recentContractClients.data]);
 
   useEffect(() => {
     if (selectionMode === "product" && productClients.data) {
-      setSelectedCodes(productClients.data);
+      setSelectedCodes(sanitizeClientCodes(productClients.data));
     }
   }, [selectionMode, productClients.data]);
 
   useEffect(() => {
     if (selectionMode === "outdated" && outdatedClients.data) {
-      setSelectedCodes(outdatedClients.data);
+      setSelectedCodes(sanitizeClientCodes(outdatedClients.data));
     }
   }, [selectionMode, outdatedClients.data]);
 
@@ -657,6 +658,13 @@ function ImportacaoContratosTab() {
   }, [checkExtensionStatus, checkEmpoderaAuth]);
 
   const handleBatchComplete = (data: any) => {
+    if (data.authExpired) {
+      setIsGenerating(false);
+      setEmpoderaAuthActive(false);
+      toast.error(data.error || "A API de contratos recusou a sessão Empodera. Refaça o login no Empodera.", { duration: 10000 });
+      jobsList.refetch();
+      return;
+    }
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
       if (data.error?.toLowerCase().includes("token") || data.error?.includes("inválido") || data.error?.includes("401")) {
@@ -690,7 +698,8 @@ function ImportacaoContratosTab() {
       toast.error("Nenhum código válido encontrado");
       return;
     }
-    const unique = Array.from(new Set(codes));
+    const unique = sanitizeClientCodes(codes);
+    if (!unique.length) { toast.error("Nenhum Código T válido encontrado"); return; }
     setSelectedCodes(unique);
     setManualCodes("");
     toast.success(`${unique.length} códigos adicionados na seleção`);
@@ -715,7 +724,8 @@ function ImportacaoContratosTab() {
   };
 
   const handleGenerate = () => {
-    if (selectedCodes.length === 0) {
+    const validCodes = sanitizeClientCodes(selectedCodes);
+    if (validCodes.length === 0) {
       toast.error("Nenhum cliente selecionado");
       return;
     }
@@ -735,7 +745,7 @@ function ImportacaoContratosTab() {
 
     window.postMessage({
       type: "BA360_START_CONTRATOS",
-      clients: selectedCodes,
+      clients: validCodes,
     }, "*");
   };
 
@@ -1138,7 +1148,7 @@ function ImportacaoContratosTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.7.zip"
+                    download="adm-lexos-extension-v5.9.8.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
@@ -1672,7 +1682,7 @@ function ImportacaoClientesTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.7.zip"
+                    download="adm-lexos-extension-v5.9.8.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
@@ -2180,7 +2190,7 @@ function ImportacaoContatosEmpoderaTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.7.zip"
+                    download="adm-lexos-extension-v5.9.8.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >

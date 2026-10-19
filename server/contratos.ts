@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeClientCode, sanitizeClientCodes } from "../shared/clientCode";
 import { adminProcedure, protectedProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { contratos } from "../drizzle/schema";
@@ -195,7 +196,7 @@ export const contratosRouter = router({
     const db = await getDb();
     if (!db) return [];
     const result = await db.execute(sql`SELECT codigo_t FROM clientes ORDER BY codigo_t`);
-    return ((result as any)[0] as any[]).map((r: any) => r.codigo_t as string);
+    return sanitizeClientCodes(((result as any)[0] as any[]).map((r: any) => r.codigo_t));
   }),
 
   getRecentContractClients: adminProcedure.query(async () => {
@@ -209,7 +210,7 @@ export const contratosRouter = router({
         AND c.status_contrato = 'Ativo'
       ORDER BY c.codigo_t
     `);
-    return ((result as any)[0] as any[]).map((r: any) => r.codigo_t as string);
+    return sanitizeClientCodes(((result as any)[0] as any[]).map((r: any) => r.codigo_t));
   }),
 
   getClientsByProduct: adminProcedure
@@ -225,7 +226,7 @@ export const contratosRouter = router({
           AND c.status_contrato = 'Ativo'
         ORDER BY c.codigo_t
       `);
-      return ((result as any)[0] as any[]).map((r: any) => r.codigo_t as string);
+      return sanitizeClientCodes(((result as any)[0] as any[]).map((r: any) => r.codigo_t));
     }),
 
   getClientsOlderThan: adminProcedure
@@ -240,7 +241,7 @@ export const contratosRouter = router({
         HAVING MAX(updated_at) < ${input.datetime}
         ORDER BY codigo_t
       `);
-      return ((result as any)[0] as any[]).map((r: any) => r.codigo_t as string);
+      return sanitizeClientCodes(((result as any)[0] as any[]).map((r: any) => r.codigo_t));
     }),
 
   getAvailableProducts: adminProcedure.query(async () => {
@@ -255,7 +256,7 @@ export const contratosRouter = router({
     .input(
       z.object({
         totalClients: z.number(),
-        clientCodes: z.array(z.string()),
+        clientCodes: z.array(z.string()).transform(sanitizeClientCodes).refine(codes => codes.length > 0, "Nenhum Código T válido selecionado"),
       })
     )
     .mutation(async ({ input, ctx }) => {
@@ -266,7 +267,7 @@ export const contratosRouter = router({
 
       await db.execute(sql`
         INSERT INTO contratos_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
-        VALUES (${jobId}, 'running', ${input.totalClients}, ${JSON.stringify(input.clientCodes)}, NOW(), ${ctx.user.id})
+        VALUES (${jobId}, 'running', ${input.clientCodes.length}, ${JSON.stringify(input.clientCodes)}, NOW(), ${ctx.user.id})
       `);
 
       return { jobId };
@@ -276,7 +277,7 @@ export const contratosRouter = router({
     .input(
       z.object({
         jobId: z.string(),
-        clientCode: z.string(),
+        clientCode: z.string().transform(normalizeClientCode).refine(code => !!code, "Código T inválido"),
         records: z.array(z.any()).optional(),
         error: z.string().optional(),
       })
@@ -300,7 +301,7 @@ export const contratosRouter = router({
 
       if (records && records.length > 0) {
         const mapped = records.map((r: any) => ({
-          codigo_t: r.codigoCadastroCliente || clientCode,
+          codigo_t: normalizeClientCode(r.codigoCadastroCliente) || clientCode,
           numero_contrato: r.numeroContrato || "",
           codigo_agrupador: r.codigoAgrupador || null,
           agrupador: r.agrupador || null,
