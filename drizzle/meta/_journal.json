@@ -239,6 +239,13 @@
       "when": 1789742193968,
       "tag": "0033_milky_lord_tyger",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1792868867337,
+      "tag": "0034_sturdy_the_leader",
+      "breakpoints": true
     }
   ]
 }

@@ -11,9 +11,14 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Trash2, Plus, Settings, CalendarOff, Percent, FlaskConical } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
+import IntegrationKeysSettings from "@/components/IntegrationKeysSettings";
 import { toast } from "sonner";
 
 export default function AdminConfiguracoes() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -38,6 +43,12 @@ export default function AdminConfiguracoes() {
             <FlaskConical className="h-4 w-4" />
             Teste/Homologação
           </TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="integracoes-api" className="gap-2">
+              <Settings className="h-4 w-4" />
+              Integrações API
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="impostos" className="mt-4">
@@ -51,6 +62,12 @@ export default function AdminConfiguracoes() {
         <TabsContent value="test-tenants" className="mt-4">
           <TestTenantsTab />
         </TabsContent>
+
+        {isAdmin && (
+          <TabsContent value="integracoes-api" className="mt-4">
+            <IntegrationKeysSettings />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

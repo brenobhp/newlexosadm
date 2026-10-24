@@ -1,5 +1,15 @@
 # Base Ativa 360 — TODO
 
+## Credencial exclusiva para integração externa
+- [x] Criar chaves sem expiração automática, armazenadas somente como hash e revogáveis
+- [x] Permitir seleção de escopos Clientes, Contratos, Faturamento e Contatos/Unidades nas APIs REST existentes
+- [x] Gerenciar criação, visualização única e revogação em Configurações via tRPC administrativo
+- [x] Manter JWT temporário da extensão, negar acesso da chave ao restante do sistema e não alterar publicação mensal
+- [x] Validar autorização, revogação, isolamento de importações, TypeScript, 324 testes e build
+- Migração 0034 aplicada somente com novas tabelas/índices; nenhuma credencial real gerada nos testes. Banco guarda SHA-256, não o segredo. Autenticação revalida revogação e perfil do administrador emissor a cada chamada; gestão exige sessão administrativa e segredo é exibido apenas na criação.
+- Allowlist limitada às quatro famílias REST existentes e status/auxiliares seguros; sem acesso tRPC, leitura sync, receita, GMV, organizações ou liberação mensal. Mutação de inconsistências globais foi negada após revisão de segurança. Cada chave modifica somente jobs que criou; jobId único com até 50 caracteres.
+- Validação HTTP real: credencial inexistente retorna 401, escrita sem token retorna 401 e nenhuma resposta revela credenciais. Tabelas e consulta de metadados verificadas no banco. Testes de criação/revogação/aceitação usam somente mocks, sem inserir dados de teste em produção. Inspeção visual administrativa bloqueada por ausência de sessão OAuth no navegador de teste; nenhuma autenticação foi contornada.
+
 ## Extensão: contratos com Authorization e proteção de Código T v5.9.8
 - [x] Usar Authorization + Token na API de contratos, preservando clientes token-only
 - [x] Excluir códigos vazios/placeholder da seleção e bloquear chamadas/importações inválidas

@@ -11,6 +11,7 @@ import {
   serial,
   uniqueIndex,
   index,
+  bigint,
 } from "drizzle-orm/mysql-core";
 
 /**
@@ -611,3 +612,32 @@ export const competenciasPublicacao = mysqlTable(
 
 export type CompetenciaPublicacao = typeof competenciasPublicacao.$inferSelect;
 export type InsertCompetenciaPublicacao = typeof competenciasPublicacao.$inferInsert;
+
+/** Integration credentials: never store the plaintext bearer token. Timestamps are UTC epoch ms. */
+export const integrationApiKeys = mysqlTable("integration_api_keys", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 80 }).notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  tokenHint: varchar("token_hint", { length: 32 }).notNull(),
+  scopesJson: text("scopes_json").notNull(),
+  createdBy: int("created_by").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  lastUsedAt: bigint("last_used_at", { mode: "number" }),
+  revokedAt: bigint("revoked_at", { mode: "number" }),
+  revokedBy: int("revoked_by"),
+}, table => [
+  uniqueIndex("uq_integration_key_hash").on(table.tokenHash),
+  index("idx_integration_key_creator").on(table.createdBy),
+]);
+
+/** Only import jobs created by a credential can be modified by that same credential. */
+export const integrationImportJobs = mysqlTable("integration_import_jobs", {
+  id: int("id").autoincrement().primaryKey(),
+  keyId: int("key_id").notNull(),
+  jobType: varchar("job_type", { length: 20 }).notNull(),
+  jobId: varchar("job_id", { length: 100 }).notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+}, table => [
+  uniqueIndex("uq_integration_import_job").on(table.jobType, table.jobId),
+  index("idx_integration_job_key").on(table.keyId),
+]);

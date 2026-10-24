@@ -10,6 +10,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { storageGetSignedUrl } from "../storage";
+import { bindRequestIntegrationJob, createIntegrationAuthMiddleware, type IntegrationAuthenticatedRequest } from "../integrationApiAuth";
 
 const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.8_05001f1d.zip";
 const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.8.zip";
@@ -39,6 +40,7 @@ async function startServer() {
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  app.use("/api", createIntegrationAuthMiddleware());
   registerStorageProxy(app);
   registerOAuthRoutes(app);
 
@@ -89,6 +91,8 @@ async function startServer() {
 
   // Helper: validate extension JWT token
   async function validateExtensionToken(req: express.Request): Promise<{ userId: number; email: string } | null> {
+    const integration = (req as IntegrationAuthenticatedRequest).integrationPrincipal;
+    if (integration) return { userId: integration.userId, email: integration.email };
     const { jwtVerify } = await import("jose");
     const { ENV } = await import("./env");
     const authHeader = req.headers.authorization;
@@ -118,6 +122,7 @@ async function startServer() {
 
       const { createJob } = await import("../totvs");
       await createJob(user.userId, jobId, totalClients, dateFrom || "", dateTo || "");
+      await bindRequestIntegrationJob(req, "faturamento", jobId);
       return res.json({ success: true, jobId });
     } catch (err: any) {
       console.error("[TOTVS Extension create-job]", err);
@@ -200,6 +205,8 @@ async function startServer() {
   // TOTVS Extension - check session status (extension pings this to confirm token is valid)
   app.get("/api/totvs-extension/session-status", async (req, res) => {
     try {
+      const integration = (req as IntegrationAuthenticatedRequest).integrationPrincipal;
+      if (integration) return res.json({ valid: true, authType: "integration", name: integration.name, scopes: integration.scopes, expiresAt: null });
       const { jwtVerify } = await import("jose");
       const { ENV } = await import("./env");
       const authHeader = req.headers.authorization;
@@ -328,6 +335,7 @@ async function startServer() {
         INSERT INTO contratos_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
         VALUES (${jobId}, 'running', ${validCodes.length}, ${JSON.stringify(validCodes)}, NOW(), ${user.userId})
       `);
+      await bindRequestIntegrationJob(req, "contratos", jobId);
       return res.json({ success: true, jobId });
     } catch (err: any) {
       console.error("[Contratos Extension create-job]", err);
@@ -464,6 +472,7 @@ async function startServer() {
         INSERT INTO clientes_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
         VALUES (${jobId}, 'running', ${totalClients}, ${JSON.stringify(clientCodes || [])}, NOW(), ${user.userId})
       `);
+      await bindRequestIntegrationJob(req, "clientes", jobId);
       return res.json({ success: true, jobId });
     } catch (err: any) {
       console.error("[Clientes Extension create-job]", err);
@@ -576,6 +585,7 @@ async function startServer() {
         INSERT INTO clientes_jobs (job_id, status, total_clients, client_codes_json, started_at, user_id)
         VALUES (${jobId}, 'running', ${totalClients}, '[]', NOW(), ${user.userId})
       `);
+      await bindRequestIntegrationJob(req, "contatos", jobId);
       return res.json({ success: true, jobId });
     } catch (err: any) {
       console.error("[Contatos Extension create-job]", err);

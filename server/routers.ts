@@ -135,6 +135,7 @@ import { getHubGmvRangeRevenueChurn, getHubPlanChurn } from "./hubPlanChurn";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
+import { integrationKeysRouter } from "./integrationKeysRouter";
 
 // Admin-only procedure
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -153,6 +154,7 @@ const exportProcedure = protectedProcedure.use(({ ctx, next }) => {
 
 export const appRouter = router({
   system: systemRouter,
+  integrationKeys: integrationKeysRouter,
 
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
