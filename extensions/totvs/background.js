@@ -1,5 +1,5 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.8)
+ * ADM Lexos — TOTVS Extension Background (v5.9.9)
  *
  * v5.6.3 CHANGES:
  * - Fix: Contatos job agora usa endpoints corretos (/api/contatos-extension/*)
@@ -58,6 +58,9 @@
  * - Faturamento + Contratos concurrent processing
  */
 
+// Billing runner is deliberately isolated: only faturamento uses the durable ledger protocol.
+if (typeof importScripts === 'function') importScripts('billing-runner.js');
+
 // ========== Constants ==========
 const API_BASE = 'https://suporte.totvs.com';
 const SESSION_PATH = '/customer-portal-wdgt-self-service-business/api/rest/cstmenu/createCustomerSession';
@@ -88,6 +91,8 @@ let contratosRunning = false;
 let clientesRunning = false;
 let contatosRunning = false;
 let faturamentoAbort = false;
+let faturamentoPreparing = false;
+let faturamentoRunner = null;
 let contratosAbort = false;
 let clientesAbort = false;
 let contatosAbort = false;
@@ -108,19 +113,22 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === 'ba360-keepalive') {
     // Check if there's a running job that needs resuming
     const state = await getJobState();
-    if (state && state.status === 'running') {
+    const canAutoResumeBilling = state?.type === 'faturamento' && state.status === 'paused'
+      && state.pause?.source === 'network' && state.pause?.autoResume === true
+      && Number(state.pause?.nextRetryAt || 0) <= Date.now();
+    if (state && (state.status === 'running' || (state.type === 'faturamento' && state.status === 'preparing') || canAutoResumeBilling)) {
       if (state.type === 'faturamento' && !faturamentoRunning) {
         console.log('[BA360 BG] Resuming faturamento job from alarm');
-        resumeFaturamentoJob(state);
+        resumeFaturamentoJob(state).catch(error => console.error('[BA360 BG] Alarm faturamento:', error));
       } else if (state.type === 'contratos' && !contratosRunning) {
         console.log('[BA360 BG] Resuming contratos job from alarm');
-        resumeContratosJob(state);
+        resumeContratosJob(state).catch(error => console.error('[BA360 BG] Alarm contratos:', error));
       } else if (state.type === 'clientes' && !clientesRunning) {
         console.log('[BA360 BG] Resuming clientes job from alarm');
-        resumeClientesJob(state);
+        resumeClientesJob(state).catch(error => console.error('[BA360 BG] Alarm clientes:', error));
       } else if (state.type === 'contatos' && !contatosRunning) {
         console.log('[BA360 BG] Resuming contatos job from alarm');
-        resumeContatosJob(state);
+        resumeContatosJob(state).catch(error => console.error('[BA360 BG] Alarm contatos:', error));
       }
     }
   }
@@ -136,8 +144,11 @@ async function getJobState() {
 }
 
 async function saveJobState(state) {
-  return new Promise(resolve => {
-    chrome.storage.local.set({ ba360_job_state: state }, resolve);
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set({ ba360_job_state: state }, () => {
+      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message || 'Falha ao salvar progresso local.'));
+      else resolve();
+    });
   });
 }
 
@@ -149,8 +160,17 @@ async function clearJobState() {
 
 function getStoredConfig() {
   return new Promise((resolve) => {
-    chrome.storage.local.get(['ba360_token', 'ba360_app_url'], (result) => {
-      resolve({ token: result.ba360_token || null, appUrl: result.ba360_app_url || null });
+    chrome.storage.local.get(['ba360cfg', 'ba360_token', 'ba360_app_url'], (result) => {
+      let cfg = result.ba360cfg;
+      if (typeof cfg === 'string') {
+        try { cfg = JSON.parse(cfg); } catch (_) { cfg = null; }
+      }
+      cfg = cfg && typeof cfg === 'object' ? cfg : {};
+      // ba360cfg is current source. Legacy keys remain only for existing non-billing flows.
+      resolve({
+        token: cfg.token || cfg.admToken || cfg.ba360_token || result.ba360_token || null,
+        appUrl: cfg.appUrl || cfg.app_url || cfg.baseUrl || result.ba360_app_url || null
+      });
     });
   });
 }
@@ -191,6 +211,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       faturamentoAbort = true;
       sendResponse({ success: true });
       return false;
+
+    case 'RESUME_FATURAMENTO_WITH_CONFIG':
+      resumeFaturamentoWithPlan(msg.plan, msg.appUrl)
+        .then(sendResponse)
+        .catch(error => sendResponse({ success: false, error: error.message || 'Falha ao retomar faturamento.' }));
+      return true;
 
     // ========== Contratos (Empodera) Messages ==========
     case 'BA360_START_CONTRATOS':
@@ -348,7 +374,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
 
     case 'SAVE_CONFIG':
-      chrome.storage.local.set({ ba360_token: msg.token, ba360_app_url: msg.appUrl }, () => {
+      chrome.storage.local.set({
+        ba360cfg: { token: msg.token, appUrl: msg.appUrl, updatedAt: Date.now() },
+        // Compatibility for non-billing extension paths until those receive their own migration.
+        ba360_token: msg.token,
+        ba360_app_url: msg.appUrl
+      }, () => {
         console.log('[BA360 BG] Config saved, appUrl:', msg.appUrl);
         sendResponse({ success: true });
       });
@@ -533,7 +564,7 @@ async function recoverEmpoderaAuth() {
     return { hasAuth, hasAuthorization, hasToken, hasTab: true,
       authSource: empoderaAuthState.authSource, version: response?.version || null,
       headersCount: Number(response?.headersCount || 0),
-      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.8, recarregue o Empodera e verifique a conexão.' };
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.9, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }
@@ -872,312 +903,201 @@ async function fetchContratosCliente(code) {
   return rows;
 }
 
-// ========== FATURAMENTO JOB ==========
-async function startFaturamentoJob(clients, dateFrom, dateTo, appUrl, token, useFallback = true) {
-  const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-
-  // Create job on server
-  try {
-    const createRes = await fetch(`${appUrl}/api/totvs-extension/create-job`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId, totalClients: clients.length, dateFrom, dateTo })
-    });
-    if (!createRes.ok) {
-      const err = await createRes.json().catch(() => ({}));
-      return { success: false, error: err.error || 'Erro ao criar job no servidor' };
-    }
-  } catch (e) {
-    return { success: false, error: `Erro de conexão com o servidor: ${e.message}` };
+// ========== FATURAMENTO JOB (ledger v5.9.9) ==========
+function getFaturamentoRunner() {
+  if (faturamentoRunner) return faturamentoRunner;
+  if (!self.BA360BillingRunner || typeof self.BA360BillingRunner.create !== 'function') {
+    throw new Error('Executor de faturamento não carregado. Recarregue a extensão.');
   }
+  faturamentoRunner = self.BA360BillingRunner.create({
+    fetch: (...args) => fetch(...args),
+    getConfig: getStoredConfig, // Every ADM request reads current chrome.storage config.
+    saveState: saveJobState,
+    clearState: clearJobState,
+    download: downloadForClient,
+    fallback: (clientCode, dateFrom, dateTo, appUrl) => fallbackNFConsulta(clientCode, dateFrom, dateTo, appUrl),
+    isAbortRequested: () => faturamentoAbort,
+    onActivity: active => { faturamentoRunning = active; },
+    log: console,
+  });
+  return faturamentoRunner;
+}
 
-  // Save state for resume
-  const state = {
-    type: 'faturamento',
-    status: 'running',
-    jobId,
-    clients,
-    dateFrom,
-    dateTo,
-    appUrl,
-    token,
-    useFallback,
-    index: 0,
-    successCount: 0,
-    errorCount: 0,
-    sendFailures: 0,
-    startedAt: Date.now(),
+function makeRunId() {
+  const bytes = new Uint32Array(2);
+  if (self.crypto && typeof self.crypto.getRandomValues === 'function') self.crypto.getRandomValues(bytes);
+  else { bytes[0] = Math.floor(Math.random() * 0xffffffff); bytes[1] = Date.now() >>> 0; }
+  return `run_${Date.now()}_${bytes[0].toString(36)}${bytes[1].toString(36)}`;
+}
+
+async function pauseLegacyFaturamentoState(state) {
+  state.status = 'paused';
+  state.pause = {
+    source: 'legacy_upgrade',
+    reason: 'Importação legada sem runId. Reinicie pelo ADM para criar ledger seguro.',
+    autoResume: false,
+    at: Date.now()
   };
   await saveJobState(state);
+  return { success: false, paused: true, jobId: state.jobId || null, error: state.pause.reason };
+}
 
-  // Run the job
-  return runFaturamentoLoop(state);
+async function startFaturamentoJob(clients, dateFrom, dateTo, appUrl, _ignoredToken, useFallback = true) {
+  if (faturamentoPreparing || faturamentoRunning) {
+    return { success: false, error: 'Já existe importação de faturamento em preparação ou execução.' };
+  }
+  faturamentoPreparing = true; // Guard synchronously before async storage/create-job work.
+  faturamentoAbort = false;
+
+  try {
+    const current = await getJobState();
+    if (current && ['running', 'preparing'].includes(current.status)) {
+      return { success: false, error: `Há importação ${current.type || 'ativa'} pendente. Retome, conclua ou cancele antes de iniciar outra.` };
+    }
+
+    const safeClients = [...new Set(sanitizeClientCodes(clients).map(code => code.replace(/\.0+$/, '')))];
+    if (safeClients.length === 0) return { success: false, error: 'Nenhum código de cliente válido para faturamento.' };
+    const config = await getStoredConfig();
+    const effectiveAppUrl = config.appUrl || appUrl;
+    if (!config.token || !effectiveAppUrl) return { success: false, error: 'Token ADM não configurado na extensão. Configure primeiro.' };
+
+    const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const runId = makeRunId();
+    const state = {
+      schemaVersion: 2,
+      type: 'faturamento',
+      status: 'preparing',
+      creationPending: true,
+      jobId,
+      runId,
+      clients: safeClients,
+      originalClients: safeClients,
+      totalClients: safeClients.length,
+      dateFrom,
+      dateTo,
+      useFallback: useFallback !== false,
+      appUrl: effectiveAppUrl,
+      index: 0,
+      successCount: 0,
+      errorCount: 0,
+      totalRecords: 0,
+      inFlight: null,
+      pause: null,
+      startedAt: Date.now(),
+    };
+
+    const runner = getFaturamentoRunner();
+    await saveJobState(state); // Persist before create: a lost response must not lose the chosen runId.
+    const created = await runner.request(state, '/api/totvs-extension/create-job', {
+      method: 'POST',
+      body: {
+        jobId,
+        clientCodes: safeClients,
+        totalClients: safeClients.length,
+        dateFrom,
+        dateTo,
+        useFallback: state.useFallback,
+        runId,
+      }
+    });
+    if (created.kind !== 'ok' || created.data?.success !== true || created.data?.jobId !== jobId || created.data?.runId !== runId) {
+      const error = created.error || created.data?.error || 'ADM não confirmou criação do job com runId esperado.';
+      state.status = 'paused';
+      state.pause = { source: created.kind === 'auth' ? 'adm_token' : 'network', reason: error,
+        autoResume: created.kind === 'network', nextRetryAt: Date.now() + 30000, at: Date.now() };
+      await saveJobState(state);
+      return { success: false, jobId, runId, error };
+    }
+
+    state.status = 'running';
+    state.creationPending = false;
+    await saveJobState(state); // State exists before any TOTVS download.
+    return runner.run(state, { reconcile: false });
+  } finally {
+    faturamentoPreparing = false;
+  }
 }
 
 async function resumeFaturamentoJob(state) {
-  if (faturamentoRunning) return;
-  console.log(`[BA360 BG] Resuming faturamento from index ${state.index}/${state.clients.length}`);
-  runFaturamentoLoop(state);
+  if (faturamentoPreparing || faturamentoRunning) return { success: false, error: 'Faturamento já está em execução.' };
+  if (!state?.runId) return pauseLegacyFaturamentoState(state || { type: 'faturamento' });
+  faturamentoAbort = false;
+  try {
+    if (state.creationPending) {
+      faturamentoPreparing = true;
+      const created = await getFaturamentoRunner().request(state, '/api/totvs-extension/create-job', {
+        method: 'POST', body: { jobId: state.jobId, runId: state.runId, clientCodes: state.originalClients || state.clients,
+          totalClients: state.totalClients, dateFrom: state.dateFrom, dateTo: state.dateTo, useFallback: state.useFallback }
+      });
+      if (created.kind !== 'ok' || created.data?.success !== true) {
+        state.status = 'paused';
+        state.pause = { source: created.kind === 'auth' ? 'adm_token' : 'network', reason: created.error || 'Criação não confirmada',
+          autoResume: created.kind === 'network', nextRetryAt: Date.now() + 30000, at: Date.now() };
+        await saveJobState(state);
+        return { success: false, paused: true, jobId: state.jobId, error: state.pause.reason };
+      }
+      state.creationPending = false;
+      state.status = 'running';
+      await saveJobState(state);
+    }
+    return await getFaturamentoRunner().run(state, { reconcile: true });
+  } catch (error) {
+    console.error('[BA360 BG] Falha ao retomar faturamento:', error);
+    return { success: false, jobId: state.jobId, runId: state.runId, error: error.message || 'Falha ao retomar faturamento.' };
+  } finally {
+    faturamentoPreparing = false;
+  }
 }
 
-async function runFaturamentoLoop(state) {
-  if (faturamentoRunning) return { success: false, error: 'Already running' };
-  faturamentoRunning = true;
+async function resumeFaturamentoWithPlan(plan, requestedAppUrl) {
+  if (faturamentoPreparing || faturamentoRunning) return { success: false, error: 'Faturamento já está em execução.' };
+  if (!plan || !plan.jobId || !plan.runId || !Array.isArray(plan.clients)) {
+    return { success: false, error: 'Plano de retomada de faturamento inválido.' };
+  }
+  faturamentoPreparing = true;
   faturamentoAbort = false;
-
-  const { jobId, clients, dateFrom, dateTo, appUrl, token, useFallback = true } = state;
-  let { index, successCount, errorCount, sendFailures } = state;
-
-  const cfg = {
-    concurrency: 2,       // v5.3.0: reduced from 3 to avoid overloading TOTVS
-    minConcurrency: 1,
-    maxConcurrency: 3,    // v5.3.0: reduced from 5
-    delay: 1500,          // v5.3.0: increased from 400ms to 1500ms between batches
-    minDelay: 800,        // v5.3.0: increased from 200ms to 800ms
-    maxDelay: 5000,       // v5.3.0: increased from 3000ms
-    stableToSpeedUp: 30,  // v5.3.0: need more consecutive successes before speeding up
-  };
-
-  let okSeguidos = 0;
-  let sessionExpired = false;
-  const MAX_CONSECUTIVE_SEND_FAILURES = 5;
-  const fallbackSuccessClients = new Set(); // v5.5.4: track clients recovered via fallback (skip retry)
-
-  function acelerarSeEstavel() {
-    okSeguidos++;
-    if (okSeguidos < cfg.stableToSpeedUp) return;
-    okSeguidos = 0;
-    if (cfg.delay > cfg.minDelay) {
-      cfg.delay = Math.max(cfg.minDelay, Math.round(cfg.delay * 0.75));
-    } else if (cfg.concurrency < cfg.maxConcurrency) {
-      cfg.concurrency++;
+  try {
+    const existing = await getJobState();
+    if (existing && ['running', 'preparing'].includes(existing.status) && existing.jobId !== plan.jobId) {
+      return { success: false, error: `Há importação ${existing.type || 'ativa'} pendente. Retome, conclua ou cancele antes de iniciar outra.` };
     }
-  }
-
-  function reduzirRitmo() {
-    okSeguidos = 0;
-    cfg.delay = Math.min(cfg.maxDelay, Math.max(cfg.delay + 1000, Math.round(cfg.delay * 1.8))); // v5.3.0: more aggressive slowdown
-    if (cfg.concurrency > cfg.minConcurrency) cfg.concurrency--;
-    console.log(`[BA360 BG] Ritmo reduzido: delay=${cfg.delay}ms, concurrency=${cfg.concurrency}`);
-  }
-
-  while (index < clients.length && !faturamentoAbort && !sessionExpired) {
-    const batchSize = Math.min(cfg.concurrency, clients.length - index);
-    const batch = clients.slice(index, index + batchSize);
-
-    const results = await Promise.all(batch.map(async (clientCode) => {
-      let result = await downloadForClient(clientCode, dateFrom, dateTo);
-      // v5.5.1: If download fails (not expired, not session failure), try fallback immediately
-      if (useFallback && !result.success && !result.expired && !result.sessionFailed) {
-        console.log(`[BA360 BG] ${clientCode} download falhou, tentando fallback NF Consulta...`);
-        await sleep(500);
-        result = await fallbackNFConsulta(clientCode, dateFrom, dateTo);
-        if (result.success) fallbackSuccessClients.add(clientCode); // v5.5.4
-      }
-      return { clientCode, result };
-    }));
-
-    for (const { clientCode, result } of results) {
-      if (faturamentoAbort) break;
-
-      // v5.6.0: Detect "Cliente não localizado" (sessionFailed with HTTP 500 on createCustomerSession)
-      if (result.sessionFailed && !result.expired) {
-        try {
-          await fetch(`${appUrl}/api/totvs-extension/report-inconsistency`, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              clientCode,
-              type: 'client_not_found',
-              message: `Cliente não localizado no portal TOTVS (HTTP ${result.httpStatus || 500})`,
-              jobId
-            })
-          });
-          console.log(`[BA360 BG] ${clientCode} inconsistência reportada: client_not_found`);
-        } catch (e) {
-          console.warn(`[BA360 BG] ${clientCode} falha ao reportar inconsistência:`, e.message);
-        }
-      }
-
-      // v5.6.0: If session succeeded (client was found), resolve any previous inconsistency
-      if (result.success || (!result.sessionFailed && !result.expired)) {
-        try {
-          await fetch(`${appUrl}/api/totvs-extension/resolve-inconsistency`, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientCode, type: 'client_not_found' })
-          });
-        } catch (e) { /* ignore */ }
-      }
-
-      const sent = await sendResultsWithRetry(appUrl, token, {
-        jobId,
-        clientCode,
-        records: result.success ? result.rows : [],
-        error: result.success ? null : result.error,
-        dateFrom,
-        dateTo
-      });
-
-      if (sent) {
-        sendFailures = 0;
-        if (result.success) { successCount++; acelerarSeEstavel(); }
-        else {
-          errorCount++;
-          reduzirRitmo(); // v5.3.0: slow down on download errors too
-          if (result.expired) { sessionExpired = true; break; }
-        }
-      } else {
-        sendFailures++;
-        reduzirRitmo();
-
-        if (sendFailures >= MAX_CONSECUTIVE_SEND_FAILURES) {
-          console.error(`[BA360 BG] ${MAX_CONSECUTIVE_SEND_FAILURES} consecutive send failures. Pausing 30s.`);
-          await sleep(30000);
-          const retried = await sendResultsWithRetry(appUrl, token, {
-            jobId, clientCode,
-            records: result.success ? result.rows : [],
-            error: result.success ? null : result.error,
-            dateFrom, dateTo
-          });
-          if (!retried) {
-            // Save state for potential resume and stop
-            state.index = index;
-            state.successCount = successCount;
-            state.errorCount = errorCount;
-            state.sendFailures = sendFailures;
-            await saveJobState(state);
-            faturamentoRunning = false;
-            return { success: false, error: 'Servidor indisponível. Importação pausada (tentará retomar automaticamente).', jobId, successCount, errorCount, totalClients: clients.length, stoppedAt: index };
-          } else {
-            sendFailures = 0;
-            if (result.success) successCount++; else errorCount++;
-          }
-        }
-      }
+    const config = await getStoredConfig();
+    if (!config.token || !(config.appUrl || requestedAppUrl)) {
+      return { success: false, error: 'Token ADM não configurado na extensão. Configure primeiro.' };
+    }
+    const totvs = await checkTotvsSession();
+    if (!totvs.loggedIn) {
+      return { success: false, paused: true, jobId: plan.jobId, runId: plan.runId, error: 'Sessão TOTVS expirada. Faça login e retome a importação.' };
     }
 
-    index += batchSize;
-
-    // Persist progress every batch
-    state.index = index;
-    state.successCount = successCount;
-    state.errorCount = errorCount;
-    state.sendFailures = sendFailures;
-    await saveJobState(state);
-
-    if (index < clients.length && !faturamentoAbort && !sessionExpired) {
-      await sleep(cfg.delay);
-    }
+    const clients = sanitizeClientCodes(plan.clients);
+    const state = {
+      schemaVersion: 2,
+      type: 'faturamento',
+      status: 'running',
+      jobId: plan.jobId,
+      runId: plan.runId,
+      clients,
+      originalClients: clients,
+      restrictSelection: true,
+      totalClients: Number(plan.totalClients || clients.length),
+      dateFrom: plan.dateFrom,
+      dateTo: plan.dateTo,
+      useFallback: plan.useFallback !== false,
+      appUrl: config.appUrl || requestedAppUrl,
+      index: 0,
+      successCount: Number(plan.successCount || 0),
+      errorCount: Number(plan.errorCount || 0),
+      totalRecords: 0,
+      inFlight: existing?.jobId === plan.jobId && clients.includes(existing.inFlight?.clientCode) ? existing.inFlight : null,
+      pause: null,
+      resumedAt: Date.now(),
+    };
+    await saveJobState(state); // Persist requested plan before checking/looping.
+    return getFaturamentoRunner().run(state, { reconcile: true });
+  } finally {
+    faturamentoPreparing = false;
   }
-
-  // ========== Retry pass for failed clients ==========
-  // Collect clients that failed with retryable errors (HTTP 500, network)
-  // We track them by checking which clients had errors sent to the server
-  if (!faturamentoAbort && !sessionExpired && errorCount > 0) {
-    console.log(`[BA360 BG] Retry pass: re-tentando clientes que falharam (${errorCount} erros)...`);
-    // v5.3.0: Wait 15s before retry pass to let TOTVS server recover (was 5s)
-    await sleep(15000);
-
-    // Re-process all clients and only retry those that don't have successful results
-    // We ask the server which clients failed
-    try {
-      const failedRes = await fetch(`${appUrl}/api/totvs-extension/failed-clients?jobId=${jobId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (failedRes.ok) {
-        let { failedClients: retryClients } = await failedRes.json();
-        // v5.5.4: Skip clients that were already recovered via fallback
-        if (retryClients && retryClients.length > 0 && fallbackSuccessClients.size > 0) {
-          const before = retryClients.length;
-          retryClients = retryClients.filter(c => !fallbackSuccessClients.has(c));
-          if (before !== retryClients.length) {
-            console.log(`[BA360 BG] Retry pass: ${before - retryClients.length} clientes já recuperados via fallback (pulando)`);
-          }
-        }
-        if (retryClients && retryClients.length > 0) {
-          console.log(`[BA360 BG] Retry pass: ${retryClients.length} clientes para re-tentar`);
-          let retrySuccess = 0;
-          let retryFail = 0;
-
-          for (let i = 0; i < retryClients.length && !faturamentoAbort; i++) {
-            const clientCode = retryClients[i];
-            await sleep(3000); // v5.3.0: 3s between retries (was 1s)
-            let result = await downloadForClient(clientCode, dateFrom, dateTo, 3);
-
-            // v5.5: If download still fails, try NF Consulta fallback
-            if (useFallback && !result.success && !result.expired && !result.sessionFailed) {
-              console.log(`[BA360 BG] ${clientCode} retry falhou, tentando fallback NF Consulta...`);
-              await sleep(1000);
-              result = await fallbackNFConsulta(clientCode, dateFrom, dateTo);
-            }
-
-            const sent = await sendResultsWithRetry(appUrl, token, {
-              jobId,
-              clientCode,
-              records: result.success ? result.rows : [],
-              error: result.success ? null : result.error,
-              dateFrom,
-              dateTo,
-              isRetry: true
-            });
-            if (sent && result.success) {
-              retrySuccess++;
-              successCount++;
-              errorCount--;
-              if (result.fallback) {
-                console.log(`[BA360 BG] ${clientCode} recuperado via fallback NF Consulta (${result.rowCount} registros)`);
-              }
-            } else {
-              retryFail++;
-            }
-          }
-          console.log(`[BA360 BG] Retry pass concluído: ${retrySuccess} recuperados, ${retryFail} ainda com erro`);
-        }
-      }
-    } catch (e) {
-      console.error('[BA360 BG] Retry pass error:', e);
-    }
-  }
-
-  // Complete job
-  const aborted = faturamentoAbort;
-  if (aborted) {
-    try {
-      await fetch(`${appUrl}/api/totvs-extension/complete-job`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId, aborted: true })
-      });
-    } catch { /* ignore */ }
-  } else if (sessionExpired) {
-    try {
-      await fetch(`${appUrl}/api/totvs-extension/complete-job`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId })
-      });
-    } catch { /* ignore */ }
-  } else {
-    try {
-      await fetch(`${appUrl}/api/totvs-extension/complete-job`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId })
-      });
-    } catch (e) {
-      console.error('[BA360 BG] complete-job failed:', e);
-    }
-  }
-
-  await clearJobState();
-  faturamentoRunning = false;
-
-  if (sessionExpired) {
-    return { success: false, error: 'Sessão TOTVS expirada. Faça login novamente.', jobId, successCount, errorCount, totalClients: clients.length, stoppedAt: index };
-  }
-
-  return { success: !aborted, aborted, jobId, successCount, errorCount, totalClients: clients.length };
 }
 
 // ========== CONTRATOS JOB ==========

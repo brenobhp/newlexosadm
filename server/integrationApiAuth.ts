@@ -28,6 +28,9 @@ for (const [prefix, jobType, scope, receiver] of [
   importRoutes[`POST /api/${prefix}/complete-job`] = { scope, jobType, operation: "job" };
 }
 importRoutes["GET /api/totvs-extension/failed-clients"] = { scope: "faturamento:write", jobType: "faturamento", operation: "job" };
+importRoutes["GET /api/totvs-extension/job-state"] = { scope: "faturamento:write", jobType: "faturamento", operation: "job" };
+importRoutes["POST /api/totvs-extension/resume-job"] = { scope: "faturamento:write", jobType: "faturamento", operation: "job" };
+importRoutes["POST /api/totvs-extension/heartbeat"] = { scope: "faturamento:write", jobType: "faturamento", operation: "job" };
 importRoutes["POST /api/totvs-extension/match-planos"] = { scope: "faturamento:write", operation: "lookup" };
 // Global inconsistency mutations are deliberately not granted to integration credentials.
 importRoutes["POST /api/contatos-extension/report-error"] = { scope: "contatos:write", jobType: "contatos", operation: "job" };

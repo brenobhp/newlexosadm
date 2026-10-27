@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ADM Lexos \u2014 TOTVS Connector",
-  "version": "5.9.8",
+  "version": "5.9.9",
   "description": "Importa fichas de faturamento, contratos e clientes do Portal TOTVS/Empodera para o ADM Lexos.",
   "permissions": [
     "cookies",

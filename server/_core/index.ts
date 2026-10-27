@@ -12,8 +12,8 @@ import { serveStatic, setupVite } from "./vite";
 import { storageGetSignedUrl } from "../storage";
 import { bindRequestIntegrationJob, createIntegrationAuthMiddleware, type IntegrationAuthenticatedRequest } from "../integrationApiAuth";
 
-const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.8_05001f1d.zip";
-const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.8.zip";
+const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.9_ad8d3219.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.9.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -115,18 +115,22 @@ async function startServer() {
       const user = await validateExtensionToken(req);
       if (!user) return res.status(401).json({ error: "Token inválido" });
 
-      const { jobId, totalClients, dateFrom, dateTo } = req.body;
+      const { jobId, totalClients, dateFrom, dateTo, clientCodes, useFallback, runId } = req.body;
       if (!jobId || !totalClients) {
         return res.status(400).json({ error: "jobId e totalClients são obrigatórios" });
       }
+      if (clientCodes !== undefined && !Array.isArray(clientCodes)) return res.status(400).json({ error: "clientCodes deve ser uma lista" });
+      if ((dateFrom && (typeof dateFrom !== "string" || dateFrom.length > 10)) || (dateTo && (typeof dateTo !== "string" || dateTo.length > 10))) {
+        return res.status(400).json({ error: "Período inválido" });
+      }
 
       const { createJob } = await import("../totvs");
-      await createJob(user.userId, jobId, totalClients, dateFrom || "", dateTo || "");
+      const result = await createJob(user.userId, jobId, totalClients, dateFrom || "", dateTo || "", clientCodes, useFallback !== false, runId);
       await bindRequestIntegrationJob(req, "faturamento", jobId);
-      return res.json({ success: true, jobId });
+      return res.json(result || { success: true, jobId });
     } catch (err: any) {
       console.error("[TOTVS Extension create-job]", err);
-      return res.status(500).json({ error: "Erro interno" });
+      return res.status(err?.code === "BAD_REQUEST" ? 400 : err?.code === "CONFLICT" ? 409 : 500).json({ error: err?.code ? err.message : "Erro interno" });
     }
   });
 
@@ -136,21 +140,26 @@ async function startServer() {
       const user = await validateExtensionToken(req);
       if (!user) return res.status(401).json({ error: "Token inválido" });
 
-      const { jobId, clientCode, records, error, dateFrom, dateTo, isRetry } = req.body;
+      const { jobId, clientCode, records, error, dateFrom, dateTo, isRetry, runId } = req.body;
       if (!clientCode || typeof clientCode !== "string") {
         return res.status(400).json({ error: "clientCode é obrigatório" });
       }
       if (!jobId) {
         return res.status(400).json({ error: "jobId é obrigatório" });
       }
+      if (records !== undefined && (!Array.isArray(records) || records.some((row: unknown) => !row || typeof row !== "object" || Array.isArray(row)))) {
+        return res.status(400).json({ error: "records deve conter somente objetos de faturamento" });
+      }
+      if (error !== undefined && error !== null && typeof error !== "string") return res.status(400).json({ error: "error deve ser texto" });
 
       const { appendJobResults } = await import("../totvs");
       console.log(`[TOTVS Extension] receive-results for ${clientCode}, records: ${(records || []).length}, jobId: ${jobId}${isRetry ? ' (RETRY)' : ''}`);
-      await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "", !!isRetry);
-      return res.json({ success: true, message: `Resultados recebidos para ${clientCode}` });
+      const result = await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "", !!isRetry, runId);
+      return res.json(result || { success: true, confirmed: true, status: error ? "error" : "success", message: `Resultados recebidos para ${clientCode}` });
     } catch (err: any) {
       console.error("[TOTVS Extension receive-results] ERROR:", err?.message || err, "\nStack:", err?.stack);
-      return res.status(500).json({ error: err?.message || "Erro interno" });
+      const status = err?.code === "BAD_REQUEST" ? 400 : err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
+      return res.status(status).json({ error: err?.code ? err.message : "Falha temporária ao gravar. Registros não confirmados permanecem pendentes." });
     }
   });
 
@@ -160,15 +169,56 @@ async function startServer() {
       const user = await validateExtensionToken(req);
       if (!user) return res.status(401).json({ error: "Token inválido" });
 
-      const { jobId } = req.body;
+      const { jobId, paused, aborted, reason, runId } = req.body;
       if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
 
       const { completeJob } = await import("../totvs");
-      await completeJob(user.userId, jobId);
-      return res.json({ success: true });
+      const result = await completeJob(user.userId, jobId, { paused: !!paused, aborted: !!aborted, reason, runId });
+      return res.json(result || { success: true, status: "completed" });
     } catch (err: any) {
       console.error("[TOTVS Extension complete-job]", err);
-      return res.status(500).json({ error: "Erro interno" });
+      const status = err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
+      return res.status(status).json({ error: err?.code ? err.message : "Erro interno" });
+    }
+  });
+
+  // Durable billing state: all endpoints retain Bearer authentication and integration job ownership.
+  app.get("/api/totvs-extension/job-state", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido ou expirado" });
+      if (typeof req.query.jobId !== "string") return res.status(400).json({ error: "jobId é obrigatório" });
+      const { getBillingJobState } = await import("../billingImportLedger");
+      return res.json(await getBillingJobState(user.userId, req.query.jobId));
+    } catch (err: any) {
+      return res.status(err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : 500).json({ error: err?.code ? err.message : "Falha ao consultar progresso" });
+    }
+  });
+  app.post("/api/totvs-extension/resume-job", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido ou expirado" });
+      const { jobId, mode = "unfinished" } = req.body;
+      if (typeof jobId !== "string" || !["unfinished", "errors"].includes(mode)) return res.status(400).json({ error: "jobId ou modo inválido" });
+      const { prepareBillingResume } = await import("../billingImportLedger");
+      return res.json(await prepareBillingResume(user.userId, jobId, mode));
+    } catch (err: any) {
+      const status = err?.code === "BAD_REQUEST" ? 400 : err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
+      return res.status(status).json({ error: err?.code ? err.message : "Falha ao preparar retomada" });
+    }
+  });
+  app.post("/api/totvs-extension/heartbeat", async (req, res) => {
+    try {
+      const user = await validateExtensionToken(req);
+      if (!user) return res.status(401).json({ error: "Token inválido ou expirado" });
+      const { jobId, runId } = req.body;
+      if (typeof jobId !== "string") return res.status(400).json({ error: "jobId é obrigatório" });
+      const { heartbeatBillingJob } = await import("../billingImportLedger");
+      return res.json(await heartbeatBillingJob(user.userId, jobId, runId));
+    } catch (err: any) {
+      const status = err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
+      return res.status(status).json({ error: err?.code ? err.message : "Falha ao confirmar conexão" });
     }
   });
 
@@ -183,18 +233,9 @@ async function startServer() {
         return res.status(400).json({ error: "jobId é obrigatório" });
       }
 
-      const { getDb } = await import("../db");
-      const db = await getDb();
-      if (!db) return res.status(500).json({ error: "DB indisponível" });
-
-      const { sql } = await import("drizzle-orm");
-      const result = await db.execute(sql`SELECT errors_json FROM totvs_jobs WHERE id = ${jobId}`);
-      const rows = (result as unknown as any[][])[0];
-      if (!rows || !rows.length || !rows[0]?.errors_json) {
-        return res.json({ failedClients: [] });
-      }
-      const errors = typeof rows[0].errors_json === "string" ? JSON.parse(rows[0].errors_json) : rows[0].errors_json;
-      const failedClients = errors.map((e: any) => e.code).filter(Boolean);
+      const { getBillingJobState } = await import("../billingImportLedger");
+      const overview = await getBillingJobState(user.userId, jobId);
+      const failedClients = overview.clients.filter(c => c.status === "error").map(c => c.code);
       return res.json({ failedClients });
     } catch (err: any) {
       console.error("[TOTVS Extension failed-clients]", err);

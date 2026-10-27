@@ -126,6 +126,21 @@ describe("createIntegrationAuthMiddleware", () => {
   });
 
   it.each([
+    ["GET", "/api/totvs-extension/job-state"],
+    ["POST", "/api/totvs-extension/resume-job"],
+    ["POST", "/api/totvs-extension/heartbeat"],
+  ])("retomada %s %s exige faturamento e o job da própria chave", async (method, path) => {
+    const options = { method, path, body: { jobId: "own_job" }, query: { jobId: "own_job" } };
+    const accepted = await run(options);
+    expect(accepted.next).toHaveBeenCalledOnce();
+    expect(accepted.deps.integrationOwnsJob).toHaveBeenCalledWith(principal.keyId, "faturamento", "own_job");
+    const foreign = await run(options, { integrationOwnsJob: vi.fn().mockResolvedValue(false) });
+    expect(foreign.res.statusCode).toBe(403);
+    const wrongScope = await run(options, { findIntegrationPrincipal: vi.fn().mockResolvedValue({ ...principal, scopes: ["clientes:write"] }) });
+    expect(wrongScope.res.statusCode).toBe(403);
+  });
+
+  it.each([
     ["tRPC", "/api/trpc/integrationKeys.list"],
     ["sync", "/api/sync/clientes"],
     ["gerador JWT", "/api/totvs-extension/token"],

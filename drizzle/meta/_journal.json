@@ -246,6 +246,20 @@
       "when": 1792868867337,
       "tag": "0034_sturdy_the_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1792873480750,
+      "tag": "0035_dizzy_miss_america",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "5",
+      "when": 1793110486575,
+      "tag": "0036_unique_lila_cheney",
+      "breakpoints": true
     }
   ]
 }

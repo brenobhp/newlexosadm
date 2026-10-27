@@ -1,4 +1,4 @@
-/** ADM Lexos Empodera Bridge v5.9.8 — MAIN world, document_start. */
+/** ADM Lexos Empodera Bridge v5.9.9 — MAIN world, document_start. */
 (function() {
   'use strict';
   if (window.__BA360_EMPODERA_BRIDGE__) {
@@ -46,7 +46,7 @@
   }
   function authStatus() {
     return {
-      version: '5.9.8', hasAuthorization: !!state.authorization, hasToken: !!state.token,
+      version: '5.9.9', hasAuthorization: !!state.authorization, hasToken: !!state.token,
       authSource: state.token ? state.tokenSource : state.authorization ? 'headers' : null,
       headersCount: state.recentHeaders.length
     };
@@ -140,7 +140,7 @@
     const indicator = document.createElement('div');
     indicator.id = 'adm-lexos-empodera-indicator';
     indicator.style.cssText = 'position:fixed;bottom:8px;right:8px;background:#1e40af;color:white;padding:4px 10px;border-radius:4px;font-size:11px;z-index:999999;opacity:0.8;cursor:pointer;';
-    indicator.title = 'Extensão ADM Lexos v5.9.8 — presença de credencial; disponibilidade da API é verificada na consulta';
+    indicator.title = 'Extensão ADM Lexos v5.9.9 — presença de credencial; disponibilidade da API é verificada na consulta';
     document.body.appendChild(indicator);
     updateIndicator();
   }
@@ -148,5 +148,5 @@
   if (document.body) showIndicator();
   else document.addEventListener('DOMContentLoaded', showIndicator, { once: true });
   publishAuth();
-  console.log('[ADM Lexos Empodera Bridge] v5.9.8 carregado');
+  console.log('[ADM Lexos Empodera Bridge] v5.9.9 carregado');
 })();

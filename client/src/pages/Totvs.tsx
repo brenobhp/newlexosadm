@@ -3,6 +3,9 @@ import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useCanExport } from "@/hooks/useCanExport";
 import { FaturamentoActivityMatrix } from "@/components/FaturamentoActivityMatrix";
+import { BillingImportRecovery } from "@/components/BillingImportRecovery";
+import type { BillingResumePlan } from "@shared/billingImport";
+import { sanitizeClientCodes } from "@shared/clientCode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -152,6 +155,17 @@ function formatInputDate(yyyymmdd: string): string {
 function parseInputDate(isoDate: string): string {
   if (!isoDate) return "";
   return isoDate.replace(/-/g, "");
+}
+
+function importJobStatusMeta(status: string, errorCount = 0) {
+  if (status === "completed_with_errors" || (status === "completed" && errorCount > 0)) {
+    return { label: "Concluída com falhas", className: "text-amber-700 border-amber-200 bg-amber-50" };
+  }
+  if (status === "completed") return { label: "Concluída", className: "text-green-700 border-green-200 bg-green-50" };
+  if (status === "paused") return { label: "Pausada", className: "text-amber-700 border-amber-200 bg-amber-50" };
+  if (status === "stopped") return { label: "Interrompida", className: "text-slate-700 border-slate-200 bg-slate-50" };
+  if (status === "running") return { label: "Em andamento", className: "text-blue-700 border-blue-200 bg-blue-50" };
+  return { label: status || "Desconhecido", className: "text-muted-foreground" };
 }
 
 // ========== Main Component ==========
@@ -678,13 +692,16 @@ function ImportacaoTab() {
   const [extensionToken, setExtensionToken] = useState<string | null>(null);
   const [showSetupDialog, setShowSetupDialog] = useState(false);
 
-  // Persist import state to localStorage
+  // Keep the selected job after a pause/completion so its audited result remains available on reload.
   useEffect(() => {
     if (isGenerating && currentJobId) {
       localStorage.setItem("ba360_import_active", "true");
-      localStorage.setItem("ba360_import_jobId", currentJobId);
-    } else if (!isGenerating) {
+    } else {
       localStorage.removeItem("ba360_import_active");
+    }
+    if (currentJobId) {
+      localStorage.setItem("ba360_import_jobId", currentJobId);
+    } else {
       localStorage.removeItem("ba360_import_jobId");
     }
   }, [isGenerating, currentJobId]);
@@ -717,10 +734,10 @@ function ImportacaoTab() {
     }
   }, [activeJob.data]);
 
-  // Job progress polling - enabled when we have a jobId AND are generating
+  // Fetch once whenever a job is selected; only poll legacy progress while it is active.
   const jobProgress = trpc.totvs.jobProgress.useQuery(
     { jobId: currentJobId || "" },
-    { enabled: !!currentJobId && isGenerating, refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
+    { enabled: !!currentJobId, refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
   );
   const jobsList = trpc.totvs.listJobs.useQuery();
   const deleteJob = trpc.totvs.deleteJob.useMutation({
@@ -730,38 +747,52 @@ function ImportacaoTab() {
   // Update selectedCodes when selection mode queries return
   useEffect(() => {
     if (selectionMode === "all" && allClients.data) {
-      setSelectedCodes(allClients.data);
+      setSelectedCodes(sanitizeClientCodes(allClients.data));
     }
   }, [selectionMode, allClients.data]);
 
   useEffect(() => {
     if (selectionMode === "recent_contracts" && recentContractClients.data) {
-      setSelectedCodes(recentContractClients.data);
+      setSelectedCodes(sanitizeClientCodes(recentContractClients.data));
     }
   }, [selectionMode, recentContractClients.data]);
 
   useEffect(() => {
     if (selectionMode === "product" && productClients.data) {
-      setSelectedCodes(productClients.data);
+      setSelectedCodes(sanitizeClientCodes(productClients.data));
     }
   }, [selectionMode, productClients.data]);
 
   useEffect(() => {
     if (selectionMode === "outdated" && outdatedClients.data) {
-      setSelectedCodes(outdatedClients.data);
+      setSelectedCodes(sanitizeClientCodes(outdatedClients.data));
     }
   }, [selectionMode, outdatedClients.data]);
 
-  // When job progress shows completed, stop generating
+  const reportedJobStatus = useRef<string | null>(null);
+
+  // Terminal states retain the selected job and surface their distinct outcome.
   useEffect(() => {
-    if (jobProgress.data?.status === "completed" && isGenerating) {
-      setIsGenerating(false);
-      toast.success(
-        `Concluído! ${jobProgress.data.successCount} clientes ok, ${jobProgress.data.errorCount} com erro, ${jobProgress.data.totalRecords} registros`
-      );
-      jobsList.refetch();
+    const progress = jobProgress.data;
+    if (!progress?.status || progress.status === "running") return;
+
+    setIsGenerating(false);
+    setShowStaleWarning(false);
+    if (reportedJobStatus.current === progress.status) return;
+    reportedJobStatus.current = progress.status;
+    jobsList.refetch();
+
+    const status = String(progress.status);
+    if (status === "completed" && progress.errorCount === 0) {
+      toast.success(`Concluído! ${progress.successCount} clientes confirmados, ${progress.totalRecords} registros`);
+    } else if (status === "completed" || status === "completed_with_errors") {
+      toast.warning(`Concluída com falhas: ${progress.errorCount} clientes exigem revisão.`);
+    } else if (status === "paused") {
+      toast.warning("Coleta pausada. Registros confirmados estão seguros e podem ser retomados.");
+    } else if (status === "stopped") {
+      toast.warning("Importação interrompida. Registros já confirmados estão seguros.");
     }
-  }, [jobProgress.data?.status]);
+  }, [jobProgress.data?.status, jobProgress.data?.successCount, jobProgress.data?.errorCount, jobProgress.data?.totalRecords, jobsList]);
 
   // Detect stale jobs: if generating but no progress change for 2+ minutes, show warning
   const [lastProgressUpdate, setLastProgressUpdate] = useState(Date.now());
@@ -815,7 +846,11 @@ function ImportacaoTab() {
           }
           break;
         case "BA360_JOB_STARTED":
-          if (event.data.jobId) setCurrentJobId(event.data.jobId);
+          if (event.data.jobId) {
+            reportedJobStatus.current = null;
+            setCurrentJobId(event.data.jobId);
+            setIsGenerating(true);
+          }
           break;
         case "BA360_GENERATE_RESULT":
           handleBatchComplete(event.data);
@@ -833,43 +868,59 @@ function ImportacaoTab() {
   }, [checkExtensionStatus, checkTotvsSession]);
 
   const handleBatchComplete = (data: any) => {
+    const errorText = String(data.error || "");
+    const errorSource = String(data.authSource || data.errorSource || data.source || data.code || "").toLowerCase();
+    const lowerError = errorText.toLowerCase();
+    const isAppTokenError = /token|app/.test(errorSource) || /token|401|inválido|invalido/.test(lowerError);
+    const isTotvsAuthError = /totvs|session|login|auth/.test(errorSource) || /totvs|sessão|sessao|login/.test(lowerError);
+    const isNetworkError = /network|connection|offline|server/.test(errorSource) || /conexão|conexao|rede|indisponível|indisponivel/.test(lowerError);
+
+    const showBatchError = () => {
+      if (isAppTokenError) {
+        toast.error("Token do aplicativo inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
+        handleOpenSetup();
+      } else if (isTotvsAuthError) {
+        toast.error("Sessão TOTVS indisponível. Entre novamente no portal TOTVS e retome a coleta.", { duration: 10000 });
+      } else if (isNetworkError) {
+        toast.warning("Falha de rede. A coleta foi pausada; registros confirmados permanecem seguros.", { duration: 10000 });
+      } else {
+        toast.error(errorText || "Falha ao comunicar com a extensão.", { duration: 10000 });
+      }
+    };
+
     if (!data.success && data.error && !data.jobId) {
       setIsGenerating(false);
-      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00E1lido") || data.error?.includes("401")) {
-        toast.error("Token inv\u00E1lido ou expirado. Reconfigure a extens\u00E3o.", { duration: 10000 });
-        handleOpenSetup();
-      } else {
-        toast.error(data.error, { duration: 10000 });
-      }
+      showBatchError();
       return;
     }
     if (data.jobId) setCurrentJobId(data.jobId);
     if (!data.success && data.error) {
       setIsGenerating(false);
-      if (data.error?.toLowerCase().includes("token") || data.error?.includes("inv\u00E1lido") || data.error?.includes("401")) {
-        toast.error("Token inv\u00E1lido ou expirado. Reconfigure a extens\u00E3o.", { duration: 10000 });
-        handleOpenSetup();
-      } else {
-        toast.error(data.error, { duration: 10000 });
-        jobsList.refetch();
+      showBatchError();
+      jobsList.refetch();
+      return;
+    }
+    if (["paused", "stopped", "completed", "completed_with_errors"].includes(String(data.status))) {
+      setIsGenerating(false);
+      jobsList.refetch();
+      if (data.status === "paused") {
+        toast.warning("Coleta pausada. Registros confirmados estão seguros e podem ser retomados.");
+      } else if (data.status === "completed_with_errors") {
+        toast.warning("Coleta concluída com falhas. Revise os detalhes para retomar seletivamente.");
       }
     }
   };
 
   // ========== Handlers ==========
   const handleAddManualCodes = () => {
-    const codes = manualCodes
-      .split(/[\n,;]+/)
-      .map((c) => c.trim().toUpperCase())
-      .filter(Boolean);
+    const codes = sanitizeClientCodes(manualCodes.split(/[\n,;]+/));
     if (codes.length === 0) {
       toast.error("Nenhum código válido encontrado");
       return;
     }
-    const unique = Array.from(new Set(codes));
-    setSelectedCodes(unique);
+    setSelectedCodes(codes);
     setManualCodes("");
-    toast.success(`${unique.length} códigos adicionados na seleção`);
+    toast.success(`${codes.length} códigos adicionados na seleção`);
   };
 
   const handleOpenSetup = () => {
@@ -891,11 +942,12 @@ function ImportacaoTab() {
   };
 
   const handleGenerate = () => {
+    const normalizedCodes = sanitizeClientCodes(selectedCodes);
     if (!dateFrom || !dateTo) {
       toast.error("Defina o período (data inicial e final)");
       return;
     }
-    if (selectedCodes.length === 0) {
+    if (normalizedCodes.length === 0) {
       toast.error("Nenhum cliente selecionado");
       return;
     }
@@ -912,10 +964,12 @@ function ImportacaoTab() {
 
     setIsGenerating(true);
     setCurrentJobId(null);
+    setSelectedCodes(normalizedCodes);
+    reportedJobStatus.current = null;
 
     window.postMessage({
       type: "BA360_GENERATE_BATCH",
-      clients: selectedCodes,
+      clients: normalizedCodes,
       dateFrom,
       dateTo,
       useFallback,
@@ -938,6 +992,27 @@ function ImportacaoTab() {
 
   const isConnected = extensionInstalled && extensionConfigured && totvsSessionActive;
   const progressData = jobProgress.data;
+
+  const handleResume = (plan: BillingResumePlan) => {
+    if (!isConnected) {
+      handleOpenSetup();
+      return;
+    }
+    const clients = sanitizeClientCodes(plan.clients);
+    if (clients.length === 0) {
+      toast.error("Não há clientes elegíveis para retomar.");
+      return;
+    }
+    const normalizedPlan = { ...plan, clients };
+    reportedJobStatus.current = null;
+    setCurrentJobId(normalizedPlan.jobId);
+    setSelectedCodes(clients);
+    setDateFrom(normalizedPlan.dateFrom);
+    setDateTo(normalizedPlan.dateTo);
+    setUseFallback(normalizedPlan.useFallback);
+    setIsGenerating(true);
+    window.postMessage({ type: "BA360_RESUME_FATURAMENTO", plan: normalizedPlan }, "*");
+  };
 
   const isLoadingSelection = (
     (selectionMode === "all" && allClients.isLoading) ||
@@ -1069,6 +1144,7 @@ function ImportacaoTab() {
               className="w-40 text-sm"
               value={formatInputDate(dateFrom)}
               onChange={(e) => setDateFrom(parseInputDate(e.target.value))}
+              disabled={isGenerating}
             />
             <span className="text-sm text-muted-foreground">a</span>
             <Input
@@ -1076,6 +1152,7 @@ function ImportacaoTab() {
               className="w-40 text-sm"
               value={formatInputDate(dateTo)}
               onChange={(e) => setDateTo(parseInputDate(e.target.value))}
+              disabled={isGenerating}
             />
           </div>
           <div className="flex gap-1.5">
@@ -1090,6 +1167,7 @@ function ImportacaoTab() {
                 variant="outline"
                 size="sm"
                 className="text-xs"
+                disabled={isGenerating}
                 onClick={() => {
                   const dates = getDateShortcut(shortcut.value);
                   setDateFrom(dates.from);
@@ -1229,11 +1307,7 @@ function ImportacaoTab() {
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs text-red-600 hover:text-red-700"
-                onClick={() => {
-                  setIsGenerating(false);
-                  setShowStaleWarning(false);
-                  toast.info("Importação marcada como parada. Os registros já salvos estão seguros.");
-                }}
+                onClick={handleAbort}
               >
                 Parar
               </Button>
@@ -1267,6 +1341,16 @@ function ImportacaoTab() {
         )}
       </Card>
 
+      {currentJobId && (
+        <BillingImportRecovery
+          jobId={currentJobId}
+          isGenerating={isGenerating}
+          connectionReady={isConnected}
+          onConfigure={handleOpenSetup}
+          onResume={handleResume}
+        />
+      )}
+
       {/* Job History */}
       {jobsList.data && jobsList.data.length > 0 && (
         <Card className="p-4 space-y-3">
@@ -1275,21 +1359,17 @@ function ImportacaoTab() {
             Histórico de Importações
           </h3>
           <div className="space-y-2">
-            {jobsList.data.slice(0, 10).map((job) => (
+            {jobsList.data.slice(0, 10).map((job) => {
+              const jobStatus = importJobStatusMeta(String(job.status), Number(job.errorCount || 0));
+              const isSelected = currentJobId === job.id;
+              return (
               <div
                 key={job.id}
-                className="flex items-center justify-between p-3 border rounded-md hover:bg-muted/30 transition-colors"
+                className={`flex items-center justify-between gap-3 p-3 border rounded-md transition-colors ${isSelected ? "border-primary bg-primary/5" : "hover:bg-muted/30"}`}
               >
                 <div className="flex items-center gap-3">
-                  <Badge
-                    variant="outline"
-                    className={
-                      job.status === "completed"
-                        ? "text-green-600 border-green-200 bg-green-50"
-                        : "text-amber-600 border-amber-200 bg-amber-50"
-                    }
-                  >
-                    {job.status === "completed" ? "Concluído" : "Em andamento"}
+                  <Badge variant="outline" className={jobStatus.className}>
+                    {jobStatus.label}
                   </Badge>
                   <div className="text-xs text-muted-foreground">
                     <span className="font-medium">{job.totalRecords} registros</span>
@@ -1303,6 +1383,21 @@ function ImportacaoTab() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      setCurrentJobId(job.id);
+                      if (job.status === "running") {
+                        reportedJobStatus.current = null;
+                        setIsGenerating(true);
+                        toast.info("Reatachado ao job em andamento. Monitorando progresso...");
+                      }
+                    }}
+                  >
+                    Ver detalhes
+                  </Button>
                   {job.status === "running" && !isGenerating && (
                     <Button
                       variant="outline"
@@ -1321,13 +1416,18 @@ function ImportacaoTab() {
                     variant="ghost"
                     size="sm"
                     className="h-7 text-xs text-red-600 hover:text-red-700"
-                    onClick={() => deleteJob.mutate({ jobId: job.id })}
+                    onClick={() => {
+                      if (window.confirm("Excluir esta importação também remove os registros financeiros vinculados a ela. Esta ação não pode ser desfeita. Deseja continuar?")) {
+                        deleteJob.mutate({ jobId: job.id });
+                      }
+                    }}
+                    title="Excluir importação e registros financeiros"
                   >
                     <Trash2 className="h-3 w-3" />
                   </Button>
                 </div>
               </div>
-            ))}
+            )})}
           </div>
         </Card>
       )}
@@ -1370,7 +1470,7 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.8.zip"
+                    download="adm-lexos-extension-v5.9.9.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >

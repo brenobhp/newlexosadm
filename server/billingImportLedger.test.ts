@@ -1,0 +1,385 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MySqlDialect } from "drizzle-orm/mysql-core";
+
+const mocks = vi.hoisted(() => ({
+  getDb: vi.fn(),
+  db: null as any,
+  tx: null as any,
+  transaction: vi.fn(),
+  execute: vi.fn(),
+  select: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  insertValues: vi.fn(),
+  duplicate: vi.fn(),
+  updateSet: vi.fn(),
+  updateWhere: vi.fn(),
+  selectRows: [] as any[][],
+  executeRows: [] as any[],
+}));
+
+vi.mock("./db", () => ({ getDb: mocks.getDb }));
+
+import {
+  appendBillingLedgerResults,
+  createResumableBillingJob,
+  finishBillingJob,
+  getBillingImportOverview,
+  prepareBillingResume,
+} from "./billingImportLedger";
+
+const dialect = new MySqlDialect();
+
+function rawJob(overrides: Record<string, any> = {}) {
+  return {
+    id: "job-1",
+    user_id: 7,
+    status: "running",
+    resumable: 1,
+    run_id: "run-current",
+    date_from: "2026-01-01",
+    date_to: "2026-01-31",
+    use_fallback: 1,
+    total_clients: 2,
+    processed_clients: 0,
+    success_count: 0,
+    error_count: 0,
+    total_records: 0,
+    paused_reason: null,
+    ...overrides,
+  };
+}
+
+function chainRows(rows: any[]) {
+  const limit = vi.fn().mockResolvedValue(rows);
+  const orderBy = vi.fn().mockResolvedValue(rows);
+  const where = vi.fn(() => ({ limit, orderBy }));
+  const leftJoin = vi.fn(() => ({ where }));
+  const from = vi.fn(() => ({ where, leftJoin, orderBy }));
+  return { from, where, limit, orderBy, leftJoin };
+}
+
+function nextSelect(...rows: any[][]) {
+  mocks.selectRows.push(...rows);
+}
+
+function sqlText(query: any) {
+  return dialect.sqlToQuery(query).sql.replace(/\s+/g, " ").trim();
+}
+
+function sqlParams(query: any) {
+  return dialect.sqlToQuery(query).params;
+}
+
+function makeDb() {
+  const db: any = {
+    transaction: mocks.transaction,
+    execute: mocks.execute,
+    select: mocks.select,
+    insert: mocks.insert,
+    update: mocks.update,
+  };
+
+  mocks.select.mockImplementation(() => {
+    const rows = mocks.selectRows.shift() || [];
+    return chainRows(rows);
+  });
+  mocks.insert.mockImplementation(() => ({ values: mocks.insertValues }));
+  mocks.insertValues.mockImplementation(() => ({ onDuplicateKeyUpdate: mocks.duplicate }));
+  mocks.update.mockImplementation(() => ({ set: mocks.updateSet }));
+  mocks.updateSet.mockImplementation(() => ({ where: mocks.updateWhere }));
+  mocks.execute.mockImplementation(async (query: any) => {
+    const next = mocks.executeRows.shift();
+    if (next instanceof Error) throw next;
+    return next ?? [[]];
+  });
+  mocks.transaction.mockImplementation(async (callback: (tx: any) => unknown) => callback(mocks.tx));
+  mocks.tx = db;
+  return db;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.selectRows = [];
+  mocks.executeRows = [];
+  mocks.db = makeDb();
+  mocks.getDb.mockResolvedValue(mocks.db);
+  mocks.updateWhere.mockResolvedValue(undefined);
+});
+
+describe("createResumableBillingJob", () => {
+  it("persiste job original e seleção saneada, ordenada e particionada em blocos de 300", async () => {
+    const rawCodes = [" (vazio) ", " t002 ", "T001", "t002", " ", "T003"];
+    rawCodes.push(...Array.from({ length: 601 }, (_, index) => ` c${String(index).padStart(3, "0")} `));
+
+    const created = await createResumableBillingJob(7, "job-1", rawCodes, "2026-01-01", "2026-01-31", undefined, "run-original");
+
+    expect(created).toEqual({ success: true, jobId: "job-1", runId: "run-original" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.insertValues.mock.calls[0][0]).toMatchObject({
+      id: "job-1", userId: 7, status: "running", resumable: true,
+      useFallback: true, runId: "run-original", dateFrom: "2026-01-01", dateTo: "2026-01-31",
+      totalClients: 604,
+    });
+
+    const batches = mocks.insertValues.mock.calls.slice(1).map(call => call[0]);
+    expect(batches.map(batch => batch.length)).toEqual([300, 300, 4]);
+    expect(batches.flat().map((client: any) => client.codigoT)).toEqual([
+      "T002", "T001", "T003", ...Array.from({ length: 601 }, (_, index) => `C${String(index).padStart(3, "0")}`),
+    ]);
+    expect(batches.flat().map((client: any) => client.position)).toEqual(Array.from({ length: 604 }, (_, index) => index));
+    expect(batches.flat().every((client: any) => client.status === "pending" && client.jobId === "job-1")).toBe(true);
+  });
+
+  it("não retorna sucesso quando banco indisponível ou transação falha", async () => {
+    mocks.getDb.mockResolvedValueOnce(null);
+    await expect(createResumableBillingJob(7, "job-1", ["T1"], "2026-01-01", "2026-01-31"))
+      .rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+
+    mocks.transaction.mockRejectedValueOnce(new Error("insert failed"));
+    await expect(createResumableBillingJob(7, "job-1", ["T1"], "2026-01-01", "2026-01-31"))
+      .rejects.toThrow("insert failed");
+  });
+});
+
+describe("appendBillingLedgerResults", () => {
+  function ledgerResponses(job = rawJob(), client = { id: 19, status: "pending", error: null }) {
+    mocks.executeRows.push([[job]]);
+    nextSelect([client]);
+  }
+
+  function counts(total = 2, successes = 1, errors = 0, pending = 1, records = 3, failures: any[] = []) {
+    // Successes sync clientes before refreshCounts runs the aggregate and error queries.
+    mocks.executeRows.push([[]], [[{ total, successes, errors, pending, records }]], [failures]);
+  }
+
+  it("trava job antes de gravar, exige proprietário, execução atual e status running", async () => {
+    ledgerResponses(rawJob({ user_id: 7, run_id: "run-current", status: "running", resumable: 1 }));
+    counts();
+
+    await appendBillingLedgerResults(7, "job-1", "t-1.00", [], null, "run-current");
+
+    const firstQuery = mocks.execute.mock.calls[0][0];
+    expect(sqlText(firstQuery)).toBe("SELECT * FROM totvs_jobs WHERE id = ? FOR UPDATE");
+    expect(sqlParams(firstQuery)).toEqual(["job-1"]);
+    expect(mocks.select).toHaveBeenCalledTimes(1);
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update.mock.calls[0][0]).toBeDefined();
+
+    const lockedWrites = mocks.insert.mock.invocationCallOrder[0] ?? Infinity;
+    const lock = mocks.execute.mock.invocationCallOrder[0];
+    expect(lock).toBeLessThan(lockedWrites);
+  });
+
+  it.each([
+    ["outro administrador", rawJob({ user_id: 8 }), 7, "run-current", "FORBIDDEN"],
+    ["runId obsoleto", rawJob({ run_id: "run-new" }), 7, "run-old", "CONFLICT"],
+    ["job pausado manualmente", rawJob({ status: "paused", paused_reason: "manual" }), 7, "run-current", "CONFLICT"],
+  ])("não reconhece resultado para %s", async (_label, job, userId, runId, code) => {
+    mocks.executeRows.push([[job]]);
+
+    await expect(appendBillingLedgerResults(userId, "job-1", "T1", [{ PRODUTO: "P" }], null, runId))
+      .rejects.toMatchObject({ code });
+    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("recusa código que não pertence à seleção antes de qualquer dado ou ACK", async () => {
+    mocks.executeRows.push([[rawJob()]]);
+    nextSelect([]);
+
+    await expect(appendBillingLedgerResults(7, "job-1", "T-MISSING", [], null, "run-current"))
+      .rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("sucesso repetido é ACK idempotente sem escrita, contador ou heartbeat extra", async () => {
+    ledgerResponses(rawJob(), { id: 19, status: "success", error: null });
+
+    await expect(appendBillingLedgerResults(7, "job-1", "T1", [{ PRODUTO: "P" }], null, "run-current"))
+      .resolves.toEqual({ success: true, confirmed: true, status: "success", alreadyConfirmed: true });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("mesmo erro repetido é ACK idempotente sem escrita ou contadores", async () => {
+    ledgerResponses(rawJob(), { id: 19, status: "error", error: "TOTVS fora" });
+
+    await expect(appendBillingLedgerResults(7, "job-1", "T1", [], "TOTVS fora", "run-current"))
+      .resolves.toEqual({ success: true, confirmed: true, status: "error", alreadyConfirmed: true });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("sucesso vazio grava ACK com record_count zero sem linhas financeiras", async () => {
+    ledgerResponses();
+    counts(1, 1, 0, 0, 0);
+
+    await expect(appendBillingLedgerResults(7, "job-1", "T1.00", [], null, "run-current"))
+      .resolves.toMatchObject({ status: "success", alreadyConfirmed: false });
+
+    expect(mocks.insert).not.toHaveBeenCalled();
+    const clientUpdate = mocks.updateSet.mock.calls[0][0];
+    expect(clientUpdate).toMatchObject({ status: "success", error: null, recordCount: 0 });
+    expect(mocks.execute.mock.calls.some(call => sqlText(call[0]).includes("UPDATE clientes SET ultima_sync_faturamento = NOW()"))).toBe(true);
+  });
+
+  it("erro convertido em sucesso limpa erro e recalcula agregados sem GREATEST", async () => {
+    ledgerResponses(rawJob(), { id: 19, status: "error", error: "anterior" });
+    counts(1, 1, 0, 0, 2, []);
+
+    await appendBillingLedgerResults(7, "job-1", "T1", [{ PRODUTO: "P1" }, { PRODUTO: "P2" }], null, "run-current");
+
+    const clientUpdate = mocks.updateSet.mock.calls.find(call => call[0].status === "success")![0];
+    expect(clientUpdate).toMatchObject({ status: "success", error: null, recordCount: 2 });
+    const aggregate = mocks.execute.mock.calls.find(call => sqlText(call[0]).includes("SUM(status = 'success')"))![0];
+    expect(sqlText(aggregate)).not.toContain("GREATEST");
+    expect(mocks.updateSet.mock.calls.at(-1)![0]).toMatchObject({
+      totalClients: 1, processedClients: 1, successCount: 1, errorCount: 0, totalRecords: 2, errorsJson: "[]",
+    });
+  });
+
+  it("mapeia registros reais mantendo campos, datas, rates e source antes do ACK", async () => {
+    ledgerResponses();
+    counts(1, 1, 0, 0, 1);
+    const source = {
+      CLIEN_FATU: "T1.00", NOME_CLIEN: " Cliente ", CONTRATO: "C-9", PROPOSTA: "P-2",
+      COND_PAGTO: "30D", PRODUTO: "SKU", DESCPRO: "Produto", QUANT: "2", UN: "UN",
+      VAL_UNIT: "12.50", VAL_TOTAL: "25.00", PER_RATEIO: "45", QTD_RATEIO: "0.9",
+      COMPET: "01/2026", RPS: "R", NF_ELETR: "NF", EMISSAO: "31/01/2026",
+      VENCTO: "2026-02-15T10:00:00Z", PARCELA: "1", VAL_LIQD: "24", MENNOTA: "nota", SOURCE: "rps",
+    };
+
+    await appendBillingLedgerResults(7, "job-1", "T1", [source], null, "run-current");
+
+    const values = mocks.insertValues.mock.calls[0][0];
+    expect(values).toEqual([expect.objectContaining({
+      userId: 7, jobId: "job-1", clienteFatu: "T1", nomeClien: "Cliente", contrato: "C-9", proposta: "P-2",
+      condPagto: "30D", produto: "SKU", descpro: "Produto", quant: "2", un: "UN", valUnit: "12.50", valTotal: "25.00",
+      perRateio: "45", qtdRateio: "0.9", compet: "01/2026", rps: "R", nfEletr: "NF", parcela: "1", valLiqd: "24", mennota: "nota",
+      emissao: "2026-01-31", vencto: "2026-02-15", dateFrom: "2026-01-01", dateTo: "2026-01-31", source: "rps",
+    })]);
+    expect(mocks.duplicate).toHaveBeenCalledTimes(1);
+    expect(mocks.insert.mock.invocationCallOrder[0]).toBeLessThan(mocks.update.mock.invocationCallOrder[0]);
+  });
+
+  it("limita apenas o resumo legado sem truncar o erro registrado por cliente", async () => {
+    ledgerResponses();
+    const message = "Falha de conexão ".repeat(100);
+    mocks.executeRows.push([[{ total: 3500, successes: 0, errors: 3500, pending: 0, records: 0 }]],
+      [Array.from({ length: 3500 }, (_, i) => ({ code: `T${i}`, error: message }))]);
+    await appendBillingLedgerResults(7, "job-1", "T1", [], message, "run-current");
+    const detail = mocks.updateSet.mock.calls[0][0];
+    expect(detail.error).toBe(message.slice(0, 2000));
+    const summary = mocks.updateSet.mock.calls.at(-1)![0];
+    expect(Buffer.byteLength(summary.errorsJson, "utf8")).toBeLessThanOrEqual(48000);
+    expect(summary.errorCount).toBe(3500);
+  });
+
+  it("falha de lote posterior rejeita transação e não confirma cliente", async () => {
+    ledgerResponses();
+    const financialInsert = mocks.insertValues
+      .mockReturnValueOnce({ onDuplicateKeyUpdate: mocks.duplicate })
+      .mockReturnValueOnce({ onDuplicateKeyUpdate: vi.fn().mockRejectedValue(new Error("batch 2 failed")) });
+    // 51 records force 2 financial batches; no ACK is reached after second reject.
+    await expect(appendBillingLedgerResults(7, "job-1", "T1", Array.from({ length: 51 }, (_, i) => ({ PRODUTO: `P${i}` })), null, "run-current"))
+      .rejects.toThrow("batch 2 failed");
+    expect(financialInsert).toHaveBeenCalledTimes(2);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("finishBillingJob", () => {
+  function finishRows(job: any, aggregate: any, failures: any[] = []) {
+    mocks.executeRows.push([[job]], [[aggregate]], [failures]);
+  }
+
+  it("pausa se há pendentes, conclui com erros e conclui manual sem pendentes", async () => {
+    finishRows(rawJob(), { total: 2, successes: 1, errors: 0, pending: 1, records: 3 });
+    await expect(finishBillingJob(7, "job-1", { runId: "run-current" })).resolves.toMatchObject({ status: "paused", pendingCount: 1 });
+    expect(mocks.updateSet.mock.calls.at(-1)![0]).toMatchObject({ status: "paused", pausedReason: "Clientes pendentes de confirmação", completedAt: null });
+
+    vi.clearAllMocks();
+    mocks.selectRows = [];
+    mocks.executeRows = [];
+    mocks.db = makeDb();
+    mocks.getDb.mockResolvedValue(mocks.db);
+    finishRows(rawJob(), { total: 2, successes: 1, errors: 1, pending: 0, records: 3 }, [{ code: "T2", error: "falha" }]);
+    await expect(finishBillingJob(7, "job-1", { runId: "run-current" })).resolves.toMatchObject({ status: "completed_with_errors", errorCount: 1 });
+    expect(mocks.updateSet.mock.calls.at(-1)![0]).toMatchObject({ status: "completed_with_errors", pausedReason: null });
+
+    vi.clearAllMocks();
+    mocks.selectRows = [];
+    mocks.executeRows = [];
+    mocks.db = makeDb();
+    mocks.getDb.mockResolvedValue(mocks.db);
+    finishRows(rawJob(), { total: 1, successes: 1, errors: 0, pending: 0, records: 0 });
+    await expect(finishBillingJob(7, "job-1", { paused: true, reason: "manual", runId: "run-current" }))
+      .resolves.toMatchObject({ status: "paused" });
+    expect(mocks.updateSet.mock.calls.at(-1)![0]).toMatchObject({ status: "paused", pausedReason: "manual", completedAt: null });
+  });
+});
+
+describe("prepareBillingResume", () => {
+  it("exclui sucessos, errors-only é seletivo, preserva snapshot e roda novo runId", async () => {
+    mocks.executeRows.push([[rawJob({ date_from: "2026-03-01", date_to: "2026-03-31", use_fallback: 0, total_clients: 3, success_count: 1, error_count: 1 })]]);
+    nextSelect([
+      { codigoT: "OK", status: "success" }, { codigoT: "RETRY", status: "error" }, { codigoT: "WAIT", status: "pending" },
+    ]);
+
+    const plan = await prepareBillingResume(7, "job-1");
+    expect(plan.clients).toEqual(["RETRY", "WAIT"]);
+    expect(plan).toMatchObject({ jobId: "job-1", dateFrom: "2026-03-01", dateTo: "2026-03-31", useFallback: false, totalClients: 3, successCount: 1, errorCount: 1 });
+    expect(plan.runId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(plan.runId).not.toBe("run-current");
+    expect(mocks.updateSet.mock.calls[0][0]).toMatchObject({ runId: plan.runId, status: "running", pausedReason: null, completedAt: null });
+
+    vi.clearAllMocks();
+    mocks.selectRows = [];
+    mocks.executeRows = [];
+    mocks.db = makeDb();
+    mocks.getDb.mockResolvedValue(mocks.db);
+    mocks.executeRows.push([[rawJob()]]);
+    nextSelect([{ codigoT: "OK", status: "success" }, { codigoT: "RETRY", status: "error" }, { codigoT: "WAIT", status: "pending" }]);
+    await expect(prepareBillingResume(7, "job-1", "errors")).resolves.toMatchObject({ clients: ["RETRY"] });
+  });
+
+  it("recusa legado e seleção sem elegíveis sem atualizar job", async () => {
+    mocks.executeRows.push([[rawJob({ resumable: 0 })]]);
+    await expect(prepareBillingResume(7, "job-1")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.update).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    mocks.selectRows = [];
+    mocks.executeRows = [];
+    mocks.db = makeDb();
+    mocks.getDb.mockResolvedValue(mocks.db);
+    mocks.executeRows.push([[rawJob()]]);
+    nextSelect([{ codigoT: "OK", status: "success" }]);
+    await expect(prepareBillingResume(7, "job-1")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("getBillingImportOverview", () => {
+  it("mantém compatibilidade legado resumable false não-verdadeiro e relatório completed", async () => {
+    nextSelect([{
+      id: "legacy", userId: 7, status: "completed", resumable: false, errorsJson: JSON.stringify([
+        { code: "T1", error: "falhou" }, { code: "T1", error: "duplicado" }, { error: "sem código" },
+      ]),
+      totalClients: 3, processedClients: 2, successCount: 1, errorCount: 1, totalRecords: 9,
+      dateFrom: "2026-01-01", dateTo: "2026-01-31", useFallback: true, pausedReason: null, lastHeartbeatAt: null,
+    }]);
+
+    const overview = await getBillingImportOverview("legacy", 7);
+    expect(overview).toMatchObject({ resumable: false, status: "completed", canResume: false, pendingCount: 1, totalRecords: 9, stale: false });
+    expect(overview.clients).toEqual([{ code: "T1", name: null, status: "error", error: "duplicado", recordCount: 0, attempts: 1, updatedAt: null }]);
+    expect(mocks.select).toHaveBeenCalledTimes(1);
+  });
+});

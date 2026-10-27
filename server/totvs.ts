@@ -14,6 +14,8 @@ import { eq, and, sql, desc, gte, lte, like, or, inArray } from "drizzle-orm";
 import { getFaturamentoActivityMatrix } from "./faturamentoMatrix";
 import { getMrrActivityMatrix } from "./mrrMatrix";
 import { getCancelledClientsReport } from "./cancelledClientsReport";
+import { appendBillingLedgerResults, createResumableBillingJob, finishBillingJob, getBillingImportOverview, getBillingJob, prepareBillingResume } from "./billingImportLedger";
+import { totvsJobClients } from "../drizzle/schema";
 
 // Admin-only procedure (replaces single-email restriction)
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -31,9 +33,11 @@ function cleanCustomerCode(code: string): string {
 
 // ========== Job management (called from REST endpoints) ==========
 
-export async function createJob(userId: number, jobId: string, totalClients: number, dateFrom: string, dateTo: string) {
+export async function createJob(userId: number, jobId: string, totalClients: number, dateFrom: string, dateTo: string,
+  clientCodes?: string[], useFallback = true, runId?: string) {
+  if (Array.isArray(clientCodes)) return createResumableBillingJob(userId, jobId, clientCodes, dateFrom, dateTo, useFallback, runId);
   const db = await getDb();
-  if (!db) return;
+  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível" });
   await db.insert(totvsJobs).values({
     id: jobId,
     userId,
@@ -56,10 +60,13 @@ export async function appendJobResults(
   error: string | null,
   dateFrom: string,
   dateTo: string,
-  isRetry: boolean = false
+  isRetry: boolean = false,
+  runId?: string
 ) {
+  const job = await getBillingJob(jobId, userId);
+  if (job.resumable) return appendBillingLedgerResults(userId, jobId, clientCode, records, error, runId);
   const db = await getDb();
-  if (!db) return;
+  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível" });
 
   const cleanCode = cleanCustomerCode(clientCode);
 
@@ -202,7 +209,9 @@ export async function appendJobResults(
   }
 }
 
-export async function completeJob(userId: number, jobId: string) {
+export async function completeJob(userId: number, jobId: string, options?: { paused?: boolean; aborted?: boolean; reason?: string; runId?: string }) {
+  const job = await getBillingJob(jobId, userId);
+  if (job.resumable || options?.paused || options?.aborted) return finishBillingJob(userId, jobId, options);
   const db = await getDb();
   if (!db) return;
   await db.execute(sql`
@@ -555,6 +564,12 @@ export const totvsRouter = router({
   }),
 
   // ========== Import Tab - Job Management ==========
+
+  importOverview: adminProcedure.input(z.object({ jobId: z.string() }))
+    .query(({ ctx, input }) => getBillingImportOverview(input.jobId, ctx.user.id)),
+
+  prepareResume: adminProcedure.input(z.object({ jobId: z.string(), mode: z.enum(["unfinished", "errors"]).default("unfinished") }))
+    .mutation(({ ctx, input }) => prepareBillingResume(ctx.user.id, input.jobId, input.mode)),
   
   // Get job progress (for polling during generation)
   jobProgress: adminProcedure
@@ -613,6 +628,7 @@ export const totvsRouter = router({
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
       await db.delete(totvsFaturamento).where(eq(totvsFaturamento.jobId, input.jobId));
+      await db.delete(totvsJobClients).where(eq(totvsJobClients.jobId, input.jobId));
       await db.delete(totvsJobs).where(eq(totvsJobs.id, input.jobId));
 
       return { success: true };
@@ -627,7 +643,7 @@ export const totvsRouter = router({
 
       await db
         .update(totvsJobs)
-        .set({ status: "stopped" })
+        .set({ status: "paused", pausedReason: "manual", runId: null })
         .where(eq(totvsJobs.id, input.jobId));
 
       return { success: true };

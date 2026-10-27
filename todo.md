@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Resiliência e retomada das fichas de faturamento
+- [x] Persistir seleção, período, fallback e estado confirmado por cliente no servidor
+- [x] Garantir confirmação idempotente e não avançar em envios não confirmados
+- [x] Retomar somente pendentes/falhos após rede, reinício, pausa ou renovação do token
+- [x] Mostrar resumo e lista atual de clientes com erro/pendentes, com repetição seletiva
+- [x] Preservar fichas já gravadas, regras financeiras, APIs de integração e importações legadas
+- [x] Validar 359 testes, TypeScript, build, extensão completa v5.9.9 e download HTTP 200 com bytes idênticos
+- Migrações 0035 e 0036 aplicadas sem dados de teste: 90 históricos antigos preservados, zero linhas novas de faturamento/progresso durante validação. Status ampliado para suportar completed_with_errors; resumo legado limitado sem truncar erros individuais. APIs novas negam acesso sem autenticação (401).
+- Retomada completa aplica-se às novas importações com seleção/ACK persistidos. Históricos antigos não permitem inferir todos os pendentes com segurança. Computador desligado pausa coleta; não há execução com Chrome/computador desligado.
+- Inspeção visual administrativa bloqueada por sessão OAuth indisponível; não houve contorno de autenticação. Cenários de perda de conexão, ACK perdido, token expirado, reinício e repetição seletiva cobertos por testes simulados.
+
 ## Credencial exclusiva para integração externa
 - [x] Criar chaves sem expiração automática, armazenadas somente como hash e revogáveis
 - [x] Permitir seleção de escopos Clientes, Contratos, Faturamento e Contatos/Unidades nas APIs REST existentes

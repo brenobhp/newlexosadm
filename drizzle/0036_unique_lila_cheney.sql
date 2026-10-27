@@ -1,0 +1,1 @@
+ALTER TABLE `totvs_jobs` MODIFY COLUMN `status` varchar(32) NOT NULL DEFAULT 'running';

@@ -355,7 +355,7 @@ export const totvsJobs = mysqlTable(
   {
     id: varchar("id", { length: 50 }).primaryKey(),
     userId: int("user_id").notNull(),
-    status: varchar("status", { length: 20 }).default("running").notNull(),
+    status: varchar("status", { length: 32 }).default("running").notNull(),
     totalClients: int("total_clients").notNull(),
     processedClients: int("processed_clients").default(0).notNull(),
     successCount: int("success_count").default(0).notNull(),
@@ -366,6 +366,11 @@ export const totvsJobs = mysqlTable(
     dateTo: varchar("date_to", { length: 10 }),
     startedAt: timestamp("started_at").defaultNow().notNull(),
     completedAt: timestamp("completed_at"),
+    resumable: boolean("resumable").default(false).notNull(),
+    useFallback: boolean("use_fallback").default(true).notNull(),
+    runId: varchar("run_id", { length: 80 }),
+    pausedReason: varchar("paused_reason", { length: 500 }),
+    lastHeartbeatAt: bigint("last_heartbeat_at", { mode: "number" }),
   },
   (table) => [
     index("idx_totvs_jobs_user").on(table.userId),
@@ -374,6 +379,22 @@ export const totvsJobs = mysqlTable(
 
 export type TotvsJob = typeof totvsJobs.$inferSelect;
 export type InsertTotvsJob = typeof totvsJobs.$inferInsert;
+
+/** Durable billing acknowledgement: success/error only after the financial rows commit. */
+export const totvsJobClients = mysqlTable("totvs_job_clients", {
+  id: int("id").autoincrement().primaryKey(),
+  jobId: varchar("job_id", { length: 50 }).notNull(),
+  codigoT: varchar("codigo_t", { length: 50 }).notNull(),
+  position: int("position").notNull(),
+  status: varchar("status", { length: 20 }).default("pending").notNull(),
+  error: text("error"),
+  recordCount: int("record_count").default(0).notNull(),
+  attempts: int("attempts").default(0).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }),
+}, table => [
+  uniqueIndex("uq_totvs_job_client").on(table.jobId, table.codigoT),
+  index("idx_totvs_job_client_status").on(table.jobId, table.status),
+]);
 
 /**
  * Inconsistências detectadas por cliente (ex: "Cliente não localizado no TOTVS")

@@ -1,4 +1,4 @@
-// App Bridge v5.9.8 - runs on the ADM Lexos domain
+// App Bridge v5.9.9 - runs on the ADM Lexos domain
 // Handles: token configuration from URL params, extension status checks,
 // and forwarding generation requests from the app to the extension background
 //
@@ -77,7 +77,7 @@
               type: "BA360_EXTENSION_STATUS",
               installed: true,
               configured: !!(result && result.token),
-              version: '5.9.8',
+              version: '5.9.9',
               appUrl: result?.appUrl || null,
             },
             "*"
@@ -85,7 +85,7 @@
         })
         .catch(() => {
           window.postMessage(
-            { type: "BA360_EXTENSION_STATUS", installed: true, configured: false, version: '5.9.8', appUrl: null },
+            { type: "BA360_EXTENSION_STATUS", installed: true, configured: false, version: '5.9.9', appUrl: null },
             "*"
           );
         });
@@ -146,6 +146,21 @@
           }, "*");
         });
     }
+  });
+
+  // Resume uses the server-issued plan; never recreate its selection or rotate runId again.
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.data?.type !== "BA360_RESUME_FATURAMENTO") return;
+    sendToBackground({
+      type: "RESUME_FATURAMENTO_WITH_CONFIG",
+      plan: event.data.plan,
+      appUrl: window.location.origin,
+    }).then(result => {
+      window.postMessage({ ...result, type: "BA360_GENERATE_RESULT" }, "*");
+    }).catch(error => {
+      window.postMessage({ type: "BA360_GENERATE_RESULT", success: false, paused: true,
+        jobId: event.data.plan?.jobId, error: error.message || "Falha ao retomar pela extensão." }, "*");
+    });
   });
 
   // Listen for ABORT requests from the app
@@ -285,7 +300,7 @@
             hasAuth: result?.hasAuth || false,
             hasToken: result?.hasToken || false,
             hasTab: result?.hasTab || false,
-            version: result?.version || '5.9.8',
+            version: result?.version || '5.9.9',
             authSource: result?.authSource || null,
             error: result?.error || null
           }, "*");
