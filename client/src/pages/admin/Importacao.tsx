@@ -49,6 +49,7 @@ import { Progress } from "@/components/ui/progress";
 import { DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { runImportBatches, type ImportBatchError, type ImportEntry } from "@shared/importBatchRunner";
 import { ERP_INTEGRACOES_SQL } from "@shared/importSqlHelpers";
+import { EXPECTED_COLUMNS_VENDAS, parseVendasDelimitedText } from "@shared/vendasDelimitedText";
 
 type ImportResult = {
   inserted: number;
@@ -1322,19 +1323,6 @@ GROUP BY
     pl.Nome,
     i.IsFulfillment;`;
 
-const EXPECTED_COLUMNS_VENDAS = [
-  { key: "tenantId", label: "TenantId", type: "number" as const },
-  { key: "dia", label: "Dia", type: "date" as const },
-  { key: "categoriaRaiz", label: "CategoriaRaiz", type: "string" as const },
-  { key: "plataforma", label: "Plataforma", type: "string" as const },
-  { key: "isFulfillment", label: "IsFulfillment", type: "number" as const },
-  { key: "plataformaLabel", label: "PlataformaLabel", type: "string" as const },
-  { key: "itens", label: "Itens", type: "number" as const },
-  { key: "pedidos", label: "Pedidos", type: "number" as const },
-  { key: "unidades", label: "Unidades", type: "number" as const },
-  { key: "gmvTotalRateado", label: "GmvTotalRateado", type: "number" as const },
-];
-
 function formatDuration(ms: number): string {
   if (ms <= 0) return "";
   const minutes = Math.floor(ms / 60000);
@@ -1476,226 +1464,22 @@ function ImportacaoVendasTab() {
     parseCSV(rawText);
   };
 
-  const detectSeparator = (line: string): string => {
-    if (line.includes("\t")) return "\t";
-    if (line.split(";").length > line.split(",").length) return ";";
-    return ",";
-  };
-
-  /**
-   * Detecta se a primeira linha é header ou dados.
-   * Validações:
-   * - Se a primeira coluna parece um número inteiro (TenantId), provavelmente é dado
-   * - Se a segunda coluna parece uma data (dd/mm/yyyy ou yyyy-mm-dd), provavelmente é dado
-   * - Se a primeira linha contém palavras-chave de header, é header
-   */
-  const detectHasHeader = (firstRow: string[]): boolean => {
-    // Se a primeira coluna é um número puro (TenantId), provavelmente não tem header
-    const col0 = firstRow[0]?.trim() || "";
-    const col1 = firstRow[1]?.trim() || "";
-    
-    const isCol0Numeric = /^\d+$/.test(col0.replace(/\./g, ""));
-    const isCol1Date = /^\d{2}\/\d{2}\/\d{4}$/.test(col1) || /^\d{4}-\d{2}-\d{2}/.test(col1);
-    
-    // Se ambos parecem dados, não tem header
-    if (isCol0Numeric && isCol1Date) return false;
-    
-    // Se algum campo da primeira linha bate com nomes esperados, tem header
-    const headerKeywords = ["tenantid", "dia", "categoriaraiz", "plataforma", "isfulfillment", "plataformlabel", "itens", "pedidos", "unidades", "gmv"];
-    const hasKeyword = firstRow.some(cell => 
-      headerKeywords.some(kw => cell.toLowerCase().replace(/[_\s]/g, "").includes(kw))
-    );
-    if (hasKeyword) return true;
-    
-    // Default: se a primeira coluna não é numérica, assumir que é header
-    return !isCol0Numeric;
-  };
-
-  /**
-   * Tenta fazer match automático das colunas por formato dos dados quando não há header.
-   * Ordem esperada: TenantId, Dia, CategoriaRaiz, Plataforma, IsFulfillment, PlataformaLabel, Itens, Pedidos, Unidades, GmvTotalRateado
-   * Validação por tipo:
-   * - TenantId: número inteiro positivo (ex: 14189)
-   * - Dia: data no formato dd/mm/yyyy ou yyyy-mm-dd
-   * - CategoriaRaiz: texto não-numérico
-   * - Plataforma: texto não-numérico
-   * - IsFulfillment: 0 ou 1
-   * - PlataformaLabel: texto não-numérico
-   * - Itens: número inteiro
-   * - Pedidos: número inteiro
-   * - Unidades: número (pode ter decimais)
-   * - GmvTotalRateado: número (geralmente grande, com decimais)
-   */
-  const autoMatchColumns = (sampleRows: string[][]): Record<string, number> => {
-    if (sampleRows.length === 0) return {};
-    
-    const numCols = sampleRows[0].length;
-    if (numCols < 10) return {}; // Precisa de pelo menos 10 colunas
-    
-    // Analisar cada coluna com base em amostras
-    const colAnalysis: Array<{ isInt: boolean; isDate: boolean; isBinary: boolean; isText: boolean; avgLength: number; maxVal: number }> = [];
-    
-    for (let col = 0; col < numCols; col++) {
-      let intCount = 0, dateCount = 0, binaryCount = 0, textCount = 0;
-      let totalLen = 0, maxVal = 0;
-      const samples = sampleRows.slice(0, Math.min(10, sampleRows.length));
-      
-      for (const row of samples) {
-        const val = (row[col] || "").trim();
-        totalLen += val.length;
-        const cleanNum = val.replace(/\./g, "");
-        
-        if (/^\d{2}\/\d{2}\/\d{4}$/.test(val) || /^\d{4}-\d{2}-\d{2}/.test(val)) {
-          dateCount++;
-        } else if (/^\d+$/.test(cleanNum)) {
-          intCount++;
-          maxVal = Math.max(maxVal, parseInt(cleanNum));
-        } else if (val === "0" || val === "1") {
-          binaryCount++;
-          intCount++;
-        } else {
-          textCount++;
-        }
-        if (val === "0" || val === "1") binaryCount++;
-      }
-      
-      colAnalysis.push({
-        isInt: intCount >= samples.length * 0.8,
-        isDate: dateCount >= samples.length * 0.8,
-        isBinary: binaryCount >= samples.length * 0.9,
-        isText: textCount >= samples.length * 0.5,
-        avgLength: totalLen / samples.length,
-        maxVal,
-      });
-    }
-    
-    const mapping: Record<string, number> = {};
-    
-    // Estratégia: se tem exatamente 10 colunas na ordem esperada, fazer match direto
-    if (numCols === 10) {
-      // Validar que a ordem faz sentido
-      const a = colAnalysis;
-      if (a[0].isInt && a[1].isDate && a[2].isText && a[3].isText && 
-          (a[4].isBinary || a[4].isInt) && a[5].isText &&
-          a[6].isInt && a[7].isInt && a[8].isInt && a[9].isInt) {
-        mapping["tenantId"] = 0;
-        mapping["dia"] = 1;
-        mapping["categoriaRaiz"] = 2;
-        mapping["plataforma"] = 3;
-        mapping["isFulfillment"] = 4;
-        mapping["plataformaLabel"] = 5;
-        mapping["itens"] = 6;
-        mapping["pedidos"] = 7;
-        mapping["unidades"] = 8;
-        mapping["gmvTotalRateado"] = 9;
-        return mapping;
-      }
-    }
-    
-    // Estratégia genérica: encontrar por tipo
-    const used = new Set<number>();
-    
-    // 1. Encontrar a coluna de data (Dia)
-    const dateCol = colAnalysis.findIndex(a => a.isDate);
-    if (dateCol >= 0) { mapping["dia"] = dateCol; used.add(dateCol); }
-    
-    // 2. Encontrar TenantId: inteiro antes da data, valores altos (>1000)
-    for (let i = 0; i < numCols; i++) {
-      if (used.has(i)) continue;
-      if (colAnalysis[i].isInt && colAnalysis[i].maxVal > 1000 && i < (dateCol >= 0 ? dateCol : 2)) {
-        mapping["tenantId"] = i; used.add(i); break;
-      }
-    }
-    
-    // 3. Encontrar IsFulfillment: coluna binária (só 0 e 1)
-    for (let i = 0; i < numCols; i++) {
-      if (used.has(i)) continue;
-      if (colAnalysis[i].isBinary && colAnalysis[i].maxVal <= 1) {
-        mapping["isFulfillment"] = i; used.add(i); break;
-      }
-    }
-    
-    // 4. Encontrar colunas de texto (CategoriaRaiz, Plataforma, PlataformaLabel)
-    const textCols = colAnalysis.map((a, i) => ({ idx: i, ...a })).filter(a => a.isText && !used.has(a.idx));
-    if (textCols.length >= 3) {
-      mapping["categoriaRaiz"] = textCols[0].idx; used.add(textCols[0].idx);
-      mapping["plataforma"] = textCols[1].idx; used.add(textCols[1].idx);
-      mapping["plataformaLabel"] = textCols[2].idx; used.add(textCols[2].idx);
-    } else if (textCols.length === 2) {
-      mapping["categoriaRaiz"] = textCols[0].idx; used.add(textCols[0].idx);
-      mapping["plataforma"] = textCols[1].idx; used.add(textCols[1].idx);
-    }
-    
-    // 5. Encontrar colunas numéricas restantes (Itens, Pedidos, Unidades, GmvTotalRateado)
-    const numCols2 = colAnalysis.map((a, i) => ({ idx: i, ...a })).filter(a => a.isInt && !used.has(a.idx));
-    // Ordenar por índice para manter a ordem original
-    numCols2.sort((a, b) => a.idx - b.idx);
-    if (numCols2.length >= 4) {
-      mapping["itens"] = numCols2[0].idx; used.add(numCols2[0].idx);
-      mapping["pedidos"] = numCols2[1].idx; used.add(numCols2[1].idx);
-      mapping["unidades"] = numCols2[2].idx; used.add(numCols2[2].idx);
-      mapping["gmvTotalRateado"] = numCols2[3].idx; used.add(numCols2[3].idx);
-    } else if (numCols2.length >= 2) {
-      // Pelo menos pedidos e GMV
-      mapping["pedidos"] = numCols2[0].idx; used.add(numCols2[0].idx);
-      mapping["gmvTotalRateado"] = numCols2[numCols2.length - 1].idx;
-    }
-    
-    return mapping;
-  };
-
   const parseCSV = (text: string) => {
-    const lines = text.trim().split(/\r?\n/);
-    if (lines.length < 2) {
-      toast.error("Arquivo deve ter pelo menos 2 linhas");
-      return;
-    }
-
-    const firstLine = lines[0];
-    const separator = detectSeparator(firstLine);
-
-    const firstRow = firstLine.split(separator).map((h) => h.trim().replace(/^"|"$/g, ""));
-    const hasHeader = detectHasHeader(firstRow);
-
-    let headerRow: string[];
-    let dataRows: string[][];
-
-    if (hasHeader) {
-      headerRow = firstRow;
-      dataRows = lines.slice(1).map((line) =>
-        line.split(separator).map((cell) => cell.trim().replace(/^"|"$/g, ""))
-      );
-    } else {
-      // Sem header: gerar nomes genéricos e usar primeira linha como dado
-      headerRow = firstRow.map((_, i) => `Coluna ${i + 1}`);
-      dataRows = lines.map((line) =>
-        line.split(separator).map((cell) => cell.trim().replace(/^"|"$/g, ""))
-      );
-      toast.info("Header não detectado. Colunas mapeadas automaticamente por formato dos dados.");
-    }
-
-    setHeaders(headerRow);
-    setAllParsedRows(dataRows);
-    setTotalRows(dataRows.length);
-    setPreviewRows(dataRows.slice(0, 5));
-
-    let mapping: Record<string, number> = {};
-
-    if (hasHeader) {
-      // Match por nome do header
-      for (const col of EXPECTED_COLUMNS_VENDAS) {
-        const idx = headerRow.findIndex(
-          (h) => h.toLowerCase().replace(/[_\s]/g, "") === col.label.toLowerCase().replace(/[_\s]/g, "")
-        );
-        if (idx >= 0) mapping[col.key] = idx;
+    try {
+      // Parse and validate everything before committing any preview/import rows.
+      const parsed = parseVendasDelimitedText(text);
+      setHeaders(parsed.headers);
+      setAllParsedRows(parsed.rows);
+      setTotalRows(parsed.rows.length);
+      setPreviewRows(parsed.rows.slice(0, 5));
+      setColumnMapping(parsed.mapping);
+      setStep("mapping");
+      if (!parsed.hasHeader) {
+        toast.info("Header não detectado. Colunas mapeadas automaticamente por formato dos dados.");
       }
-    } else {
-      // Match automático por formato dos dados
-      mapping = autoMatchColumns(dataRows);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Arquivo CSV inválido.");
     }
-
-    setColumnMapping(mapping);
-    setStep("mapping");
   };
 
   const allMapped = EXPECTED_COLUMNS_VENDAS.every((col) => columnMapping[col.key] !== undefined);

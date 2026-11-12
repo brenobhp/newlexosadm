@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Reimportação de vendas diárias — agosto a outubro/2026
+- [x] Validar os CSVs originais, precisão de GMV e chaves, preservando registros sem GMV informado
+- [x] Fazer backup e corrigir somente registros afetados pela leitura incorreta de vírgulas em categorias
+- [x] Reimportar agosto, setembro e outubro e conciliar valores/quantidades registro a registro
+- [x] Corrigir parser CSV da aba Vendas Diárias para respeitar aspas e vírgulas internas
+- [x] Validar 38 regressões do parser, TypeScript e build; preservar demais competências e regras de liberação
+- Originais: selects4.csv = 153.078 linhas (set/out); breno1111.csv = 83.846 linhas (ago). CSVs UTF-8 BOM válidos, sem cabeçalho, categorias com vírgulas corretamente entre aspas. Causa: split simples do parser antigo deslocava colunas; 28.363 registros indevidos comprovados foram substituídos com backup privado de 207.373 linhas e transações por arquivo. 178.305 linhas já corretas não foram regravadas; 58.619 correções/inclusões confirmadas.
+- Históricos 210001 e 210002 concluídos com zero erros. Conferência individual dos 236.924 registros: zero ausências, extras ou divergências. GMV escala6 e unidades escala3 preservados, incluindo negativos/frações. 110 linhas com GMV literal NULL normalizadas para zero conforme contrato já existente, mantendo pedidos/unidades, sem estimativa financeira.
+- Totais GMV na base: ago/2026 = 470657321.044470; set/2026 = 368860308.184590; out/2026 = 245312565.565460. Totais e quantidades dos 19 meses anteriores e todos os estados de liberação mantidos. Uma conexão caiu apenas na conferência pós-commit; consultas menores concluíram a validação sem repetir importações.
+- Suíte completa executada: 386 testes passaram, 11 testes de integração existentes tiveram timeout em consultas de banco (routers/totvs); não declarar aprovação integral. Regressões específicas 38/38, teste com os dois arquivos reais, TypeScript, build e diff aprovados. Screenshot da tela administrativa realizado sem iniciar importações adicionais.
+
 ## Resiliência e retomada das fichas de faturamento
 - [x] Persistir seleção, período, fallback e estado confirmado por cliente no servidor
 - [x] Garantir confirmação idempotente e não avançar em envios não confirmados
