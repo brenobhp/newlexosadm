@@ -1,5 +1,14 @@
 # Base Ativa 360 — TODO
 
+## MRR — filtro Aviso prévio em
+- [x] Expor meses de entrada em aviso prévio derivados dos contratos-pai e do motor central
+- [x] Adicionar seletor mensal nas abas HUB/ERP, combinável com busca e filtros existentes
+- [x] Preservar MRR, churn, bonificação, continuidade de planos e liberação mensal
+- [x] Validar regressões, TypeScript, build e integridade do diff antes do checkpoint
+- Validação interativa autenticada não realizada e dispensada pelo usuário em 16/11/2026 às 20:03: pediu seguir sem login nem uso das credenciais pessoais. Somente layout estático foi capturado pelo preview; não declarar teste manual de seleção/limpeza nas duas abas. Autenticação e permissões permaneceram intactas.
+- `noticeStartedMonths` deriva de `contractNoticeRange` nos contratos com cancelamento efetivo/programado; considera início explícito ou fallback já consolidado, deduplica meses e ignora substituições contínuas e solicitações desfeitas. Não usa primeira célula de aviso nem mês de solicitação como substituto de início conhecido; aviso bonificado permanece elegível. Fallback sem contrato-pai segue motor existente. Seletor usa somente meses liberados retornados pela matriz, filtro AND e botão Limpar preservados.
+- 30 regressões novas sem banco aprovadas; 57 testes focados de MRR/contratos aprovados. Suíte inicial existente: 397/397. Suíte final incluindo novas regressões: 426/427, com um timeout no teste legado de inconsistências por agrupador; reexecução isolada desse mesmo teste aprovou em 5 segundos, sem alterar timeout ou produção. TypeScript, build e diff aprovados. Layout do filtro verificado por screenshot do preview; interação no navegador comum bloqueada por sessão OAuth ausente. Nenhuma migração, gravação de dados, alteração de valores de MRR ou regra financeira.
+
 ## Reimportação de vendas diárias — agosto a outubro/2026
 - [x] Validar os CSVs originais, precisão de GMV e chaves, preservando registros sem GMV informado
 - [x] Fazer backup e corrigir somente registros afetados pela leitura incorreta de vírgulas em categorias

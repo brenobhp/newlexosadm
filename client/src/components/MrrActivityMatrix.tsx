@@ -104,6 +104,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
   const [nmrrMonth, setNmrrMonth] = useState("all");
   const [churnMonth, setChurnMonth] = useState("all");
   const [mrrWithoutBillingMonth, setMrrWithoutBillingMonth] = useState("all");
+  const [noticeStartMonth, setNoticeStartMonth] = useState("all");
   const matrix = trpc.totvs.monthlyMrrMatrix.useQuery({ segment }, { staleTime: 5 * 60 * 1000 });
 
   const rows = useMemo(() => {
@@ -111,9 +112,9 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
     return (matrix.data?.rows || []).filter((row: any) => {
       const matchesSearch = !term || [row.name, row.tenantId, ...(row.codes || []), ...(row.clientNames || [])]
         .some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term));
-      return matchesSearch && matchesMrrMatrixFilters(row, { activeMonth, nmrrMonth, churnMonth, mrrWithoutBillingMonth });
+      return matchesSearch && matchesMrrMatrixFilters(row, { activeMonth, nmrrMonth, churnMonth, mrrWithoutBillingMonth, noticeStartMonth });
     });
-  }, [activeMonth, churnMonth, matrix.data?.rows, mrrWithoutBillingMonth, nmrrMonth, search]);
+  }, [activeMonth, churnMonth, matrix.data?.rows, mrrWithoutBillingMonth, nmrrMonth, noticeStartMonth, search]);
 
   const totals = useMemo(() => (matrix.data?.months || []).map((_: any, index: number) => ({
     mrr: rows.reduce((sum: number, row: any) => sum + Number(row.cells[index]?.mrr || 0), 0),
@@ -122,15 +123,16 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
 
   const isHub = segment === "HUB";
   const monthCount = matrix.data?.months.length || 0;
-  const hasFilters = activeMonth !== "all" || nmrrMonth !== "all" || churnMonth !== "all" || mrrWithoutBillingMonth !== "all";
+  const hasFilters = activeMonth !== "all" || nmrrMonth !== "all" || churnMonth !== "all" || mrrWithoutBillingMonth !== "all" || noticeStartMonth !== "all";
   const activeMonthLabel = matrix.data?.months.find((month: any) => month.key === activeMonth)?.label;
   const clearFilters = () => {
     setActiveMonth("all"); setNmrrMonth("all"); setChurnMonth("all"); setMrrWithoutBillingMonth("all");
+    setNoticeStartMonth("all");
   };
 
   const monthSelect = (value: string, setValue: (value: string) => void, label: string, prefix: string) => (
     <Select value={value} onValueChange={setValue}>
-      <SelectTrigger><SelectValue placeholder={label} /></SelectTrigger>
+      <SelectTrigger aria-label={label}><SelectValue placeholder={label} /></SelectTrigger>
       <SelectContent>
         <SelectItem value="all">{label}: todos</SelectItem>
         {(matrix.data?.months || []).map((month: any) => <SelectItem key={`${prefix}-${month.key}`} value={month.key}>{label}: {month.label}</SelectItem>)}
@@ -150,10 +152,11 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
         </p>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
         {monthSelect(activeMonth, setActiveMonth, "Ativo em", "active")}
         {monthSelect(nmrrMonth, setNmrrMonth, "NMRR em", "nmrr")}
         {monthSelect(churnMonth, setChurnMonth, "Churn em", "churn")}
+        {monthSelect(noticeStartMonth, setNoticeStartMonth, "Aviso prévio em", "notice-start")}
         {monthSelect(mrrWithoutBillingMonth, setMrrWithoutBillingMonth, "MRR sem faturamento em", "no-billing")}
         <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasFilters} className="gap-2 justify-self-start"><X className="h-4 w-4" />Limpar</Button>
       </div>
@@ -192,6 +195,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">MRR prioriza faturamento do mês. Isenção intermediária preserva último faturamento anterior; sem histórico, usa valor contratual. Residual pós-churn nunca compõe MRR. Contorno amarelo identifica MRR sem faturamento na competência.</p>
       <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Ativo em</strong> usa exatamente população do gráfico Analytics sem GMV. Sem selecionar mês, contador mostra universo completo da matriz, incluindo organizações com MRR contratual antes da primeira cobrança.</p>
+      <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Aviso prévio em</strong> filtra quem entrou em aviso prévio no mês selecionado, conforme início do aviso nos contratos-pai. Não inclui quem apenas permaneceu em aviso nesse mês. Bonificação não exclui o aviso; troca contínua de plano não conta como cancelamento.</p>
     </div>
   );
 }

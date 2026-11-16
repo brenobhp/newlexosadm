@@ -68,6 +68,7 @@ export type BillingMatrixRow = {
   contractedMonths: string[];
   cancelledMonths: string[];
   cancellationRequestMonths: string[];
+  noticeStartedMonths?: string[];
   billingStartedMonth: string | null;
   analyticsActiveMonths: string[];
   analyticsActiveMonthsWithoutGmv: string[];
@@ -356,6 +357,12 @@ export function billingTimelineMetadata(
   const cancellationRequestMonths = uniqueMonths(validParents
     .filter(contractHasCancellation)
     .map((contract) => monthKeyToIndex(contract.cancelledAt) ?? monthKeyToIndex(contract.situationAt)));
+  // Start dates come from contracts, never from the first visible notice cell.
+  const noticeStartedMonths = uniqueMonths(validParents
+    .filter(contractHasCancellation)
+    .map(contractNoticeRange)
+    .filter((range) => range.start !== null && range.end !== null && range.start <= range.end)
+    .map((range) => range.start));
   const endedParentRanges = validParents.map((contract) => ({
     hasCancellation: contractHasCancellation(contract),
     end: contractNoticeRange(contract).end,
@@ -411,6 +418,7 @@ export function billingTimelineMetadata(
     contractedMonths,
     cancelledMonths,
     cancellationRequestMonths,
+    noticeStartedMonths,
     billingStartedMonth: validBillingStartedIndex !== null
       ? monthIndexToKey(validBillingStartedIndex)
       : null,
@@ -844,6 +852,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         contractedMonths: metadata.contractedMonths,
         cancelledMonths: metadata.cancelledMonths,
         cancellationRequestMonths: metadata.cancellationRequestMonths,
+        noticeStartedMonths: metadata.noticeStartedMonths,
         billingStartedMonth: metadata.billingStartedMonth,
         analyticsActiveMonthsWithoutGmv,
         analyticsActiveMonths: Array.from(new Set([...analyticsActiveMonthsWithoutGmv, ...gmvActiveMonths])),
@@ -872,6 +881,7 @@ export async function getFaturamentoActivityMatrix(segment: BillingSegment) {
         contractedMonths: metadata.contractedMonths,
         cancelledMonths: metadata.cancelledMonths,
         cancellationRequestMonths: metadata.cancellationRequestMonths,
+        noticeStartedMonths: metadata.noticeStartedMonths,
         billingStartedMonth: metadata.billingStartedMonth,
         analyticsActiveMonths,
         analyticsActiveMonthsWithoutGmv: analyticsActiveMonths,
