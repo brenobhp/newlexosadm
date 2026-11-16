@@ -102,6 +102,23 @@ function rowSnapshot(row: BillingMatrixRow, position: number, factor: number) {
 
 export type AnalyticsChannel = "ALL" | "INBOUND" | "AR";
 
+export async function getHubChannelRowFilter(channel: AnalyticsChannel): Promise<(row: BillingMatrixRow) => boolean> {
+  if (channel === "ALL") return () => true;
+  const db = await getDb();
+  const channelByOrganization = new Map<string, "INBOUND" | "AR">();
+  if (db) {
+    const result = await db.execute(sql`
+      SELECT organizacao_id, MAX(canal) AS canal
+      FROM organizacoes
+      GROUP BY organizacao_id
+    `);
+    for (const row of ((result as any)[0] || [])) {
+      channelByOrganization.set(String(row.organizacao_id), row.canal === "AR" ? "AR" : "INBOUND");
+    }
+  }
+  return (row) => (channelByOrganization.get(row.id) || "INBOUND") === channel;
+}
+
 export type MonthlyMrrChurnPoint = {
   key: string;
   mes: string;
@@ -161,19 +178,7 @@ export async function getMonthlyMrrChurnAligned(
   const factor = tipoFaturamento === "liquido" ? await getFatorLiquido() : 1;
   if (segment === "ERP" || channel === "ALL") return buildMonthlyMrrChurnSeries(matrix, factor);
 
-  const db = await getDb();
-  const channelByOrganization = new Map<string, "INBOUND" | "AR">();
-  if (db) {
-    const result = await db.execute(sql`
-      SELECT organizacao_id, MAX(canal) AS canal
-      FROM organizacoes
-      GROUP BY organizacao_id
-    `);
-    for (const row of ((result as any)[0] || [])) {
-      channelByOrganization.set(String(row.organizacao_id), row.canal === "AR" ? "AR" : "INBOUND");
-    }
-  }
-  return buildMonthlyMrrChurnSeries(matrix, factor, (row) => (channelByOrganization.get(row.id) || "INBOUND") === channel);
+  return buildMonthlyMrrChurnSeries(matrix, factor, await getHubChannelRowFilter(channel));
 }
 
 export function buildAlignedWaterfallEntities(

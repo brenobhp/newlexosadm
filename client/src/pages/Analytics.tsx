@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { MultiSelect } from "@/components/MultiSelect";
+import HubCancellationRequestsChart from "@/components/HubCancellationRequestsChart";
 import {
   Select,
   SelectContent,
@@ -502,6 +503,15 @@ export default function Analytics() {
   const { data: pedidosPorMes, isLoading: loadingPedidosMes } = trpc.analytics.hubPedidosPorMes.useQuery();
   const { data: hubMrrChurn, isLoading: loadingHubMrrChurn } = trpc.analytics.monthlyMrrChurn.useQuery({
     segment: "HUB",
+    channel: hubMrrChannel,
+    tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
+  });
+  const {
+    data: hubCancellationRequests,
+    isLoading: loadingHubCancellationRequests,
+    isError: errorHubCancellationRequests,
+    refetch: refetchHubCancellationRequests,
+  } = trpc.analytics.hubCancellationRequests.useQuery({
     channel: hubMrrChannel,
     tipoFaturamento: fatTipo === "liquido" ? "liquido" : "bruto",
   });
@@ -1488,8 +1498,8 @@ export default function Analytics() {
           <Card className="border-primary/25 bg-primary/[0.025]">
             <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-sm font-semibold">Escopo dos gráficos de MRR e churn HUB</p>
-                <p className="text-xs text-muted-foreground">Seleção aplicada ao MRR, churn total, churn mensal por plano e média acumulada.</p>
+                <p className="text-sm font-semibold">Escopo dos gráficos de MRR, churn e solicitações HUB</p>
+                <p className="text-xs text-muted-foreground">Seleção aplicada ao MRR, churn total, solicitações de cancelamento por mês, churn mensal por plano e média acumulada.</p>
               </div>
               <Select value={hubMrrChannel} onValueChange={(value: "ALL" | "INBOUND" | "AR") => setHubMrrChannel(value)}>
                 <SelectTrigger className="w-full sm:w-[210px]"><SelectValue /></SelectTrigger>
@@ -1505,6 +1515,12 @@ export default function Analytics() {
             data={hubMrrChurn}
             loading={loadingHubMrrChurn}
             segmentLabel="HUB"
+          />
+          <HubCancellationRequestsChart
+            data={hubCancellationRequests}
+            loading={loadingHubCancellationRequests}
+            error={errorHubCancellationRequests}
+            onRetry={() => { void refetchHubCancellationRequests(); }}
           />
           <HubPlanChurnChart
             data={hubPlanChurn}

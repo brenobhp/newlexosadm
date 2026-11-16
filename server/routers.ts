@@ -131,6 +131,7 @@ import {
   getMonthlyMrrChurnAligned,
   invalidateAnalyticsMatricesCache,
 } from "./analyticsActivity";
+import { getMonthlyHubCancellationRequests } from "./hubCancellationRequests";
 import { getHubGmvRangeRevenueChurn, getHubPlanChurn } from "./hubPlanChurn";
 import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk, finalizeJobChunks } from "./importWorker";
 import { totvsRouter } from "./totvs";
@@ -871,6 +872,18 @@ export const appRouter = router({
         tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
       }))
       .query(async ({ input }) => getMonthlyMrrChurnAligned(input.segment, input.channel, input.tipoFaturamento)),
+    hubCancellationRequests: protectedProcedure
+      .use(({ ctx, next }) => {
+        if (ctx.user.role === "viewer") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Seu perfil não permite acessar Analytics" });
+        }
+        return next({ ctx });
+      })
+      .input(z.object({
+        channel: z.enum(["ALL", "INBOUND", "AR"]).default("ALL"),
+        tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),
+      }).optional())
+      .query(async ({ input }) => getMonthlyHubCancellationRequests(input?.channel ?? "ALL", input?.tipoFaturamento ?? "bruto")),
     hubPlanChurn: protectedProcedure
       .input(z.object({
         tipoFaturamento: z.enum(["liquido", "bruto"]).default("bruto"),

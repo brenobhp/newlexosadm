@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Analytics HUB — solicitações de cancelamento por mês
+- [x] Reutilizar `noticeStartedMonths` da matriz HUB para contar entrada em aviso, em paridade com filtro MRR
+- [x] Mostrar MRR das organizações que solicitaram cancelamento, percentual sobre MRR de abertura e quantidade no tooltip
+- [x] Seguir gráfico de churn HUB, com canal compartilhado AR/Inbound e seleção bruto/líquido
+- [x] Preservar churn efetivo, liberação mensal, bonificações, continuidade de planos e permissões
+- [x] Validar regressões, TypeScript, build e layout; seguir sem login pessoal conforme preferência do usuário
+- Critério: uma organização por mês de entrada, mesmo com vários Códigos T/contratos-pai; permanência em aviso não conta novamente. Valor = MRR no mês de entrada, ou MRR do mês anterior se já houver churn/residual nessa competência. Valor associado às solicitações, não perda efetivada; sem MRR identificável, mantém quantidade sem inventar valor. Percentual sem base anterior é indisponível, nunca porcentagem fabricada.
+- Componente logo abaixo de MRR/Churn HUB e antes de churn por plano, com tooltip, carregamento, estado vazio, erro e retentativa própria. Novo endpoint `analytics.hubCancellationRequests` protegido por sessão e bloqueado para viewer; não adiciona exportações. Reutiliza matriz/cache financeiro, o filtro compartilhado de MRR e o mesmo mapeamento de canal do gráfico MRR/Churn. Sem migração ou gravação de dados.
+- Conciliação somente leitura da base real em 16/11/2026: janeiro a outubro (10 competências liberadas), zero divergências com o filtro MRR e com AR + Inbound; quantidades mensais 30, 25, 26, 25, 26, 22, 38, 29, 19 e 24. Sem MRR identificado: 1 em janeiro, 1 em março e 1 em maio, sinalizados no tooltip sem excluir da quantidade.
+- Validação: 27 regressões novas (19 série/mapeamento + 8 endpoint), 454/454 testes da suíte completa aprovados; TypeScript, build e diff aprovados. Screenshot do preview confirmou layout, posição e textos no estado de carregamento; não houve teste interativo de tooltip/canal usando credenciais pessoais, conforme preferência explícita do usuário.
+
 ## MRR — filtro Aviso prévio em
 - [x] Expor meses de entrada em aviso prévio derivados dos contratos-pai e do motor central
 - [x] Adicionar seletor mensal nas abas HUB/ERP, combinável com busca e filtros existentes
