@@ -953,12 +953,15 @@ export default function Analytics() {
                   <CardTitle className="text-lg">Distribuição de Organizações Hub por Faixa de GMV</CardTitle>
                   {gmvRangeRevenueChurn?.startMonth && gmvRangeRevenueChurn?.endMonth && (
                     <p className="text-sm text-muted-foreground mt-1">
-                      Período de churn: {gmvRangeRevenueChurn.startMonth} → {gmvRangeRevenueChurn.endMonth} · Valores {gmvRangeRevenueChurn.tipoFaturamento === "liquido" ? "líquidos" : "brutos"}
+                      GMV e churn: {gmvRangeRevenueChurn.startMonth} → {gmvRangeRevenueChurn.endMonth}
+                      {"baseStartMonth" in gmvRangeRevenueChurn && <> · Base do churn: {gmvRangeRevenueChurn.baseStartMonth} → {gmvRangeRevenueChurn.baseMonth}</>}
+                      {" · "}Base/churn {gmvRangeRevenueChurn.tipoFaturamento === "liquido" ? "líquidos" : "brutos"}
                     </p>
                   )}
                   {gmvRangeRevenueChurn?.totals && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {gmvRangeRevenueChurn.monthly.length > 1 ? "Totais acumulados" : "Valores do mês"} da base anterior ao churn. “Em projeto” separa organizações com GMV abaixo de R$ 1 mil nos 3 primeiros meses de contrato; do 4º ao 6º mês, exige zero pedidos ou até 10 pedidos sem estabilidade frente ao mês anterior. Organizações são únicas por faixa; o Total é deduplicado entre faixas.
+                      GMV e organizações usam os meses selecionados, sem exigir MRR. Base e churn permanecem nas faixas do mês anterior, portanto a mesma linha pode representar populações diferentes. Sem filtros, o GMV inclui toda a base do gráfico HUB; testes e vínculos pendentes aparecem separados, sem duplicar tenants. Organizações são únicas por faixa e deduplicadas no Total.
+                      {" "}“Em projeto” mantém o critério de GMV abaixo de R$ 1 mil nos 3 primeiros meses de contrato; do 4º ao 6º, exige zero pedidos ou até 10 sem estabilidade. O critério é aplicado na competência de cada coluna.
                     </p>
                   )}
                 </div>
@@ -1041,10 +1044,10 @@ export default function Analytics() {
                     <thead>
                       <tr className="border-b">
                         <th className="text-left py-2 font-medium">Faixa de GMV</th>
-                        <th className="text-right py-2 font-medium">Organizações únicas</th>
-                        <th className="text-right py-2 font-medium">GMV{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulado" : ""}</th>
+                        <th className="text-right py-2 font-medium" title="Organizações da competência selecionada; testes e vínculos pendentes são contados como tenants, não como organizações.">Organizações únicas (GMV)</th>
+                        <th className="text-right py-2 font-medium" title="GMV dos próprios meses selecionados, sem deslocamento para o mês anterior e sem ajuste bruto/líquido.">GMV{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulado" : " do mês"}</th>
                         <th className="text-right py-2 font-medium">% GMV</th>
-                        <th className="text-right py-2 font-medium">Base{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulada" : ""}</th>
+                        <th className="text-right py-2 font-medium" title="MRR de abertura do mês anterior, classificado na faixa de GMV daquele mês; base preservada do cálculo de churn.">Base anterior{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulada" : ""}</th>
                         <th className="text-right py-2 font-medium">% Faturamento</th>
                         <th className="text-right py-2 font-medium">Churn fat.{gmvRangeRevenueChurn.monthly.length > 1 ? " acumulado" : ""} (R$)</th>
                         <th className="text-right py-2 font-medium">Churn fat. (%)</th>
@@ -1052,14 +1055,20 @@ export default function Analytics() {
                     </thead>
                     <tbody>
                       {(() => {
-                        return gmvRangeRevenueChurn.ranges.map((item, idx) => {
+                        return gmvRangeRevenueChurn.ranges.filter(item =>
+                          !["Sem vínculo com organização", "Vínculo ambíguo", "Tenants de teste"].includes(item.range) || item.gmvTenants > 0
+                        ).map((item, idx) => {
                           return (
                             <tr key={idx} className="border-b last:border-0">
                               <td className="py-2 flex items-center gap-2">
                                 <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
                                 {item.range}
                               </td>
-                              <td className="text-right py-2 font-medium">{item.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</td>
+                              <td className="text-right py-2 font-medium" title={`${item.gmvTenants} tenants únicos no GMV · ${item.openingOrganizations} organizações na base anterior do churn`}>
+                                {item.gmvOrganizations > 0 || item.gmvTenants === 0
+                                  ? item.gmvOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: 0 })
+                                  : <span className="text-muted-foreground">— ({item.gmvTenants} tenants)</span>}
+                              </td>
                               <td className="text-right py-2">{formatCurrency(item.gmvTotal)}</td>
                               <td className="text-right py-2 text-muted-foreground">{item.gmvSharePercent.toFixed(1)}%</td>
                               <td className="text-right py-2">{formatCurrency(item.openingRevenue)}</td>
@@ -1069,7 +1078,7 @@ export default function Analytics() {
                                 className="text-right py-2 font-medium text-red-600"
                                 title={`Churn ${formatCurrency(item.churnRevenue)} sobre base ${formatCurrency(item.openingRevenue)} · ${item.churnOrganizations} organizações`}
                               >
-                                {`${Number(item.churnRevenuePercent || 0).toFixed(2)}%`}
+                                {item.openingRevenue > 0 ? `${Number(item.churnRevenuePercent || 0).toFixed(2)}%` : "—"}
                               </td>
                             </tr>
                           );
@@ -1079,7 +1088,7 @@ export default function Analytics() {
                     <tfoot>
                       <tr className="border-t font-medium">
                         <td className="py-2">Total</td>
-                        <td className="text-right py-2">{gmvRangeRevenueChurn.totals?.openingOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</td>
+                        <td className="text-right py-2" title={`${gmvRangeRevenueChurn.totals?.gmvTenants || 0} tenants únicos no GMV · ${gmvRangeRevenueChurn.totals?.openingOrganizations || 0} organizações na base anterior do churn`}>{gmvRangeRevenueChurn.totals?.gmvOrganizations.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</td>
                         <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.totals?.gmvTotal || 0)}</td>
                         <td className="text-right py-2">100%</td>
                         <td className="text-right py-2">{formatCurrency(gmvRangeRevenueChurn.totals?.openingRevenue || 0)}</td>

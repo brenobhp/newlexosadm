@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import { effectiveMrrAtMonth } from "../shared/analyticsActivity";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { getAnalyticsMatrices } from "./analyticsActivity";
+import { loadHubSelectedMonthGmv } from "./hubGmvSelectedMonth";
+import { summarizeHubOperationalGmvPeriod } from "./hubGmvOperational";
 import type { AnalyticsChannel } from "./analyticsActivity";
 import {
   contractHasCancellation,
@@ -423,6 +425,37 @@ export function summarizeHubGmvRangePeriod(monthly: HubGmvRangeMonthlyResult[]) 
   };
 }
 
+/** Same band labels, but GMV is classified in the selected month and churn in opening. */
+export function mergeHubGmvRangeDimensions(
+  financial: ReturnType<typeof summarizeHubGmvRangePeriod>,
+  operational: ReturnType<typeof summarizeHubOperationalGmvPeriod>,
+) {
+  const financialByRange = new Map(financial.ranges.map(range => [range.range, range]));
+  const operationalByRange = new Map(operational.ranges.map(range => [range.range, range]));
+  const rangeNames = [...new Set([...financialByRange.keys(), ...operationalByRange.keys()])];
+  return {
+    ranges: rangeNames.map(range => {
+      const opening = financialByRange.get(range);
+      const current = operationalByRange.get(range);
+      return {
+        range,
+        months: financial.months,
+        openingRevenue: opening?.openingRevenue || 0,
+        churnRevenue: opening?.churnRevenue || 0,
+        churnRevenuePercent: opening?.churnRevenuePercent || 0,
+        openingOrganizations: opening?.openingOrganizations || 0,
+        churnOrganizations: opening?.churnOrganizations || 0,
+        revenueSharePercent: opening?.revenueSharePercent || 0,
+        gmvTotal: current?.gmvTotal || 0,
+        gmvSharePercent: current?.gmvSharePercent || 0,
+        gmvOrganizations: current?.gmvOrganizations || 0,
+        gmvTenants: current?.gmvTenants || 0,
+      };
+    }),
+    totals: { ...financial.totals, ...operational.totals },
+  };
+}
+
 export async function getHubGmvRangeRevenueChurn(input: {
   erpFilter?: string[];
   plans?: string[];
@@ -579,13 +612,49 @@ export async function getHubGmvRangeRevenueChurn(input: {
       ),
     };
   });
-  const summary = summarizeHubGmvRangePeriod(monthly);
-  const publicMonthly = monthly.map((month) => ({
-    ...month,
-    ranges: month.ranges.map((range) => {
-      const { organizationIds: _organizationIds, churnOrganizationIds: _churnOrganizationIds, ...values } = range;
-      return values;
-    }),
+  const rowById = new Map(hub.rows.map(row => [row.id, row]));
+  const firstContractIndexByOrganization = new Map(hub.rows.map(row => [row.id,
+    row.codes.flatMap(code => contractsByCode.get(code) || [])
+      .map(effectiveStart).filter((value): value is number => value !== null)
+      .sort((left, right) => left - right)[0] ?? null,
+  ]));
+  const planAtMonth = (id: string, month: string) => {
+    const row = rowById.get(id);
+    return row ? selectHubPlanWithBillingFallback(row, month, contractsByCode, billingPlansByCodeMonth)
+      : "Plano não identificado";
+  };
+  const operational = await loadHubSelectedMonthGmv({
+    months: positions.map(position => hub.months[position]),
+    erpFilter,
+    includeUnassigned: channel === "ALL" && selectedPlans.size === 0,
+    includeOrganization: (id, month) => {
+      if (hasErpFilter && !eligibleOrganizations.has(id)) return false;
+      if (channel !== "ALL" && (channelByOrganization.get(id) || "INBOUND") !== channel) return false;
+      return selectedPlans.size === 0 || selectedPlans.has(planAtMonth(id, month));
+    },
+    activeOrganizationIds: month => {
+      const position = hub.months.findIndex(candidate => candidate.key === month);
+      return new Set(hub.rows.filter(row => effectiveMrrAtMonth(row.cells, row.contractValues, position, 1) > 0)
+        .map(row => row.id));
+    },
+    contractAgeMonths: (id, month) => {
+      const firstIndex = firstContractIndexByOrganization.get(id);
+      const index = monthKeyToIndex(month);
+      return firstIndex == null || index === null ? null : index - firstIndex + 1;
+    },
+    isProjectStage: isHubProjectStage,
+    planAtMonth,
+  });
+  const summary = mergeHubGmvRangeDimensions(summarizeHubGmvRangePeriod(monthly), operational.summary);
+  const operationalByMonth = new Map(operational.monthly.map(month => [month.key, month]));
+  const publicMonthly = monthly.map(month => ({
+    key: month.key,
+    label: month.label,
+    baseMonth: previousMonthKey(month.key),
+    ranges: mergeHubGmvRangeDimensions(
+      summarizeHubGmvRangePeriod([month]),
+      summarizeHubOperationalGmvPeriod(operationalByMonth.has(month.key) ? [operationalByMonth.get(month.key)!] : []),
+    ).ranges,
   }));
   const churnMonth = hub.months[endIndex].key;
   const baseMonth = hub.months[endIndex - 1].key;
@@ -594,9 +663,11 @@ export async function getHubGmvRangeRevenueChurn(input: {
     baseMonth,
     startMonth: hub.months[startIndex].key,
     endMonth: churnMonth,
+    gmvMonth: churnMonth,
+    baseStartMonth: hub.months[startIndex - 1].key,
     tipoFaturamento: input.tipoFaturamento || "bruto",
     channel,
-    plans: allPlans,
+    plans: [...new Set([...allPlans, ...operational.plans])].sort((left, right) => left.localeCompare(right, "pt-BR")),
     months,
     monthly: publicMonthly,
     ranges: summary.ranges,

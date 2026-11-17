@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Analytics — GMV do mês selecionado e churn de abertura
+- [x] GMV e faixas operacionais usam os próprios meses selecionados, incluindo outubro sem liberar novembro
+- [x] Base, churn, percentuais e faixa financeira preservam mês anterior e regras consolidadas
+- [x] Conciliar GMV com gráfico HUB sem filtros, contando cada tenant uma vez e sinalizando testes/vínculos ausentes ou ambíguos
+- [x] Preservar filtros de plano/canal/ERP, valores bruto/líquido, deduplicação no período e liberação mensal
+- [x] Esclarecer competências e populações nas colunas e tooltips; validar regressões, dados reais, TypeScript e build
+- Autorização 16/11/2026 22:15: GMV respeita mês selecionado; base anterior apenas no churn. Não alterar cadastros, fontes importadas, gráfico HUB ou identificação de churn. GMV operacional e financeiro são dimensões independentes por faixa: GMV/pessoas usam competência selecionada; base/churn classificam faixa anterior, evitando mover perdas para zero GMV após cancelamento. Regra “Em projeto” preservada em cada competência correspondente.
+- Agregação operacional por tenant/mês e depois organização, sem exigir MRR; ativos correntes sem vendas ficam com GMV zero. “Sem vínculo com organização”, “Vínculo ambíguo” e “Tenants de teste” somam GMV uma única vez e contam tenants, não organizações arbitrárias. IDs de teste numéricos normalizados para tratar zeros à esquerda/espaços. ERP usa EXISTS parametrizado; plano corrente filtra GMV e plano de abertura continua no churn. Meses novos não liberados permanecem ocultos; nenhuma migração ou gravação de dados.
+- Conciliação real somente leitura em 16/11/2026: setembro GMV R$ 368.860.308,18, outubro R$ 245.312.565,57; ambos iguais ao gráfico HUB até precisão de centavo. Acumulado set–out R$ 614.172.873,75. Outubro isolado usa base setembro e preserva MRR de abertura R$ 1.580.668,61 e churn R$ 71.042,56; base/churn conciliados com gráfico por plano nos dois meses. Faixas somam 100% do GMV acumulado, com deduplicação global de organizações/tenants.
+- 50 regressões novas (35 agregação operacional + 15 carregamento/endpoint/IDs), suíte completa 504/504 aprovada; TypeScript, build e diff aprovados. Revisão independente confirmou que os helpers financeiros e “Em projeto” permanecem idênticos ao checkpoint anterior. Screenshot do preview inspecionado somente no estado de carregamento; teste manual autenticado não realizado, conforme preferência do usuário de seguir sem credenciais pessoais. Não afirmar validação interativa de filtros/tooltips.
+
 ## Analytics HUB — solicitações de cancelamento por mês
 - [x] Reutilizar `noticeStartedMonths` da matriz HUB para contar entrada em aviso, em paridade com filtro MRR
 - [x] Mostrar MRR das organizações que solicitaram cancelamento, percentual sobre MRR de abertura e quantidade no tooltip
