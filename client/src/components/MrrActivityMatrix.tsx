@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertTriangle, Ban, CircleOff, Clock3, FileWarning, Gift, Loader2, PlayCircle, RotateCcw, Search, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { matchesMrrMatrixFilters } from "@shared/mrrMatrixFilters";
+import { matchesMrrMatrixFilters, type MrrMatrixChannel } from "@shared/mrrMatrixFilters";
 
 type Segment = "HUB" | "ERP";
 
@@ -100,6 +100,7 @@ function MrrCell({ cell }: { cell: any }) {
 
 export function MrrActivityMatrix({ segment }: { segment: Segment }) {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
+  const [channel, setChannel] = useState<MrrMatrixChannel>("ALL");
   const [activeMonth, setActiveMonth] = useState("all");
   const [nmrrMonth, setNmrrMonth] = useState("all");
   const [churnMonth, setChurnMonth] = useState("all");
@@ -112,9 +113,9 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
     return (matrix.data?.rows || []).filter((row: any) => {
       const matchesSearch = !term || [row.name, row.tenantId, ...(row.codes || []), ...(row.clientNames || [])]
         .some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term));
-      return matchesSearch && matchesMrrMatrixFilters(row, { activeMonth, nmrrMonth, churnMonth, mrrWithoutBillingMonth, noticeStartMonth });
+      return matchesSearch && matchesMrrMatrixFilters(row, { channel, activeMonth, nmrrMonth, churnMonth, mrrWithoutBillingMonth, noticeStartMonth });
     });
-  }, [activeMonth, churnMonth, matrix.data?.rows, mrrWithoutBillingMonth, nmrrMonth, noticeStartMonth, search]);
+  }, [activeMonth, channel, churnMonth, matrix.data?.rows, mrrWithoutBillingMonth, nmrrMonth, noticeStartMonth, search]);
 
   const totals = useMemo(() => (matrix.data?.months || []).map((_: any, index: number) => ({
     mrr: rows.reduce((sum: number, row: any) => sum + Number(row.cells[index]?.mrr || 0), 0),
@@ -123,9 +124,10 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
 
   const isHub = segment === "HUB";
   const monthCount = matrix.data?.months.length || 0;
-  const hasFilters = activeMonth !== "all" || nmrrMonth !== "all" || churnMonth !== "all" || mrrWithoutBillingMonth !== "all" || noticeStartMonth !== "all";
+  const hasFilters = channel !== "ALL" || activeMonth !== "all" || nmrrMonth !== "all" || churnMonth !== "all" || mrrWithoutBillingMonth !== "all" || noticeStartMonth !== "all";
   const activeMonthLabel = matrix.data?.months.find((month: any) => month.key === activeMonth)?.label;
   const clearFilters = () => {
+    setChannel("ALL");
     setActiveMonth("all"); setNmrrMonth("all"); setChurnMonth("all"); setMrrWithoutBillingMonth("all");
     setNoticeStartMonth("all");
   };
@@ -148,11 +150,19 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
           <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={isHub ? "Buscar organização, cliente ou Código T" : "Buscar cliente ou Código T"} className="pl-9" />
         </div>
         <p className="text-xs text-muted-foreground lg:text-right">
-          {rows.length.toLocaleString("pt-BR")} {isHub ? "organizações" : "clientes"} {activeMonth !== "all" ? `ativos em ${activeMonthLabel || activeMonth}` : "na matriz"} · passe mouse sobre célula para ver base do MRR
+          {rows.length.toLocaleString("pt-BR")} {isHub ? "organizações" : "clientes"} {activeMonth !== "all" ? `ativos em ${activeMonthLabel || activeMonth}` : "na matriz"}{channel !== "ALL" ? ` · Canal: ${channel === "AR" ? "AR" : "Inbound"}` : ""} · passe mouse sobre célula para ver base do MRR
         </p>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-[repeat(6,minmax(0,1fr))_auto]">
+        <Select value={channel} onValueChange={value => setChannel(value as MrrMatrixChannel)}>
+          <SelectTrigger aria-label="Canal"><SelectValue placeholder="Canal" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">Canal: todos</SelectItem>
+            <SelectItem value="AR">Canal: AR</SelectItem>
+            <SelectItem value="INBOUND">Canal: Inbound</SelectItem>
+          </SelectContent>
+        </Select>
         {monthSelect(activeMonth, setActiveMonth, "Ativo em", "active")}
         {monthSelect(nmrrMonth, setNmrrMonth, "NMRR em", "nmrr")}
         {monthSelect(churnMonth, setChurnMonth, "Churn em", "churn")}
@@ -194,6 +204,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">MRR prioriza faturamento do mês. Isenção intermediária preserva último faturamento anterior; sem histórico, usa valor contratual. Residual pós-churn nunca compõe MRR. Contorno amarelo identifica MRR sem faturamento na competência.</p>
+      <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Canal</strong> combina com busca e filtros mensais; totais consideram somente linhas exibidas. {isHub ? "Usa canal cadastrado na organização, com a mesma classificação do Analytics HUB." : "ERP permanece classificado como Inbound, conforme critério do Analytics ERP; selecionar AR não retorna clientes."}</p>
       <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Ativo em</strong> usa exatamente população do gráfico Analytics sem GMV. Sem selecionar mês, contador mostra universo completo da matriz, incluindo organizações com MRR contratual antes da primeira cobrança.</p>
       <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Aviso prévio em</strong> filtra quem entrou em aviso prévio no mês selecionado, conforme início do aviso nos contratos-pai. Não inclui quem apenas permaneceu em aviso nesse mês. Bonificação não exclui o aviso; troca contínua de plano não conta como cancelamento.</p>
     </div>

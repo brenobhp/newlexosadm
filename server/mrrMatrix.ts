@@ -1,4 +1,5 @@
 import { effectiveMrrAtMonth } from "../shared/analyticsActivity";
+import { getHubChannelRowFilter } from "./analyticsActivity";
 import {
   getFaturamentoActivityMatrix,
   type BillingMatrixCell,
@@ -17,6 +18,7 @@ export type MrrMatrixCell = BillingMatrixCell & {
 };
 
 export type MrrMatrixRow = Omit<BillingMatrixRow, "cells"> & {
+  channel?: "AR" | "INBOUND";
   nmrrMonths: string[];
   churnMonths: string[];
   mrrWithoutBillingMonths: string[];
@@ -62,7 +64,23 @@ export function buildMrrMatrixFromBilling<T extends { segment: BillingSegment; m
   return { ...matrix, rows };
 }
 
+export function annotateMrrMatrixChannels<T extends { segment: BillingSegment; rows: MrrMatrixRow[] }>(
+  matrix: T,
+  isArRow: (row: MrrMatrixRow) => boolean = () => false,
+) {
+  return {
+    ...matrix,
+    rows: matrix.rows.map(row => ({
+      ...row,
+      channel: matrix.segment === "HUB" && isArRow(row) ? "AR" as const : "INBOUND" as const,
+    })),
+  };
+}
+
 export async function getMrrActivityMatrix(segment: BillingSegment) {
-  const matrix = await getFaturamentoActivityMatrix(segment);
-  return buildMrrMatrixFromBilling(matrix);
+  const [matrix, isArRow] = await Promise.all([
+    getFaturamentoActivityMatrix(segment),
+    segment === "HUB" ? getHubChannelRowFilter("AR") : Promise.resolve(() => false),
+  ]);
+  return annotateMrrMatrixChannels(buildMrrMatrixFromBilling(matrix), isArRow);
 }

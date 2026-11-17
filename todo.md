@@ -1,5 +1,15 @@
 # Base Ativa 360 — TODO
 
+## MRR — filtro Canal AR / Inbound
+- [x] Acrescentar Canal: Todos / AR / Inbound às matrizes e ao botão Limpar
+- [x] HUB reutiliza classificação das organizações aplicada no Analytics; ERP mantém canal Inbound conforme regra existente
+- [x] Combinar canal com busca, ativo, NMRR, churn, início do aviso e MRR sem faturamento; totais acompanham linhas filtradas
+- [x] Preservar valores, sinalizações, liberação mensal, perfis e população sem filtros
+- [x] Validar regressões, TypeScript, build e paridade de canais; seguir sem login pessoal
+- Metadados de canal no endpoint tRPC existente, reutilizando `getHubChannelRowFilter`; organização multicódigo recebe classificação única. Campo opcional mantém compatibilidade de fixtures e canal ausente segue fallback Inbound do Analytics. ERP continua integralmente Inbound; escolha AR retorna vazio, com explicação na tela. Filtro local imediato, padrão Todos, composição AND, contador/totais filtrados e Limpar inclui canal; nenhuma migração ou alteração financeira/cadastral.
+- Conciliação somente leitura em 16/11/2026: 969 linhas HUB (266 AR + 703 Inbound) e 456 ERP Inbound. Zero divergências nos 10 meses liberados em relação ao MRR dos canais no Analytics. Outubro: total R$ 1.342.484,64 = AR R$ 792.756,65 + Inbound R$ 549.727,99.
+- 15 regressões novas de canais, combinações, ERP, fallback e não mutação; suíte completa 519/519 aprovada, TypeScript/build/diff aprovados. Layout do seletor inspecionado nas duas abas por screenshot do preview (ERP com dados carregados, HUB em carregamento). Interação manual autenticada não realizada, conforme preferência do usuário; sem solicitar/usar credenciais pessoais.
+
 ## Analytics — GMV do mês selecionado e churn de abertura
 - [x] GMV e faixas operacionais usam os próprios meses selecionados, incluindo outubro sem liberar novembro
 - [x] Base, churn, percentuais e faixa financeira preservam mês anterior e regras consolidadas
