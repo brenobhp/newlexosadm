@@ -389,7 +389,7 @@ export default function OrganizacoesHub() {
     try {
       const contactsMap = await trpcUtils.contatos_crud.externalContactsMap.fetch();
 
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'Contatos do cliente', 'Última Atividade', 'Inconsistências'];
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Categoria principal', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'Contatos do cliente', 'Última Atividade', 'Inconsistências'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const externalContacts = contactsMap[org.organizacao_id] || [];
@@ -414,6 +414,7 @@ export default function OrganizacoesHub() {
           org.organizacao_id || '',
           org.tenant_id || '',
           org.nome || '',
+          String(org.categoria_principal ?? '').replace(/[\t\r\n]+/g, ' ').trim(),
           org.plano || '',
           org.mrr ? String(Number(org.mrr).toFixed(2)).replace('.', ',') : '0',
           org.ultimo_gmv ? String(Number(org.ultimo_gmv).toFixed(2)).replace('.', ',') : '0',

@@ -1,5 +1,13 @@
 # Base Ativa 360 — TODO
 
+## Organizações HUB — categoria principal no Copiar tudo
+- [x] Incluir coluna Categoria principal com o mesmo campo utilizado pelo filtro da listagem
+- [x] Manter célula vazia sem categoria e proteger TSV contra tabulações/quebras de linha nesse campo
+- [x] Preservar filtros, ordenação, contatos externos, receita opcional e restrição de exportação do perfil viewer
+- [x] Validar cópia com e sem receita contábil, TypeScript e build
+- Coluna após Organização, antes de Plano, usando `categoria_principal` já retornada pela consulta existente. Sem novas chamadas, migração ou alteração de cadastros/regras financeiras.
+- 11 regressões novas executam o handler real de cópia, extraído por AST e isolado com mocks: categoria com vírgulas/acentos, ausente, tabulações/quebras, alinhamento com receita opcional, contatos, ordem/conjunto filtrado e guard de exportação. Suíte completa: 530/530 testes aprovados; TypeScript, build e diff aprovados. Validação técnica sem login pessoal nem teste manual de clipboard autenticado, conforme preferência do usuário.
+
 ## MRR — filtro Canal AR / Inbound
 - [x] Acrescentar Canal: Todos / AR / Inbound às matrizes e ao botão Limpar
 - [x] HUB reutiliza classificação das organizações aplicada no Analytics; ERP mantém canal Inbound conforme regra existente
