@@ -690,6 +690,10 @@ function ImportacaoTab() {
   const [currentJobId, setCurrentJobId] = useState<string | null>(() => {
     return localStorage.getItem("ba360_import_jobId");
   });
+  // A saved selection is history, not a request to load its client ledger on every visit.
+  const [showJobDetails, setShowJobDetails] = useState(() =>
+    localStorage.getItem("ba360_import_active") === "true" && Boolean(localStorage.getItem("ba360_import_jobId"))
+  );
 
   // Fallback option
   const [useFallback, setUseFallback] = useState(true);
@@ -715,7 +719,7 @@ function ImportacaoTab() {
   const prepareResume = trpc.totvs.prepareResume.useMutation();
   const resumePreparingRef = useRef(false);
   const setGenerating = (value: boolean) => { generatingRef.current = value; setIsGenerating(value); };
-  const setTrackedJob = (value: string | null) => { jobIdRef.current = value; setCurrentJobId(value); };
+  const setTrackedJob = (value: string | null) => { jobIdRef.current = value; setCurrentJobId(value); setShowJobDetails(Boolean(value)); };
   const [extensionToken, setExtensionToken] = useState<string | null>(null);
   const [showSetupDialog, setShowSetupDialog] = useState(false);
 
@@ -769,7 +773,7 @@ function ImportacaoTab() {
   // Fetch once whenever a job is selected; only poll legacy progress while it is active.
   const jobProgress = trpc.totvs.jobProgress.useQuery(
     { jobId: currentJobId || "" },
-    { enabled: !!currentJobId, refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
+    { enabled: !!currentJobId && (isGenerating || showJobDetails), refetchInterval: isGenerating ? 2000 : false, refetchIntervalInBackground: true }
   );
   const jobsList = trpc.totvs.listJobs.useQuery();
   const deleteJob = trpc.totvs.deleteJob.useMutation({
@@ -808,6 +812,7 @@ function ImportacaoTab() {
     const progress = jobProgress.data;
     if (progress?.jobId !== jobIdRef.current) return;
     const request = requestRef.current;
+    if (!generatingRef.current && !request) return; // Browsing history is not a new import completion.
     if (request?.aborted) return; // Abort confirmation, not cached progress, owns stopping UI.
     if (resumePreparingRef.current) return;
     if (progress?.status === "running" && request) {
@@ -1568,8 +1573,9 @@ function ImportacaoTab() {
         )}
       </Card>
 
-      {currentJobId && (
+      {currentJobId && showJobDetails && (
         <BillingImportRecovery
+          key={currentJobId}
           jobId={currentJobId}
           isGenerating={isGenerating}
           connectionReady={isConnected}
@@ -1578,6 +1584,10 @@ function ImportacaoTab() {
           resumePreparing={prepareResume.isPending}
           resumeBusy={isStopping || requestRef.current?.phase === "stopping" || (isGenerating && requestRef.current?.kind !== "monitor")}
           onRequestResume={requestResume}
+          onClose={() => {
+            if (generatingRef.current || isStopping || resumePreparingRef.current) return;
+            setShowJobDetails(false);
+          }}
         />
       )}
 
@@ -1591,7 +1601,7 @@ function ImportacaoTab() {
           <div className="space-y-2">
             {jobsList.data.slice(0, 10).map((job) => {
               const jobStatus = importJobStatusMeta(String(job.status), Number(job.errorCount || 0));
-              const isSelected = currentJobId === job.id;
+              const isSelected = showJobDetails && currentJobId === job.id;
               return (
               <div
                 key={job.id}

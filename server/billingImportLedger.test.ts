@@ -397,4 +397,29 @@ describe("getBillingImportOverview", () => {
     expect(overview.clients).toEqual([{ code: "T1", name: null, status: "error", error: "duplicado", recordCount: 0, attempts: 1, updatedAt: null }]);
     expect(mocks.select).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["null", "{}", "true", "12", '"text"', "not JSON"])("histórico com errorsJson %s não derruba consulta nem inventa pendentes", async errorsJson => {
+    nextSelect([{ id: "legacy", userId: 7, status: "completed", resumable: false, errorsJson,
+      totalClients: 1003, processedClients: 1003, successCount: 974, errorCount: 29, totalRecords: 13296,
+      dateFrom: "20260801", dateTo: "20261031", useFallback: true, pausedReason: null, lastHeartbeatAt: null }]);
+    const overview = await getBillingImportOverview("legacy", 7);
+    expect(overview).toMatchObject({ clients: [], resumable: false, canResume: false, pendingCount: 0,
+      successCount: 974, errorCount: 29, totalRecords: 13296 });
+    expect(mocks.select).toHaveBeenCalledOnce(); expect(mocks.update).not.toHaveBeenCalled(); expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("ignora erros legados sem código textual, mantendo registros válidos e contadores", async () => {
+    nextSelect([{ id: "legacy", userId: 7, status: "completed", resumable: false,
+      errorsJson: JSON.stringify([null, { code: {} }, { code: 123 }, { code: " " }, { code: "T1", error: "falha" }]),
+      totalClients: 5, processedClients: 5, successCount: 0, errorCount: 5, totalRecords: 0 }]);
+    const overview = await getBillingImportOverview("legacy", 7);
+    expect(overview.clients.map(client => client.code)).toEqual(["T1"]); expect(overview.errorCount).toBe(5);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("importação ausente permanece NOT_FOUND e não vira histórico vazio", async () => {
+    nextSelect([]);
+    await expect(getBillingImportOverview("missing", 7)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 });

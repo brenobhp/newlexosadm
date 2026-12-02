@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useCanExport } from "@/hooks/useCanExport";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,7 @@ import {
 import { toast } from "sonner";
 
 type ClientFilter = "attention" | "pending" | "error" | "all";
+export const BILLING_DETAILS_TIMEOUT_MS = 20_000;
 
 function formatDate(value: string) {
   const match = /^(\d{4})(\d{2})(\d{2})$/.exec(value || "");
@@ -110,6 +111,7 @@ export interface BillingImportRecoveryProps {
   connectionReady: boolean;
   connectionMessage: string;
   onVerifyConnection: () => void;
+  onClose: () => void;
 }
 
 export function BillingImportRecovery({
@@ -121,22 +123,58 @@ export function BillingImportRecovery({
   connectionReady,
   connectionMessage,
   onVerifyConnection,
+  onClose,
 }: BillingImportRecoveryProps) {
   const canExport = useCanExport();
+  const utils = trpc.useUtils();
   const [filter, setFilter] = useState<ClientFilter>("attention");
   const [search, setSearch] = useState("");
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { setLoadTimedOut(false); setFilter("attention"); setSearch(""); }, [jobId]);
 
   const overviewQuery = trpc.totvs.importOverview.useQuery(
     { jobId },
     {
-      enabled: Boolean(jobId),
+      enabled: Boolean(jobId) && !loadTimedOut,
+      retry: false,
+      trpc: { abortOnUnmount: true },
       refetchInterval: (query: {
-        state?: { data?: BillingImportOverview | null };
-      }) => (query.state?.data?.status === "running" ? 2000 : 5000),
-      refetchIntervalInBackground: true,
+        state?: { data?: BillingImportOverview | null; error?: unknown };
+      }) => (!loadTimedOut && !query.state?.error && query.state?.data?.jobId === jobId && query.state.data.status === "running" ? 2000 : false),
+      refetchIntervalInBackground: false,
     }
   );
-  const overview = overviewQuery.data;
+  const overview = overviewQuery.data?.jobId === jobId ? overviewQuery.data : undefined;
+  useEffect(() => {
+    if (overview || !overviewQuery.isFetching || loadTimedOut) return;
+    const timer = setTimeout(() => {
+      setLoadTimedOut(true);
+      void utils.totvs.importOverview.cancel({ jobId });
+    }, BILLING_DETAILS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [jobId, overview, overviewQuery.isFetching, loadTimedOut, loadAttempt, utils]);
+
+  const retryDetails = async () => {
+    await utils.totvs.importOverview.cancel({ jobId });
+    if (!mounted.current) return;
+    setLoadTimedOut(false);
+    setLoadAttempt(attempt => attempt + 1);
+    void overviewQuery.refetch();
+  };
+  const closeBlocked = isGenerating || resumeBusy || resumePreparing;
+  const closeDetails = () => { if (!closeBlocked) onClose(); };
+  const queryFailed = Boolean(overviewQuery.isError || loadTimedOut);
+  const errorCode = overviewQuery.error?.data?.code;
+  const detailsError = loadTimedOut
+    ? "A consulta de detalhes demorou mais de 20 segundos. Isso não significa que uma importação esteja em execução."
+    : errorCode === "NOT_FOUND"
+      ? "Esta importação não foi localizada. O vínculo salvo nesta aba pode ser antigo."
+      : errorCode === "FORBIDDEN" || errorCode === "UNAUTHORIZED"
+        ? "Não foi possível acessar estes detalhes com a sessão atual do ADM."
+        : "Não foi possível carregar os detalhes da importação. Verifique a conexão com o ADM e tente novamente.";
 
   const filteredClients = useMemo(() => {
     if (!overview) return [];
@@ -166,7 +204,7 @@ export function BillingImportRecovery({
     !connectionReady ||
     !canStartResume ||
     (isGenerating && !overview?.stale) ||
-    resumeBusy || resumePreparing;
+    resumeBusy || resumePreparing || queryFailed || overviewQuery.isFetching;
 
   const copyVisibleCodes = async () => {
     const content = [
@@ -190,19 +228,19 @@ export function BillingImportRecovery({
     onRequestResume(overview.jobId, mode);
   };
 
-  if (overviewQuery.isLoading && !overview) {
-    return (
-      <Card className="p-4 flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Carregando detalhes da importação...
-      </Card>
-    );
-  }
-
   if (!overview) {
+    const loading = overviewQuery.isFetching && !queryFailed;
     return (
-      <Card className="p-4 text-sm text-muted-foreground">
-        Detalhes por cliente indisponíveis para esta importação.
+      <Card className="p-4 space-y-3 text-sm">
+        <div className="flex items-center gap-2" role={queryFailed ? "alert" : "status"}>
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />}
+          <span>{loading ? "Carregando detalhes da importação..." : queryFailed ? detailsError : "Detalhes por cliente indisponíveis para esta importação."}</span>
+        </div>
+        <p className="text-xs text-muted-foreground">A consulta não inicia nem repete a coleta. Histórico e registros salvos permanecem preservados.</p>
+        <div className="flex flex-wrap gap-2">
+          {!loading && <Button variant="outline" size="sm" onClick={() => { void retryDetails(); }}>Tentar novamente</Button>}
+          <Button variant="outline" size="sm" onClick={closeDetails} disabled={closeBlocked}>Fechar detalhes</Button>
+        </div>
       </Card>
     );
   }
@@ -259,8 +297,16 @@ export function BillingImportRecovery({
               Verificar conexão
             </Button>
           )}
+          <Button variant="outline" size="sm" onClick={closeDetails} disabled={closeBlocked}>Fechar detalhes</Button>
         </div>
       </div>
+
+      {queryFailed && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <p>Não foi possível atualizar os detalhes. Exibindo a última consulta confirmada; retomada bloqueada até atualizar.</p>
+          <Button variant="outline" size="sm" onClick={() => { void retryDetails(); }}>Tentar novamente</Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-md border bg-green-50/60 px-3 py-2">

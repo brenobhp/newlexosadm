@@ -94,7 +94,9 @@ function uiHarness(stored: Record<string, string> = {}) {
   };
   const invalidations = { importOverview: { invalidate: vi.fn().mockResolvedValue(undefined) },
     jobProgress: { invalidate: vi.fn().mockResolvedValue(undefined) } };
-  const trpc: any = { totvs: Object.fromEntries([...queryNames.map(name => [name, { useQuery: () => queries[name] }]),
+  const trpc: any = { totvs: Object.fromEntries([...queryNames.map(name => [name, { useQuery: (input: any, options: any) => {
+    queries[name].input = input; queries[name].options = options; return queries[name];
+  } }]),
     ...Object.keys(mutations).map(name => [name, { useMutation: () => mutations[name] }])]),
     useUtils: () => ({ totvs: invalidations }) };
   const stubNames = ast.statements.filter(ts.isImportDeclaration).flatMap(node => {
@@ -130,6 +132,10 @@ function uiHarness(stored: Record<string, string> = {}) {
   };
   const click = (label: string) => { const node = button(label); const result = node.props.onClick(); render(); return result; };
   const recovery = () => flatten(tree).find(node => node.type === "BillingImportRecovery")!;
+  const openDetails = (jobId = storage.get("ba360_import_jobId") || "job-1") => {
+    queries.listJobs.data = [{ id: jobId, status: "paused", totalRecords: 0, successCount: 0, errorCount: 0, startedAt: Date.now() }];
+    render(); click("Ver detalhes"); return recovery();
+  };
   const check = (version = "5.9.10", status: Record<string, unknown> = { loggedIn: true, validated: true }) => {
     click("Verificar conexão");
     const requestId = [...postMessage.mock.calls].reverse().find(([data]) => data.type === "BA360_CHECK_TOTVS_SESSION")?.[0].requestId;
@@ -145,7 +151,7 @@ function uiHarness(stored: Record<string, string> = {}) {
     inputs[1].props.onChange({ target: { value: "2026-01-31" } }); render();
   };
   render();
-  return { render, emit, click, button, check, selectClients, recovery, queries, mutations, stop, prepare,
+  return { render, emit, click, button, check, selectClients, recovery, openDetails, queries, mutations, stop, prepare,
     postMessage, toast, window, storage, listeners, get tree() { return tree; }, text: () => text(tree) };
 }
 
@@ -217,7 +223,7 @@ const plan: BillingResumePlan = { jobId: "job-1", runId: "run-new", clients: ["C
 
 describe("real billing UI handlers", () => {
   it("installed/configured without login is not Connected; start and resume cannot run", async () => {
-    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.selectClients();
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.selectClients();
     h.check("5.9.10", { loggedIn: false, validated: false, reason: "login_required" });
     expect(h.text()).not.toContain("Conectada"); expect(h.button("Importar").props.disabled).toBe(true);
     h.click("Importar");
@@ -299,7 +305,7 @@ describe("real billing UI handlers", () => {
     expect(h.storage.get("ba360_import_jobId")).toBe("created-late");
   });
   it("resume keeps period/fallback/runId, fences cached paused state and rejects late callbacks", async () => {
-    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.check(); h.prepare.mockResolvedValue(plan);
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check(); h.prepare.mockResolvedValue(plan);
     h.queries.jobProgress.data = { jobId: "job-1", status: "paused", processedClients: 1, totalClients: 2, successCount: 1, errorCount: 1, totalRecords: 3 }; h.render();
     await h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
     const message = h.postMessage.mock.calls.at(-1)![0];
@@ -309,7 +315,7 @@ describe("real billing UI handlers", () => {
     expect(h.button("Parar")).toBeTruthy(); expect(h.stop).not.toHaveBeenCalled();
   });
   it("resume login failure preserves job and never opens setup; pauses server fence before another resume", async () => {
-    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.check(); h.prepare.mockResolvedValue(plan);
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check(); h.prepare.mockResolvedValue(plan);
     await h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
     const message = h.postMessage.mock.calls.at(-1)![0];
     const stopping = deferred<{ success: boolean }>(); h.stop.mockReturnValue(stopping.promise);
@@ -322,7 +328,7 @@ describe("real billing UI handlers", () => {
     expect(h.storage.get("ba360_import_jobId")).toBe("job-1"); expect(h.recovery().props.connectionReady).toBe(false);
   });
   it("abort during asynchronous prepare prevents resume dispatch even after server plan arrives", async () => {
-    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.check();
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check();
     const preparation = deferred<BillingResumePlan>(); h.prepare.mockReturnValue(preparation.promise);
     const pending = h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
     h.click("Parar");
@@ -331,7 +337,7 @@ describe("real billing UI handlers", () => {
     expect(h.stop).toHaveBeenCalledWith({ jobId: "job-1" }); expect(h.button("Importar")).toBeTruthy();
   });
   it("running progress cached before resume cannot finish preparation or reopen a finished request", async () => {
-    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.check(); h.prepare.mockResolvedValue(plan);
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check(); h.prepare.mockResolvedValue(plan);
     h.queries.jobProgress.data = { jobId: "job-1", status: "running", processedClients: 1, totalClients: 2, successCount: 1, errorCount: 1, totalRecords: 3 };
     h.queries.jobProgress.dataUpdatedAt = Date.now() - 1; h.render();
     await h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
@@ -393,5 +399,37 @@ describe("real worker → bridge → billing UI contract", () => {
     expect(h.button("Importar")).toBeTruthy(); expect(h.toast.info).toHaveBeenCalledOnce(); expect(h.stop).not.toHaveBeenCalled();
     expect(extension.fetch.mock.calls.some(([url]) => url.includes("complete-job"))).toBe(true);
     expect(extension.storage.ba360_job_state.pause.source).toBe("manual");
+  });
+});
+
+describe("billing history detail selection", () => {
+  it("saved inactive job does not mount details or fetch progress until explicit View details", () => {
+    const h = uiHarness({ ba360_import_jobId: "job-1" });
+    expect(h.recovery()).toBeUndefined(); expect(h.queries.jobProgress.options.enabled).toBe(false);
+    h.check(); expect(h.recovery()).toBeUndefined();
+    expect(h.postMessage.mock.calls.some(([message]) => message.type === "BA360_GENERATE_BATCH" || message.type === "BA360_RESUME_FATURAMENTO")).toBe(false);
+    h.openDetails(); expect(h.recovery().props.jobId).toBe("job-1"); expect(h.queries.jobProgress.options.enabled).toBe(true);
+    h.recovery().props.onClose(); h.render();
+    expect(h.recovery()).toBeUndefined(); expect(h.queries.jobProgress.options.enabled).toBe(false);
+    expect(h.storage.get("ba360_import_jobId")).toBe("job-1");
+    expect(h.stop).not.toHaveBeenCalled(); expect(h.mutations.deleteJob.mutate).not.toHaveBeenCalled();
+  });
+
+  it("viewing a completed historical job does not show a new import completion toast", () => {
+    const h = uiHarness({ ba360_import_jobId: "job-1" });
+    h.queries.jobProgress.data = { jobId: "job-1", status: "completed", errorCount: 0, successCount: 2, totalRecords: 9 };
+    h.queries.jobProgress.dataUpdatedAt = Date.now(); h.render(); h.openDetails();
+    expect(h.toast.success).not.toHaveBeenCalled(); expect(h.toast.warning).not.toHaveBeenCalled();
+    expect(h.queries.listJobs.refetch).not.toHaveBeenCalled();
+    expect(h.recovery().props.isGenerating).toBe(false);
+  });
+
+  it("an active import retains details and Close cannot hide it until stop confirmation", () => {
+    const h = uiHarness({ ba360_import_jobId: "job-1", ba360_import_active: "true" }); h.check();
+    expect(h.recovery().props.isGenerating).toBe(true); h.recovery().props.onClose(); h.render();
+    expect(h.recovery()).toBeTruthy(); h.click("Parar");
+    h.emit({ type: "BA360_ABORT_CONFIRMED", jobId: "job-1", success: true, status: "paused", serverPaused: true });
+    h.recovery().props.onClose(); h.render();
+    expect(h.recovery()).toBeUndefined(); expect(h.storage.get("ba360_import_jobId")).toBe("job-1");
   });
 });

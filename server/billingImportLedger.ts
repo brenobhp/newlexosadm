@@ -135,9 +135,12 @@ export async function getBillingImportOverview(jobId: string, viewerId: number):
   }).from(totvsJobClients).leftJoin(clientes, eq(clientes.codigoT, totvsJobClients.codigoT))
     .where(eq(totvsJobClients.jobId, jobId)).orderBy(asc(totvsJobClients.position)) : [];
   let legacyErrors: any[] = [];
-  try { legacyErrors = job.errorsJson ? JSON.parse(job.errorsJson) : []; } catch { /* Don't crash a historical report. */ }
+  try {
+    const parsed: unknown = job.errorsJson ? JSON.parse(job.errorsJson) : [];
+    legacyErrors = Array.isArray(parsed) ? parsed : [];
+  } catch { /* Don't crash a historical report. */ }
   const clients = job.resumable ? rows.map(row => ({ ...row, status: row.status as "pending" | "error" | "success" })) :
-    [...new Map(legacyErrors.filter(e => e?.code).map(e => [e.code, { code: e.code, name: null, status: "error" as const,
+    [...new Map(legacyErrors.filter(e => typeof e?.code === "string" && e.code.trim()).map(e => [e.code, { code: e.code, name: null, status: "error" as const,
       error: String(e.error || "Falha no histórico legado"), recordCount: 0, attempts: 1, updatedAt: null }])).values()] as any[];
   const pendingCount = job.resumable ? clients.filter(c => c.status === "pending").length : Math.max(0, job.totalClients - job.processedClients);
   const heartbeat = job.lastHeartbeatAt ?? null;

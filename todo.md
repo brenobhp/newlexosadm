@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Faturamento — detalhes antigos carregando ao abrir a tela
+- [x] Não montar painel de detalhes para seleção persistida inativa; abrir por Ver detalhes ou execução em acompanhamento
+- [x] Parar polling de histórico concluído/pausado/erro e desativar retries automáticos de importOverview
+- [x] Limitar primeira consulta a 20s, cancelar consulta pendente, apresentar erro/Tentar novamente/Fechar detalhes sem exclusões
+- [x] Preservar dados cacheados com aviso, bloquear retomada até revalidar e ignorar dados/timers de outro jobId
+- [x] Impedir toast de nova conclusão ao apenas consultar histórico; preservar seleção e progresso em execução
+- [x] Proteger leitura de errorsJson legado contra JSON null/objeto/escalar e códigos não textuais, sem escrita ou inferência de seleção
+- [x] Finalizar suíte completa/TypeScript/build/diff; extensão permanece v5.9.10 sem novo ZIP
+- Diagnóstico: ID de histórico era restaurado independentemente de execução ativa; importOverview repetia a cada 5s mesmo sem dados/erro. QueryClient padrão repetia falhas e retornava ao estado loading, ocultando NOT_FOUND/erro de servidor. Não foi confirmado qual jobId/erro retornou no Chrome do usuário; screenshot não prova coleta em execução nem falha de sessão TOTVS. Revisão read-only independente reproduziu também falha de JSON legado válido não-array; corrigida somente na leitura. Sem login pessoal, consulta SQL real, importação, migração, alteração financeira ou exclusão de histórico nesta demanda.
+- Validação final em 02/12/2026: 651/651 testes, 43 arquivos; TypeScript/build/diff aprovados após último ajuste. 26 testes do componente real de recuperação em VM cobrem prazo/cancel/retry/troca de jobId/cache/unmount/retomada/fechamento; 3 novas regressões da página e 8 da leitura legada. Retomada bloqueada durante revalidação, histórico inativo fechado por padrão e sem polling em concluídos/erros. Código de extensão, autenticação e importação financeira não alterados; não precisa reinstalar plugin. Teste manual autenticado no Chrome do usuário não realizado; nova versão ainda precisa ser publicada via checkpoint.
+
 ## Faturamento — sessão real e parada durante conexão
 - [x] Separar extensão instalada/configurada de sessão validada no suporte.totvs.com; não exigir Empodera para fichas
 - [x] Rejeitar cookies de analytics, páginas públicas e redirects de login como sessão ativa; checagem com prazo
