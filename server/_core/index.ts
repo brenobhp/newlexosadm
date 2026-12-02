@@ -11,9 +11,10 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { storageGetSignedUrl } from "../storage";
 import { bindRequestIntegrationJob, createIntegrationAuthMiddleware, type IntegrationAuthenticatedRequest } from "../integrationApiAuth";
+import { sanitizeBillingFinishOptions, sanitizeBillingHeartbeatOptions, sanitizeBillingId, sanitizeBillingResultMetadata } from "../billingTelemetry";
 
-const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.12_7407b281.zip";
-const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.12.zip";
+const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.13_0aea2862.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.13.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -147,6 +148,9 @@ async function startServer() {
       if (!jobId) {
         return res.status(400).json({ error: "jobId é obrigatório" });
       }
+      if (typeof jobId !== "string" || !/^[A-Za-z0-9_-]{1,50}$/.test(jobId) || (runId !== undefined && !sanitizeBillingId(runId))) {
+        return res.status(400).json({ error: "jobId ou runId inválido" });
+      }
       if (records !== undefined && (!Array.isArray(records) || records.some((row: unknown) => !row || typeof row !== "object" || Array.isArray(row)))) {
         return res.status(400).json({ error: "records deve conter somente objetos de faturamento" });
       }
@@ -154,7 +158,9 @@ async function startServer() {
 
       const { appendJobResults } = await import("../totvs");
       console.log(`[TOTVS Extension] receive-results for ${clientCode}, records: ${(records || []).length}, jobId: ${jobId}${isRetry ? ' (RETRY)' : ''}`);
-      const result = await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "", !!isRetry, runId);
+      const metadata = sanitizeBillingResultMetadata(req.body);
+      const result = await appendJobResults(user.userId, jobId, clientCode, records || [], error || null, dateFrom || "", dateTo || "", !!isRetry, runId,
+        Object.keys(metadata).length ? metadata : undefined);
       return res.json(result || { success: true, confirmed: true, status: error ? "error" : "success", message: `Resultados recebidos para ${clientCode}` });
     } catch (err: any) {
       console.error("[TOTVS Extension receive-results] ERROR:", err?.message || err, "\nStack:", err?.stack);
@@ -172,12 +178,15 @@ async function startServer() {
       const { jobId, paused, aborted, reason, runId } = req.body;
       if (!jobId) return res.status(400).json({ error: "jobId é obrigatório" });
 
+      if (typeof jobId !== "string" || !/^[A-Za-z0-9_-]{1,50}$/.test(jobId) || (runId !== undefined && !sanitizeBillingId(runId))) {
+        return res.status(400).json({ error: "jobId ou runId inválido" });
+      }
       const { completeJob } = await import("../totvs");
-      const result = await completeJob(user.userId, jobId, { paused: !!paused, aborted: !!aborted, reason, runId });
+      const result = await completeJob(user.userId, jobId, sanitizeBillingFinishOptions(req.body));
       return res.json(result || { success: true, status: "completed" });
     } catch (err: any) {
       console.error("[TOTVS Extension complete-job]", err);
-      const status = err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
+      const status = err?.code === "BAD_REQUEST" ? 400 : err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
       return res.status(status).json({ error: err?.code ? err.message : "Erro interno" });
     }
   });
@@ -214,10 +223,11 @@ async function startServer() {
       if (!user) return res.status(401).json({ error: "Token inválido ou expirado" });
       const { jobId, runId } = req.body;
       if (typeof jobId !== "string") return res.status(400).json({ error: "jobId é obrigatório" });
+      if (!/^[A-Za-z0-9_-]{1,50}$/.test(jobId) || (runId !== undefined && !sanitizeBillingId(runId))) return res.status(400).json({ error: "jobId ou runId inválido" });
       const { heartbeatBillingJob } = await import("../billingImportLedger");
-      return res.json(await heartbeatBillingJob(user.userId, jobId, runId));
+      return res.json(await heartbeatBillingJob(user.userId, jobId, runId, sanitizeBillingHeartbeatOptions(req.body)));
     } catch (err: any) {
-      const status = err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
+      const status = err?.code === "BAD_REQUEST" ? 400 : err?.code === "FORBIDDEN" ? 403 : err?.code === "NOT_FOUND" ? 404 : err?.code === "CONFLICT" ? 409 : 500;
       return res.status(status).json({ error: err?.code ? err.message : "Falha ao confirmar conexão" });
     }
   });

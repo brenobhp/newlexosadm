@@ -60,7 +60,7 @@ function overview(overrides: Partial<BillingImportOverview> = {}): BillingImport
 }
 
 /** Executes every real component render, effect and handler with stable hook slots. */
-function recoveryHarness(initialQuery: Partial<QueryState> = {}, initialProps: Partial<BillingImportRecoveryProps> = {}) {
+function recoveryHarness(initialQuery: Partial<QueryState> = {}, initialProps: Partial<BillingImportRecoveryProps> = {}, canExport = true) {
   let index = 0;
   let dirty = false;
   let disposed = false;
@@ -128,7 +128,7 @@ function recoveryHarness(initialQuery: Partial<QueryState> = {}, initialProps: P
     ...Object.fromEntries(importedNames.map(name => [name, name])),
     exports: {}, trpc, useState, useRef, useMemo, useEffect,
     useCallback: (callback: any, deps: any[]) => useMemo(() => callback, deps),
-    useCanExport: () => true,
+    useCanExport: () => canExport,
     React: { createElement: (type: any, elementProps: any, ...children: any[]): Element =>
       ({ type, props: elementProps || {}, children }) },
     toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -173,6 +173,7 @@ function recoveryHarness(initialQuery: Partial<QueryState> = {}, initialProps: P
   render();
   return {
     render, button, click, invoke, advance, update, flush, query, props, cancel, refetch,
+    clipboard: context.navigator.clipboard.writeText,
     queryCalls, get options() { return queryCalls.at(-1)!.options; },
     get tree() { return tree; }, text: () => text(tree),
     get timeoutMs() { return context.exports.BILLING_DETAILS_TIMEOUT_MS; },
@@ -202,6 +203,22 @@ function expectResumeGuarded(h: ReturnType<typeof recoveryHarness>) {
 }
 
 describe("BillingImportRecovery: real component with isolated hooks", () => {
+  it("polls download cooldown only while latest pause explicitly permits automatic resume", () => {
+    const data = overview({ status: "paused", reason: "totvs_download_network", pauseHistory: [
+      { id: "cooldown", source: "totvs_download_network", message: "Aguardando rede", at: 10, autoResume: true, nextRetryAt: 30000 },
+    ] });
+    const h = recoveryHarness({ data, ...settled });
+    const interval = () => h.options.refetchInterval({ state: { data: h.query.data, error: h.query.error } });
+    expect(interval()).toBe(2000);
+    h.update({ data: { ...data, pauseHistory: [{ ...data.pauseHistory![0], autoResume: false }] } });
+    expect(interval()).toBe(false);
+    h.update({ data: { ...data, reason: "manual" } });
+    expect(interval()).toBe(false);
+    h.update({ data, error: failure, isError: true });
+    expect(interval()).toBe(false);
+    h.update({ data: { ...data, jobId: "foreign" }, error: null, isError: false });
+    expect(interval()).toBe(false);
+  });
   it("exports a 20s deadline and opts out of retries with abort-on-unmount", () => {
     const h = recoveryHarness();
     expect(h.timeoutMs).toBe(20_000);
@@ -381,6 +398,178 @@ describe("BillingImportRecovery: real component with isolated hooks", () => {
     const h = recoveryHarness({ data: overview(), error: failure, isError: true, ...settled });
     expect(h.hasTable()).toBe(true);
     expectResumeGuarded(h);
+  });
+
+  it("shows advancing activity while financial counters and heartbeat remain unchanged", () => {
+    const at = Date.now() - 10_000;
+    const activity: NonNullable<BillingImportOverview["activity"]> = {
+      currentClient: "CODE03", phase: "retry_errors", queueIndex: 0, queueTotal: 2,
+      reprocessedFailures: 0, totalFailures: 1, cycle: 1, updatedAt: at,
+    };
+    const data = overview({ status: "running", activity, lastHeartbeatAt: at - 5_000 });
+    const h = recoveryHarness({ data, ...settled });
+    const panel = () => flatten(h.tree).find(node => node.props["aria-label"] === "Atividade da importação")!;
+    expect(text(panel())).toContain("Cliente atualCODE03 · Cliente com falha");
+    expect(text(panel())).toContain("Fila 0 de 2");
+    expect(text(panel())).toContain("Reprocessando falhas 0 de 1");
+    expect(text(panel())).toContain("Ciclo 1");
+    expect(text(panel())).toContain(new Date(at).toLocaleString("pt-BR"));
+    const counters = flatten(h.tree).find(node => node.props.className === "grid grid-cols-2 gap-2 sm:grid-cols-4")!;
+    const originalCounters = text(counters);
+    h.update({ data: { ...data, activity: { ...activity, currentClient: "CODE02", queueIndex: 1,
+      reprocessedFailures: 1, cycle: 2, updatedAt: at + 5_000 } } });
+    expect(text(panel())).toContain("Cliente atualCODE02 · Cliente pendente");
+    expect(text(panel())).toContain("Fila 1 de 2");
+    expect(text(panel())).toContain("Reprocessando falhas 1 de 1");
+    expect(text(panel())).toContain("Ciclo 2");
+    expect(text(panel())).toContain(new Date(at + 5_000).toLocaleString("pt-BR"));
+    expect(text(panel())).toContain("a fila pode avançar sem alterar confirmados");
+    expect(text(flatten(h.tree).find(node => node.props.className === counters.props.className))).toBe(originalCounters);
+    expect(flatten(h.tree).some(node => node.props.role === "progressbar")).toBe(false);
+    expect(h.options.refetchInterval({ state: { data: h.query.data } })).toBe(2000);
+  });
+
+  it("stale running snapshot labels activity and status as historical even without a query error", () => {
+    const data = overview({ status: "running", stale: true, lastHeartbeatAt: Date.now() - 60_000,
+      activity: { currentClient: "CODE03", phase: "retry_network", queueIndex: 1, queueTotal: 2,
+        reprocessedFailures: 1, totalFailures: 1, cycle: 2, updatedAt: Date.now() - 90_000 } });
+    const h = recoveryHarness({ data, ...settled });
+    expect(h.text()).toContain("Em andamento na última consulta");
+    expect(h.text()).toContain("Cliente atual na última consulta");
+    expect(h.text()).toContain("Última atividade informada:");
+    expect(h.text()).toContain("sem confirmação de atividade atual");
+    expect(h.text()).not.toContain("Heartbeat ativo");
+  });
+
+  it.each([undefined, null])("old overview activity=%s never treats heartbeat as client activity", activity => {
+    const heartbeat = Date.now() - 2_000;
+    const h = recoveryHarness({ data: overview({ status: "running", activity, lastHeartbeatAt: heartbeat }), ...settled });
+    const panel = flatten(h.tree).find(node => node.props["aria-label"] === "Atividade da importação")!;
+    expect(text(panel)).toContain("Heartbeat ativo; atividade por cliente indisponível");
+    expect(text(panel)).toContain("v5.9.12 ou anterior");
+    expect(text(panel)).toContain("apenas pelo heartbeat");
+    expect(text(panel)).not.toContain("Cliente atualCODE");
+    expect(text(panel)).not.toContain("Fila ");
+    h.update({ data: { ...h.query.data!, lastHeartbeatAt: heartbeat + 1_000 } });
+    expect(h.text()).toContain("atividade por cliente indisponível");
+    expect(h.text()).not.toContain("Última atividade real");
+    h.update({ error: failure, isError: true });
+    expect(h.text()).not.toContain("Heartbeat ativo");
+    expect(h.text()).not.toContain("Acompanhando atualizações a cada 2 segundos");
+    expectResumeGuarded(h);
+  });
+
+  it("preserves ordered local pause history after resume without turning past cooldown into a current pause", () => {
+    const firstAt = Date.now() - 120_000;
+    const secondAt = Date.now() - 60_000;
+    const pauseHistory: NonNullable<BillingImportOverview["pauseHistory"]> = [
+      { id: "first", source: "totvs_session", message: "Login expirou na primeira execução.", at: firstAt, runId: "run-old", autoResume: false },
+      { id: "second", source: "totvs_download_network", message: "Rajada de falhas de download.", at: secondAt, runId: "run-new", autoResume: true, nextRetryAt: secondAt + 30_000, clientCode: "CODE03" },
+    ];
+    const activity: NonNullable<BillingImportOverview["activity"]> = { currentClient: null, phase: "paused", queueIndex: 1,
+      queueTotal: 2, reprocessedFailures: 1, totalFailures: 1, cycle: 2, updatedAt: secondAt };
+    const data = overview({ reason: null, activity, pauseHistory });
+    const h = recoveryHarness({ data, ...settled });
+    expect(h.text()).toContain("Coleta pausada: Falhas de rede no download TOTVS");
+    expect(h.text()).toContain("intervalo de espera (cooldown)");
+    expect(h.text()).toContain(`Horário previsto: ${new Date(secondAt + 30_000).toLocaleString("pt-BR")}`);
+    expect(h.text()).toContain("aguardando confirmação da retomada");
+    const history = () => flatten(h.tree).find(node => node.type === "details" && text(node).startsWith("Histórico de pausas"))!;
+    expect(history().props.open).toBeUndefined();
+    const pausedHistoryText = text(history());
+    expect(pausedHistoryText.indexOf("Rajada de falhas")).toBeLessThan(pausedHistoryText.indexOf("Login expirou"));
+    expect(pausedHistoryText).toContain(new Date(firstAt).toLocaleString("pt-BR"));
+    expect(pausedHistoryText).toContain("Sessão TOTVS expirada");
+    expect(pausedHistoryText).toContain("Cliente: CODE03");
+    h.update({ data: { ...data, status: "running", reason: null, activity: { ...activity, phase: "pending", currentClient: "CODE02", updatedAt: Date.now() } } });
+    expect(text(history())).toBe(pausedHistoryText);
+    expect(h.text()).not.toContain("Coleta pausada:");
+    expect(h.text()).not.toContain("intervalo de espera (cooldown)");
+    expect(pauseHistory.map(pause => pause.id)).toEqual(["first", "second"]);
+    expect(h.props.onRequestResume).not.toHaveBeenCalled();
+    expect(h.refetch).not.toHaveBeenCalled();
+  });
+
+  it("missing old pause metadata stays unknown instead of reconstructing dates or reasons", () => {
+    const h = recoveryHarness({ data: overview({ reason: null, pauseHistory: undefined, lastHeartbeatAt: Date.now() }), ...settled });
+    expect(h.text()).toContain("Motivo não registrado para esta pausa");
+    expect(h.text()).toContain("Histórico de pausas (0)");
+    expect(h.text()).toContain("motivos anteriores não foram reconstruídos");
+    expect(h.text()).not.toContain("Sessão TOTVS expirada");
+    expect(h.text()).not.toContain("01/01/1970");
+  });
+
+  it.each(["network", "timeout"] as const)("%s diagnostics remain readable, expandable and preserved in failed cached details", errorKind => {
+    const at = Date.now() - 12_000;
+    const data = overview({ status: "running", lastHeartbeatAt: Date.now(),
+      activity: { currentClient: "CODE03", phase: "retry_network", queueIndex: 1, queueTotal: 2,
+        reprocessedFailures: 1, totalFailures: 1, cycle: 2, updatedAt: at },
+    });
+    data.clients[2] = { ...data.clients[2], errorKind, diagnostics: [
+      { name: errorKind === "timeout" ? "TimeoutError" : "TypeError", message: "Falha ao baixar resposta: conexão interrompida.",
+        stage: "download", transportStage: "response_body", attempt: 3, elapsedMs: 23_456, at, status: 503 },
+    ] };
+    const h = recoveryHarness({ data, dataUpdatedAt: at + 1_000, ...settled });
+    const diagnostic = () => flatten(h.tree).find(node => node.type === "details" && text(node).startsWith("Diagnóstico"))!;
+    expect(diagnostic().props.open).toBeUndefined();
+    expect(text(diagnostic())).toContain(errorKind === "timeout" ? "Diagnóstico de timeout" : "Diagnóstico de rede");
+    expect(text(diagnostic())).toContain("Nome:");
+    expect(text(diagnostic())).toContain("Mensagem: Falha ao baixar resposta: conexão interrompida.");
+    expect(text(diagnostic())).toContain("Etapa: download");
+    expect(text(diagnostic())).toContain("Etapa de transporte: response_body");
+    expect(text(diagnostic())).toContain("Tentativa: 3");
+    expect(text(diagnostic())).toContain(`${(23_456).toLocaleString("pt-BR")} ms`);
+    expect(text(diagnostic())).toContain("Status HTTP: 503");
+    expect(text(diagnostic())).toContain(new Date(at).toLocaleString("pt-BR"));
+    const savedDiagnostic = text(diagnostic());
+    h.update({ error: failure, isError: true });
+    expect(text(diagnostic())).toBe(savedDiagnostic);
+    expect(h.text()).toContain("Falha sintética de coleta");
+    expect(h.text()).toContain(`última consulta confirmada (${new Date(at + 1_000).toLocaleString("pt-BR")})`);
+    expect(h.text()).toContain("Em andamento na última consulta");
+    expect(h.text()).toContain("Última atividade informada:");
+    expect(h.text()).toContain("Cliente atual na última consulta");
+    expect(h.text()).toContain("Não é possível confirmar se a coleta está em execução");
+    expect(h.text()).not.toContain("Acompanhando atualizações a cada 2 segundos");
+    expect(h.text()).not.toContain("A importação ainda está ativa");
+    expectResumeGuarded(h);
+  });
+
+  it("redacts credentials from diagnostic fields without hiding useful transport details", () => {
+    const data = overview();
+    data.clients[2].diagnostics = [{ name: "TypeError", stage: "download", attempt: 1, elapsedMs: 90,
+      message: "Failed to fetch https://[REMOVIDO:CREDENCIAL]@totvs.test/download Bearer bearer-secret\nCookie: SID=cookie-secret\ntoken=token-secret\nError: reset",
+      transportStage: 'response_body {"Cookie":"json-cookie-secret"}', at: Date.now() }];
+    const h = recoveryHarness({ data, ...settled });
+    expect(h.text()).toContain("Failed to fetch");
+    expect(h.text()).toContain("totvs.test/download");
+    expect(h.text()).toContain("Error: reset");
+    expect(h.text()).toContain("[oculto]");
+    for (const secret of ["user:secret", "query-secret", "bearer-secret", "cookie-secret", "token-secret", "json-cookie-secret"])
+      expect(h.text()).not.toContain(secret);
+  });
+
+  it("viewer still sees activity and diagnostics but has no export or resume action", () => {
+    const data = overview({ canResume: false, activity: { currentClient: "CODE03", phase: "retry_errors", queueIndex: 1,
+      queueTotal: 2, reprocessedFailures: 1, totalFailures: 1, cycle: 1, updatedAt: Date.now() } });
+    data.clients[2].diagnostics = [{ name: "TypeError", message: "Failed to fetch", stage: "download", attempt: 1, elapsedMs: 90 }];
+    const h = recoveryHarness({ data, ...settled }, {}, false);
+    expect(h.text()).toContain("Atividade real da coleta");
+    expect(h.text()).toContain("Diagnóstico técnico");
+    expect(h.text()).not.toContain("Copiar códigos");
+    expect(h.text()).not.toContain("Verificar conexão");
+    expectResumeGuarded(h);
+    expect(h.clipboard).not.toHaveBeenCalled();
+    h.click("Fechar detalhes");
+    expect(h.props.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("copy keeps the existing code/error export and does not append diagnostics", async () => {
+    const data = overview();
+    data.clients[2].diagnostics = [{ name: "TypeError", message: "Detail not exported", stage: "download", attempt: 1, elapsedMs: 90 }];
+    const h = recoveryHarness({ data, ...settled });
+    h.click("Copiar códigos"); await h.flush();
+    expect(h.clipboard).toHaveBeenCalledWith("CÓDIGO\tERRO\nCODE02\t\nCODE03\tFalha sintética de coleta");
   });
 
   it("late data after timeout remains visible but cannot reopen resume until retry", async () => {

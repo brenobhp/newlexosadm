@@ -327,6 +327,58 @@ describe("real billing UI handlers", () => {
     stopping.resolve({ success: true }); await vi.advanceTimersByTimeAsync(0); h.render();
     expect(h.storage.get("ba360_import_jobId")).toBe("job-1"); expect(h.recovery().props.connectionReady).toBe(false);
   });
+  it("download cooldown callback keeps monitoring and never converts resumed run to manual stop", async () => {
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check("5.9.13"); h.prepare.mockResolvedValue(plan);
+    await h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
+    const message = h.postMessage.mock.calls.at(-1)![0];
+    h.emit({ type: "BA360_GENERATE_RESULT", requestId: message.requestId, jobId: "job-1", success: false,
+      paused: true, status: "paused", authSource: "totvs_download_network", autoResume: true, nextRetryAt: Date.now() + 30000 });
+    expect(h.button("Parar")).toBeTruthy();
+    expect(h.queries.jobProgress.options.refetchInterval).toBe(2000);
+    expect(h.stop).not.toHaveBeenCalled();
+    expect(h.postMessage.mock.calls.some(([data]) => data.type === "BA360_ABORT_GENERATION")).toBe(false);
+    expect(h.text()).toContain("Conectada");
+    h.queries.jobProgress.data = { jobId: "job-1", status: "paused", reason: "totvs_download_network", autoResume: true,
+      processedClients: 1, totalClients: 2, successCount: 1, errorCount: 0, totalRecords: 3 };
+    h.queries.jobProgress.dataUpdatedAt = Date.now() + 1; h.render();
+    expect(h.button("Parar")).toBeTruthy();
+    h.queries.jobProgress.data = { ...h.queries.jobProgress.data, status: "running", autoResume: false };
+    h.render(); expect(h.button("Parar")).toBeTruthy();
+    h.queries.jobProgress.data = { ...h.queries.jobProgress.data, status: "completed", processedClients: 2 };
+    h.render(); expect(h.button("Importar")).toBeTruthy();
+    expect(h.stop).not.toHaveBeenCalled();
+  });
+  it("exhausted cooldown stops monitoring without revoking run or reporting lost session", async () => {
+    const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check("5.9.13"); h.prepare.mockResolvedValue(plan);
+    await h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
+    const message = h.postMessage.mock.calls.at(-1)![0];
+    h.emit({ type: "BA360_GENERATE_RESULT", requestId: message.requestId, jobId: "job-1", success: false,
+      paused: true, status: "paused", authSource: "totvs_download_network", autoResume: false });
+    expect(h.button("Importar")).toBeTruthy();
+    expect(h.queries.jobProgress.options.refetchInterval).toBe(false);
+    expect(h.stop).not.toHaveBeenCalled();
+    expect(h.text()).toContain("Conectada");
+    expect(h.toast.warning.mock.calls.at(-1)?.[0]).toContain("Limite de retomadas");
+  });
+  it("real activity prevents false stale warning with unchanged counts; heartbeat alone does not", async () => {
+    const h = uiHarness({ ba360_import_jobId: "job-1", ba360_import_active: "true" });
+    const update = (activityAt: number) => {
+      h.queries.jobProgress.data = { jobId: "job-1", status: "running", processedClients: 920,
+        totalClients: 3665, successCount: 559, errorCount: 361, totalRecords: 7939,
+        lastActivityAt: activityAt, lastHeartbeatAt: Date.now() };
+      h.queries.jobProgress.dataUpdatedAt = Date.now(); h.render();
+    };
+    update(Date.now());
+    await vi.advanceTimersByTimeAsync(90000); update(Date.now());
+    await vi.advanceTimersByTimeAsync(90000); update(Date.now());
+    expect(h.text()).not.toContain("A importação parece travada");
+    const lastActivity = Date.now();
+    await vi.advanceTimersByTimeAsync(130001); update(lastActivity);
+    expect(h.text()).toContain("A importação parece travada");
+    update(Date.now());
+    expect(h.text()).not.toContain("A importação parece travada");
+    expect(h.stop).not.toHaveBeenCalled();
+  });
   it("abort during asynchronous prepare prevents resume dispatch even after server plan arrives", async () => {
     const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.check();
     const preparation = deferred<BillingResumePlan>(); h.prepare.mockReturnValue(preparation.promise);

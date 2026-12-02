@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   updateWhere: vi.fn(),
   selectRows: [] as any[][],
   executeRows: [] as any[],
+  events: new Map<string, any>(),
+  telemetryError: null as Error | null,
 }));
 
 vi.mock("./db", () => ({ getDb: mocks.getDb }));
@@ -27,6 +29,7 @@ import {
   getBillingImportOverview,
   heartbeatBillingJob,
   prepareBillingResume,
+  stopBillingJobManually,
 } from "./billingImportLedger";
 
 const dialect = new MySqlDialect();
@@ -90,6 +93,19 @@ function makeDb() {
   mocks.update.mockImplementation(() => ({ set: mocks.updateSet }));
   mocks.updateSet.mockImplementation(() => ({ where: mocks.updateWhere }));
   mocks.execute.mockImplementation(async (query: any) => {
+    const text = sqlText(query), params = sqlParams(query);
+    if (text.includes("totvs_job_events")) {
+      if (mocks.telemetryError) throw mocks.telemetryError;
+      if (text.startsWith("INSERT")) {
+        const [eventId, jobId, runId, type, payloadJson, createdAt] = params;
+        if (!mocks.events.has(eventId) || text.includes("run_id = VALUES")) mocks.events.set(eventId, { eventId, jobId, runId, type, payloadJson, createdAt });
+        return [[]];
+      }
+      const rows = text.includes("WHERE event_id")
+        ? [...mocks.events.values()].filter(row => row.eventId === params[0])
+        : [...mocks.events.values()].filter(row => row.jobId === params[0] && ["activity", "client", "pause"].includes(row.type));
+      return [rows.sort((a, b) => a.createdAt - b.createdAt)];
+    }
     const next = mocks.executeRows.shift();
     if (next instanceof Error) throw next;
     return next ?? [[]];
@@ -103,6 +119,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.selectRows = [];
   mocks.executeRows = [];
+  mocks.events.clear();
+  mocks.telemetryError = null;
   mocks.db = makeDb();
   mocks.getDb.mockResolvedValue(mocks.db);
   mocks.updateWhere.mockResolvedValue(undefined);
@@ -201,7 +219,8 @@ describe("appendBillingLedgerResults", () => {
     ledgerResponses(rawJob(), { id: 19, status: "success", error: null });
 
     await expect(appendBillingLedgerResults(7, "job-1", "T1", [{ PRODUTO: "P" }], null, "run-current"))
-      .resolves.toEqual({ success: true, confirmed: true, status: "success", alreadyConfirmed: true });
+      .resolves.toEqual({ success: true, confirmed: true, status: "success", alreadyConfirmed: true,
+        previousStatus: "success", successCount: 0, errorCount: 0, pendingCount: 2, totalRecords: 0 });
     expect(mocks.insert).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.execute).toHaveBeenCalledTimes(1);
@@ -211,7 +230,8 @@ describe("appendBillingLedgerResults", () => {
     ledgerResponses(rawJob(), { id: 19, status: "error", error: "TOTVS fora" });
 
     await expect(appendBillingLedgerResults(7, "job-1", "T1", [], "TOTVS fora", "run-current"))
-      .resolves.toEqual({ success: true, confirmed: true, status: "error", alreadyConfirmed: true });
+      .resolves.toEqual({ success: true, confirmed: true, status: "error", alreadyConfirmed: true,
+        previousStatus: "error", successCount: 0, errorCount: 0, pendingCount: 2, totalRecords: 0 });
     expect(mocks.insert).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.execute).toHaveBeenCalledTimes(1);
@@ -349,7 +369,7 @@ describe("prepareBillingResume", () => {
     ]);
 
     const plan = await prepareBillingResume(7, "job-1");
-    expect(plan.clients).toEqual(["RETRY", "WAIT"]);
+    expect(plan.clients).toEqual(["WAIT", "RETRY"]);
     expect(plan).toMatchObject({ jobId: "job-1", dateFrom: "2026-03-01", dateTo: "2026-03-31", useFallback: false, totalClients: 3, successCount: 1, errorCount: 1 });
     expect(plan.runId).toMatch(/^[0-9a-f-]{36}$/);
     expect(plan.runId).not.toBe("run-current");
@@ -394,7 +414,7 @@ describe("getBillingImportOverview", () => {
 
     const overview = await getBillingImportOverview("legacy", 7);
     expect(overview).toMatchObject({ resumable: false, status: "completed", canResume: false, pendingCount: 1, totalRecords: 9, stale: false });
-    expect(overview.clients).toEqual([{ code: "T1", name: null, status: "error", error: "duplicado", recordCount: 0, attempts: 1, updatedAt: null }]);
+    expect(overview.clients).toEqual([{ code: "T1", name: null, status: "error", error: "duplicado", errorKind: "unknown", recordCount: 0, attempts: 1, updatedAt: null }]);
     expect(mocks.select).toHaveBeenCalledTimes(1);
   });
 
@@ -421,5 +441,109 @@ describe("getBillingImportOverview", () => {
     nextSelect([]);
     await expect(getBillingImportOverview("missing", 7)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("v5.9.13 durable telemetry and fences", () => {
+  const activity = (updatedAt = 100) => ({ currentClient: "T1", phase: "retry_network" as const, queueIndex: 0, queueTotal: 2, reprocessedFailures: 0, totalFailures: 1, cycle: 1, updatedAt });
+  const diag = { name: "TypeError", message: 'fetch https://secret.test Bearer PRIVATE', stage: "download", attempt: 1, elapsedMs: 12 };
+  function overviewJob(overrides: any = {}) { return { id: "job-1", userId: 7, status: "running", resumable: true, runId: "run-current", errorsJson: null,
+    totalClients: 2, processedClients: 1, successCount: 0, errorCount: 1, totalRecords: 0, dateFrom: "2026-01-01", dateTo: "2026-01-31", useFallback: true,
+    pausedReason: null, lastHeartbeatAt: Date.now(), ...overrides }; }
+
+  it("erro→erro novo attemptId atualiza tentativa sem inflar counts; replay é idempotente com counts", async () => {
+    mocks.executeRows.push([[rawJob({ processed_clients: 1, error_count: 1 })]], [[{ total: 2, successes: 0, errors: 1, pending: 1, records: 0 }]], [[{ code: "T1", error: "rede" }]]);
+    nextSelect([{ id: 1, codigoT: "T1", status: "error", error: "rede", attempts: 2 }]);
+    const metadata = { attemptId: "attempt-2", errorKind: "network" as const, diagnostics: [diag], activity: activity() };
+    const ack = await appendBillingLedgerResults(7, "job-1", "T1", [], "rede", "run-current", metadata);
+    expect(ack).toMatchObject({ previousStatus: "error", alreadyConfirmed: false, errorCount: 1, successCount: 0, pendingCount: 1, totalRecords: 0 });
+    expect(mocks.updateSet.mock.calls.find(call => call[0].status === "error")![0]).toMatchObject({ error: "rede", recordCount: 0, updatedAt: expect.any(Number) });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    const writes = mocks.updateSet.mock.calls.length;
+    mocks.executeRows.push([[rawJob({ processed_clients: 1, error_count: 1 })]]);
+    nextSelect([{ id: 1, codigoT: "T1", status: "error", error: "rede", attempts: 3 }]);
+    expect(await appendBillingLedgerResults(7, "job-1", "T1", [], "rede", "run-current", metadata)).toMatchObject({ alreadyConfirmed: true, errorCount: 1, pendingCount: 1, previousStatus: "error" });
+    expect(mocks.updateSet).toHaveBeenCalledTimes(writes);
+    expect(JSON.stringify([...mocks.events.values()])).not.toMatch(/SECRET|PRIVATE|https:\/\//);
+  });
+
+  it("resume ordena pendentes, rede/timeout/unknown, definitivos; preserva snapshot/seleção e fences", async () => {
+    mocks.executeRows.push([[rawJob({ total_clients: 6, processed_clients: 4, error_count: 3, success_count: 1, total_records: 9, use_fallback: 0 })]]);
+    nextSelect([{ codigoT: "DEF", status: "error", error: "TOTVS não gerou ficha para o período" },
+      { codigoT: "NET", status: "error", error: "Falha de rede no download TOTVS." }, { codigoT: "P2", status: "pending", error: null },
+      { codigoT: "TIME", status: "error", error: "Timeout" }, { codigoT: "P1", status: "pending", error: null }, { codigoT: "OK", status: "success", error: null }]);
+    const plan = await prepareBillingResume(7, "job-1");
+    expect(plan.clients).toEqual(["P2", "P1", "NET", "TIME", "DEF"]);
+    expect(plan).toMatchObject({ pendingCount: 2, totalRecords: 9, useFallback: false });
+    expect(plan.clientStates).toHaveLength(6);
+    expect(plan.clientStates?.find(row => row.code === "DEF")?.errorKind).toBe("permanent");
+    mocks.executeRows.push([[rawJob({ user_id: 8 })]]);
+    await expect(prepareBillingResume(7, "job-1")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("pausa persistida sobrevive resume; autoResume só rede TOTVS mesmo run; manual nunca reabre", async () => {
+    mocks.executeRows.push([[rawJob()]], [[{ total: 2, successes: 0, errors: 0, pending: 2, records: 0 }]], [[]]);
+    await finishBillingJob(7, "job-1", { paused: true, reason: "totvs_download_network", runId: "run-current", pauseId: "pause-1", autoResume: true, activity: activity(),
+      pauseHistory: [{ id: "pause-1", source: "totvs_download_network", message: "offline", at: 42, runId: "run-current", autoResume: true }] });
+    mocks.executeRows.push([[rawJob({ status: "paused", paused_reason: "totvs_download_network" })]]);
+    await expect(heartbeatBillingJob(7, "job-1", "run-current", { autoResume: true })).resolves.toMatchObject({ status: "running" });
+    expect(mocks.updateSet.mock.calls.at(-1)![0]).toMatchObject({ status: "running", pausedReason: null });
+    for (const overrides of [{ paused_reason: "manual" }, { paused_reason: "totvs_connection" }, { run_id: "run-new" }]) {
+      mocks.executeRows.push([[rawJob({ status: "paused", paused_reason: "totvs_download_network", ...overrides })]]);
+      await expect(heartbeatBillingJob(7, "job-1", "run-current", { autoResume: true })).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    mocks.executeRows.push([[rawJob()]]);
+    nextSelect([{ codigoT: "T1", status: "pending", error: null }, { codigoT: "T2", status: "pending", error: null }]);
+    const plan = await prepareBillingResume(7, "job-1");
+    nextSelect([overviewJob({ runId: plan.runId })], [{ code: "T1", status: "pending", error: null }, { code: "T2", status: "pending", error: null }]);
+    const overview = await getBillingImportOverview("job-1", 7);
+    expect(overview.pauseHistory).toMatchObject([{ id: "pause-1", source: "totvs_download_network", runId: "run-current", autoResume: true, at: 42 }]);
+    expect(overview.activity).toBeNull();
+  });
+
+  it("heartbeat diagnósticos não altera ledger/financeiro; mantém pausas ADM e protege atividade/fences", async () => {
+    mocks.executeRows.push([[rawJob()]]);
+    nextSelect([{ id: 1, codigoT: "T1", status: "pending" }]);
+    await heartbeatBillingJob(7, "job-1", "run-current", { clientCode: "T1", errorKind: "network", diagnostics: [diag], diagnosticId: "diag-1", activity: activity(),
+      pause: { id: "adm-pause", at: 42, source: "network", message: "ADM offline", autoResume: true } });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update.mock.calls.every(call => call[0] !== undefined)).toBe(true);
+    expect(mocks.updateSet.mock.calls).toEqual([[{ lastHeartbeatAt: expect.any(Number) }]]);
+    nextSelect([overviewJob()], [{ code: "T1", status: "pending", error: null }]);
+    const overview = await getBillingImportOverview("job-1", 7);
+    expect(overview.clients[0]).toMatchObject({ status: "pending", errorKind: "network", diagnostics: [{ name: "TypeError", message: expect.not.stringContaining("SECRET") }] });
+    expect(overview.pauseHistory).toMatchObject([{ id: "adm-pause", at: 42 }]);
+    expect(overview.activity).toMatchObject({ currentClient: "T1", phase: "retry_network", updatedAt: expect.any(Number) });
+    const eventsBefore = mocks.events.size;
+    for (const overrides of [{ user_id: 8 }, { run_id: "run-new" }, { status: "completed" }]) {
+      mocks.executeRows.push([[rawJob(overrides)]]);
+      await expect(heartbeatBillingJob(7, "job-1", "run-current", { activity: activity(200) })).rejects.toBeDefined();
+      expect(mocks.events.size).toBe(eventsBefore);
+    }
+  });
+
+  it("sem tabela opcional fallback funciona; erros DB não são engolidos", async () => {
+    mocks.telemetryError = Object.assign(new Error("missing"), { code: "ER_NO_SUCH_TABLE" });
+    mocks.executeRows.push([[rawJob()]]);
+    await expect(heartbeatBillingJob(7, "job-1", "run-current", { activity: activity() })).resolves.toMatchObject({ success: true });
+    mocks.telemetryError = new Error("permission denied");
+    mocks.executeRows.push([[rawJob()]]);
+    await expect(heartbeatBillingJob(7, "job-1", "run-current", { activity: activity() })).rejects.toThrow("permission denied");
+  });
+
+  it("parada manual do ADM preserva histórico e invalida run sem alterar contadores financeiros", async () => {
+    mocks.executeRows.push([[rawJob()]]);
+    await expect(stopBillingJobManually("job-1")).resolves.toEqual({ success: true });
+    const pauses = [...mocks.events.values()].filter(event => event.type === "pause");
+    expect(pauses).toHaveLength(1);
+    expect(JSON.parse(pauses[0].payloadJson)).toMatchObject({ source: "manual", message: "Importação interrompida pelo usuário no ADM.", autoResume: false });
+    expect(mocks.updateSet.mock.calls.at(-1)).toEqual([{ status: "paused", pausedReason: "manual", runId: null }]);
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.execute.mock.calls.some(([query]) => sqlText(query).includes("FOR UPDATE"))).toBe(true);
+    mocks.executeRows.push([[rawJob({ status: "paused", paused_reason: "manual", run_id: null })]]);
+    await stopBillingJobManually("job-1");
+    expect([...mocks.events.values()].filter(event => event.type === "pause")).toHaveLength(1);
+    mocks.executeRows.push([[rawJob({ status: "paused", paused_reason: "manual", run_id: null })]]);
+    await expect(heartbeatBillingJob(7, "job-1", "run-current", { autoResume: true })).rejects.toMatchObject({ code: "CONFLICT" });
   });
 });

@@ -1,12 +1,29 @@
 # Base Ativa 360 — TODO
 
+## Faturamento — retomada prioritária e telemetria v5.9.13
+- [x] Priorizar pendentes, depois falhas de rede/timeout/desconhecidas e erros definitivos por último, no plano do servidor e reconcile da extensão
+- [x] Usar ACK autoritativo para contadores, inclusive erro reprocessado como erro; preservar payload aguardando confirmação
+- [x] Mostrar cliente/nome, fase, fila, ciclo, falhas reprocessadas, atividade real separada de heartbeat, diagnóstico por cliente e histórico de pausas
+- [x] Reagendar falha de transporte no final da fila, sem erro confirmado na primeira tentativa; três downloads por cliente/execução e cooldown de 30s após cinco falhas consecutivas, até três retomadas automáticas
+- [x] Preservar bytes dos blocos XLSX/líquido/cliente não localizado/período sem ficha da v5.9.12; manter fallback opcional, perfis, fences e cache/prazo de detalhes
+- [x] Aplicar migração 0037 exclusivamente com CREATE TABLE/INDEX de telemetria, sem alterar o job ativo nem dados financeiros
+- [x] Finalizar regressões de restart/orçamento/outbox, suíte completa, TypeScript/build/sintaxe/diff
+- [x] Reempacotar/uploadar ZIP completo e validar endpoint final por bytes/SHA-256; preparar checkpoint final
+- [ ] Publicar nova versão via UI/configuração WebDev; ainda não publicada nesta entrega
+- Restrição: nenhuma ação de cancelamento/retomada/importação real ou DML no job `job_1796238896529_m76323oe`. Consulta somente leitura em 02/12 às20:13 BRT: running, 3.665 clientes, 920 processados, 559 sucessos, 361 falhas, 7.939 registros; motivo atual NULL.
+- Pausa das ~19:20 BRT: motivo exato não recuperável, pois a retomada antiga apagou paused_reason. Logs locais não são logs de produção e não trazem esse job. Não atribuir a totvs_session/totvs_connection sem evidência. Nova instrumentação preserva pausas futuras, inclusive parada pelo ADM e eventos offline.
+- Compatibilidade: versão mínima permanece5.9.12 para não bloquear execução existente; pacote/links novos5.9.13. Recarregar extensão interrompe worker local, portanto usuário escolhe momento da atualização. Sem login pessoal nem teste Chrome autenticado nesta validação.
+- Revisão final: tentativa reservada e persistida antes do dispatch; reinício durante terceira chamada não permite quarta. Cooldown mantém source/pauseId e orçamento quando heartbeat de reabertura falha. Outbox durável de diagnósticos (até100, sem descarte; aplica backpressure) drena com ID/cliente originais e envelope do runId atual; não conclui job antes do ACK, pois heartbeat terminal é bloqueado. Pausas offline preservam ID/run/horário originais ao trocar plano. UI acompanha cooldown automático, não chama stopJob/ABORT nessa resposta e usa atividade real para aviso de travamento.
+- Validação final 02/12/2026: 732/732 testes em46 arquivos, TypeScript/build/sintaxe JS/diff aprovados. Blocos protegidos da v5.9.12 conferidos por hash/bytes, quatro testes de invariantes. Casos de rede/Chrome/servidor simulados em VM; nenhuma coleta no portal real.
+- ZIP final: 60.403 bytes,11 arquivos, SHA-256 `ef5ab0fce24a1a8cce4381d2902d70ccfbbc3e03f6f2eb95e8311b101db91cfc`, storage `adm-lexos-extension-v5.9.13_0aea2862.zip`. Upload verificado; endpoint do preview HTTP200/application/zip/nome5.9.13/CRC e bytes idênticos ao ZIP e storage. A notificação de deploy anterior refere-se à v5.9.12, não esta versão.
+
 ## Extensão TOTVS — instalar pacote fornecido v5.9.12
 - [x] Substituir pelos 11 arquivos do ZIP enviado pelo usuário, exatamente como estão, incluindo ícones e LEIA-ME
 - [x] Publicar o ZIP original no storage e apontar `/api/totvs-extension/download` para v5.9.12, sem reempacotar
 - [x] Atualizar nomes dos cinco links de download e versão mínima dos avisos para 5.9.12, sem alterar handlers
 - [x] Adaptar somente fixtures de versão e mocks binários dos testes existentes; preservar testes de versão legada
 - [x] Finalizar suíte completa/TypeScript/build e conferir escopo para checkpoint
-- [ ] Confirmar publicação de produção via UI/configuração WebDev
+- [x] Publicação5.9.12 confirmada pela notificação de deploy em02/12/2026, anterior à implementação5.9.13
 - Usuário informou que já corrigiu e testou a extensão. Não investigar novamente a falha nem solicitar ficha manual do TFDVI7. Nenhuma lógica do pacote reescrita; nenhum ajuste adicional de faturamento, regras financeiras, autenticação, schema, competências ou dados.
 - Pacote original: 53.258 bytes, 11 arquivos, SHA-256 `fd090028e03662846ef9ec6427b61df7b6190d497a9fb837c45eae65152ea373`. Storage `adm-lexos-extension-v5.9.12_7407b281.zip`; upload e download conferidos byte a byte. Endpoint local retornou HTTP 200, `application/zip`, nome `adm-lexos-extension-v5.9.12.zip` e exatamente os mesmos bytes.
 - Fontes do projeto continuam idênticas a cada arquivo do ZIP. Sintaxe JS, build, TypeScript final, diff e 118/118 testes focados aprovados; suíte completa final 651/651 em 43 arquivos. Testes da extensão usam rede/Chrome simulados, sem login pessoal ou importação real. Publicação de produção ainda não confirmada; ferramenta direta de deploy indisponível nesta sessão, publicação segue UI/configuração WebDev após checkpoint.

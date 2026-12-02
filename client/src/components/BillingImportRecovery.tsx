@@ -45,6 +45,59 @@ function formatDate(value: string) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "—";
 }
 
+function formatLocalTime(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "Não registrada";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString("pt-BR") : "Não registrada";
+}
+
+function pauseSourceLabel(source: string | null | undefined) {
+  switch (source) {
+    case "manual": return "Pausa manual";
+    case "network": return "Falha de conexão com o ADM";
+    case "download_network":
+    case "network_cooldown":
+    case "totvs_download_network":
+    case "totvs_network": return "Falhas de rede no download TOTVS";
+    case "timeout": return "Tempo limite de resposta excedido";
+    case "totvs_session": return "Sessão TOTVS expirada";
+    case "totvs_connection": return "Conexão com o portal TOTVS indisponível";
+    case "adm_session":
+    case "adm_token":
+    case "auth": return "Sessão do ADM indisponível";
+    case "forbidden": return "Permissão negada pelo ADM";
+    case "server_paused": return "Importação pausada no ADM";
+    case "stale_run": return "Execução desatualizada";
+    case "storage": return "Falha no armazenamento local da extensão";
+    case "worker": return "Falha na execução da extensão";
+    case "server": return "Resposta do ADM não confirmada";
+    case "legacy_upgrade": return "Importação antiga precisa de atualização";
+    case "superseded": return "Execução substituída por uma retomada";
+    default: return "Motivo de pausa";
+  }
+}
+
+function activityPhaseLabel(phase: NonNullable<BillingImportOverview["activity"]>["phase"]) {
+  switch (phase) {
+    case "pending": return "Processando pendentes";
+    case "retry_errors": return "Reprocessando falhas";
+    case "retry_network": return "Reprocessando falhas de rede/timeout";
+    case "confirming": return "Aguardando confirmação do cliente";
+    case "paused": return "Pausada";
+    case "completed": return "Concluída";
+  }
+}
+
+// Render only diagnostic fields; never expose credentials embedded in transport errors.
+function diagnosticText(value: string | null | undefined) {
+  return (value || "—")
+    .replace(/https?:\/\/[^\s<>"']+/gi, url => url.replace(/\/\/[^/@\s]+@/, "//[oculto]@").replace(/[?#].*$/, "?[oculto]"))
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [oculto]")
+    .replace(/\b(?:set-cookie|cookie|authorization|proxy-authorization)["']?\s*[:=][^\r\n]*/gi, "Credencial: [oculto]")
+    .replace(/\b(access[_-]?token|refresh[_-]?token|token|api[_-]?key|password|senha|session[_-]?id)\b["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1: [oculto]")
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[oculto]");
+}
+
 function statusMeta(status: string) {
   switch (status) {
     case "running":
@@ -143,7 +196,14 @@ export function BillingImportRecovery({
       trpc: { abortOnUnmount: true },
       refetchInterval: (query: {
         state?: { data?: BillingImportOverview | null; error?: unknown };
-      }) => (!loadTimedOut && !query.state?.error && query.state?.data?.jobId === jobId && query.state.data.status === "running" ? 2000 : false),
+      }) => {
+        const data = query.state?.data;
+        if (loadTimedOut || query.state?.error || data?.jobId !== jobId) return false;
+        const lastPause = [...(data.pauseHistory || [])].sort((a, b) => b.at - a.at)[0];
+        const cooldown = data.status === "paused" && data.reason === "totvs_download_network"
+          && lastPause?.source === "totvs_download_network" && lastPause?.autoResume === true;
+        return data.status === "running" || cooldown ? 2000 : false;
+      },
       refetchIntervalInBackground: false,
     }
   );
@@ -207,6 +267,7 @@ export function BillingImportRecovery({
     resumeBusy || resumePreparing || queryFailed || overviewQuery.isFetching;
 
   const copyVisibleCodes = async () => {
+    if (!canExport) return;
     const content = [
       "CÓDIGO\tERRO",
       ...filteredClients.map(client => `${client.code}\t${(client.error || "").replace(/[\t\r\n]+/g, " ")}`),
@@ -246,12 +307,22 @@ export function BillingImportRecovery({
   }
 
   const status = statusMeta(overview.status);
+  const activity = overview.activity;
+  const activityUnavailable = queryFailed || overview.stale;
+  const pauseHistory = [...(overview.pauseHistory || [])].sort((a, b) => b.at - a.at);
+  const latestPause = pauseHistory[0];
+  const isPaused = overview.status === "paused" || activity?.phase === "paused";
+  const currentClientName = activity?.currentClient
+    ? overview.clients.find(client => client.code === activity.currentClient)?.name
+    : null;
   const explainResume = !overview.resumable
     ? "Importação antiga sem seleção completa: não é possível identificar todos os pendentes com segurança. A retomada seletiva vale para importações iniciadas com a nova extensão."
     : unfinishedEligible === 0
       ? "Todos os clientes foram confirmados; não há pendências para retomar."
     : !overview.canResume
       ? "Você não tem permissão para retomar esta importação."
+      : queryFailed
+        ? "Estado da última consulta; não é possível confirmar se a coleta continua ativa. Atualize os detalhes antes de retomar."
       : isRunning && !overview.stale
         ? "A importação ainda está ativa. Retomada manual fica disponível se ela ficar sem atualização."
         : null;
@@ -263,7 +334,7 @@ export function BillingImportRecovery({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-medium">Detalhes da importação</h3>
             <Badge variant="outline" className={status.className}>
-              {status.label}
+              {activityUnavailable ? `${status.label} na última consulta` : status.label}
             </Badge>
             {overview.stale && (
               <Badge
@@ -303,7 +374,7 @@ export function BillingImportRecovery({
 
       {queryFailed && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-          <p>Não foi possível atualizar os detalhes. Exibindo a última consulta confirmada; retomada bloqueada até atualizar.</p>
+          <p>Não foi possível atualizar os detalhes. Exibindo a última consulta confirmada ({formatLocalTime(overviewQuery.dataUpdatedAt)}); retomada bloqueada até atualizar. Não é possível confirmar se a coleta está em execução.</p>
           <Button variant="outline" size="sm" onClick={() => { void retryDetails(); }}>Tentar novamente</Button>
         </div>
       )}
@@ -335,16 +406,59 @@ export function BillingImportRecovery({
         </div>
       </div>
 
-      {(overview.stale || overview.status === "paused") && (
+      <section aria-label="Atividade da importação" className="space-y-2 rounded-md border bg-muted/20 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium">Atividade real da coleta</h4>
+          {activity && <Badge variant="outline">{activityUnavailable ? "Última atividade informada: " : ""}{activityPhaseLabel(activity.phase)}</Badge>}
+        </div>
+        {activity ? (
+          <>
+            <dl className="grid gap-2 sm:grid-cols-2">
+              <div><dt className="text-muted-foreground">Cliente atual{activityUnavailable ? " na última consulta" : ""}</dt><dd className="font-medium">{activity.currentClient ? `${activity.currentClient}${currentClientName ? ` · ${currentClientName}` : ""}` : "Nenhum cliente informado"}</dd></div>
+              <div><dt className="text-muted-foreground">Última atividade real</dt><dd>{formatLocalTime(activity.updatedAt)}</dd></div>
+            </dl>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium tabular-nums">
+              <span>Fila {activity.queueIndex} de {activity.queueTotal}</span>
+              <span>Reprocessando falhas {activity.reprocessedFailures} de {activity.totalFailures}</span>
+              <span>Ciclo {activity.cycle}</span>
+            </div>
+            <p className="text-muted-foreground">Atividade da fila, não percentual de faturamento. Ao reprocessar falhas, a fila pode avançar sem alterar confirmados, pendentes ou falhas.</p>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{isRunning && !activityUnavailable && overview.lastHeartbeatAt ? "Heartbeat ativo; atividade por cliente indisponível (extensão v5.9.12 ou anterior)." : "Atividade por cliente indisponível nesta consulta (extensão v5.9.12 ou anterior)."} Não é possível identificar o cliente atual ou o avanço da fila apenas pelo heartbeat.</p>
+        )}
+        <p className="text-muted-foreground">Último sinal da extensão (heartbeat): {formatLocalTime(overview.lastHeartbeatAt)}. Esse sinal não representa atividade por cliente.</p>
+        {activityUnavailable && <p className="text-amber-700">Dados da última consulta; sem confirmação de atividade atual. Horários de atividade e heartbeat foram preservados.</p>}
+      </section>
+
+      {(overview.stale || isPaused) && (
         <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            {overview.reason || "Coleta pausada ou sem atualização."} Computador
-            desligado pausa coleta; clientes já confirmados permanecem seguros.
-            Reabra Chrome, faça login no TOTVS e retome.
-          </p>
+          <div className="space-y-1">
+            <p>{isPaused ? `${queryFailed ? "Pausa informada na última consulta" : "Coleta pausada"}: ${pauseSourceLabel(latestPause?.source || overview.reason)}.` : "Coleta sem atualização confirmada."}</p>
+            <p>{isPaused ? latestPause?.message || overview.reason || "Motivo não registrado para esta pausa." : "Não é possível confirmar se a extensão continua processando."}</p>
+            {isPaused && latestPause?.autoResume ? (
+              <p>Retomada automática após intervalo de espera (cooldown). {latestPause.nextRetryAt ? `Horário previsto: ${formatLocalTime(latestPause.nextRetryAt)}.` : "Horário da próxima tentativa não informado."} Agenda informada pela extensão; aguardando confirmação da retomada.</p>
+            ) : <p>Clientes já confirmados permanecem seguros. Verifique Chrome e a conexão TOTVS antes de retomar.</p>}
+          </div>
         </div>
       )}
+
+      <details className="rounded-md border p-3 text-xs">
+        <summary className="cursor-pointer font-medium">Histórico de pausas ({pauseHistory.length})</summary>
+        {pauseHistory.length > 0 ? (
+          <ol className="mt-3 space-y-3">
+            {pauseHistory.map(pause => (
+              <li key={pause.id} className="space-y-1 border-l-2 pl-3">
+                <p className="font-medium">{formatLocalTime(pause.at)} · {pauseSourceLabel(pause.source)}</p>
+                <p className="break-words">{pause.message || "Mensagem não registrada."}</p>
+                {pause.clientCode && <p>Cliente: {pause.clientCode}</p>}
+                <p className="text-muted-foreground">{pause.autoResume ? `Retomada automática prevista à época: ${formatLocalTime(pause.nextRetryAt)}.` : "Sem retomada automática registrada."}</p>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="mt-2 text-muted-foreground">Nenhuma pausa registrada. Importações antigas podem não ter histórico; motivos anteriores não foram reconstruídos.</p>}
+      </details>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 p-3">
         <div className="space-y-0.5">
@@ -443,6 +557,24 @@ export function BillingImportRecovery({
                   </TableCell>
                   <TableCell className="max-w-[360px] text-red-700">
                     {client.error || "—"}
+                    {!!client.diagnostics?.length && (
+                      <details className="mt-2 text-foreground">
+                        <summary className="cursor-pointer font-medium">Diagnóstico{client.errorKind === "network" ? " de rede" : client.errorKind === "timeout" ? " de timeout" : " técnico"} ({client.diagnostics.length})</summary>
+                        <ol className="mt-2 space-y-3">
+                          {client.diagnostics.map((diagnostic, index) => (
+                            <li key={index} className="space-y-1 break-words rounded border bg-muted/20 p-2">
+                              <p><strong>Nome:</strong> {diagnosticText(diagnostic.name)}</p>
+                              <p><strong>Mensagem:</strong> {diagnosticText(diagnostic.message)}</p>
+                              <p><strong>Etapa:</strong> {diagnosticText(diagnostic.stage)}</p>
+                              {diagnostic.transportStage && <p><strong>Etapa de transporte:</strong> {diagnosticText(diagnostic.transportStage)}</p>}
+                              <p><strong>Tentativa:</strong> {diagnostic.attempt} · <strong>Tempo decorrido:</strong> {diagnostic.elapsedMs.toLocaleString("pt-BR")} ms</p>
+                              {diagnostic.status != null && <p><strong>Status HTTP:</strong> {diagnostic.status}</p>}
+                              <p><strong>Horário:</strong> {formatLocalTime(diagnostic.at)}</p>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
                   </TableCell>
                 </TableRow>
               );
@@ -475,7 +607,7 @@ export function BillingImportRecovery({
           faturamento no período.
         </div>
       )}
-      {overview.status === "running" && (
+      {overview.status === "running" && !queryFailed && (
         <div className="flex items-center gap-2 text-xs text-blue-700">
           <Clock3 className="h-4 w-4" />
           Acompanhando atualizações a cada 2 segundos.

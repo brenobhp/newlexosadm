@@ -825,6 +825,12 @@ function ImportacaoTab() {
     // prepareResume rotates runId; old cached paused/completed progress must not finish the new run.
     if (request && request.kind !== "monitor" && !request.sawRunning && request.phase === "preparing") return;
 
+    if (progress.status === "paused" && progress.reason === "totvs_download_network" && progress.autoResume === true) {
+      if (request) request.phase = "running";
+      setGenerating(true); // Cooldown remains monitored; it is not a finished/manual pause.
+      setShowStaleWarning(false);
+      return;
+    }
     if (request) request.phase = "finished";
     setGenerating(false);
     setShowStaleWarning(false);
@@ -844,20 +850,20 @@ function ImportacaoTab() {
     }
   }, [jobProgress.data, jobProgress.dataUpdatedAt]);
 
-  // Detect stale jobs: if generating but no progress change for 2+ minutes, show warning
+  // Activity advances even when an error is reprocessed as error; heartbeat alone is not client progress.
   const [lastProgressUpdate, setLastProgressUpdate] = useState(Date.now());
   const [showStaleWarning, setShowStaleWarning] = useState(false);
   const prevProcessed = useRef(0);
 
   useEffect(() => {
     if (jobProgress.data && isGenerating) {
-      if (jobProgress.data.processedClients !== prevProcessed.current) {
+      if (jobProgress.data.processedClients !== prevProcessed.current || jobProgress.data.lastActivityAt) {
         prevProcessed.current = jobProgress.data.processedClients;
-        setLastProgressUpdate(Date.now());
+        setLastProgressUpdate(jobProgress.data.lastActivityAt || Date.now());
         setShowStaleWarning(false);
       }
     }
-  }, [jobProgress.data?.processedClients, isGenerating]);
+  }, [jobProgress.data?.processedClients, jobProgress.data?.lastActivityAt, isGenerating]);
 
   useEffect(() => {
     if (!isGenerating) return;
@@ -1009,6 +1015,15 @@ function ImportacaoTab() {
     const request = requestRef.current;
     if (!billingCallbackAccepted(request, data)) return;
     if (typeof data.jobId === "string" && data.jobId) { request!.jobId = data.jobId; setTrackedJob(data.jobId); }
+    if (data.paused === true && data.authSource === "totvs_download_network") {
+      request!.phase = data.autoResume === true ? "running" : "finished";
+      setGenerating(data.autoResume === true);
+      setShowStaleWarning(false);
+      refreshJobDetails();
+      if (data.autoResume === true) toast.info("Download TOTVS em espera de rede. Retomada automática será acompanhada nesta tela.");
+      else toast.warning("Limite de retomadas automáticas atingido. Verifique o portal e retome manualmente.");
+      return; // Never turn an expected cooldown into fallbackStop/manual cancellation.
+    }
     if (data.success === false) {
       request!.phase = "finished";
       setGenerating(false);
@@ -1473,7 +1488,7 @@ function ImportacaoTab() {
               <a href={BILLING_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="underline font-medium">
                 Abrir Portal de Suporte TOTVS
               </a>
-              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.12.zip" className="underline font-medium">Baixar extensão atualizada</a></>}
+              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.13.zip" className="underline font-medium">Baixar extensão v5.9.13</a></>}
             </div>
           </div>
         )}
@@ -1725,11 +1740,11 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.12.zip"
+                    download="adm-lexos-extension-v5.9.13.zip"
                     className="text-xs text-primary underline hover:no-underline"
-                    onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
+                    onClick={() => toast.info("Download iniciado. Recarregar a extensão interrompe o worker local; escolha o momento da atualização se houver importação em execução.")}
                   >
-                    Baixar extensão (.zip)
+                    Baixar extensão v5.9.13 (.zip)
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
                     Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)

@@ -41,6 +41,7 @@ function harness(options: { stored?: any; fetch?: any; get?: any; download?: any
     if (url.includes('create-job')) return response({ success: true, jobId: body.jobId, runId: body.runId });
     if (url.includes('complete-job')) return response({ success: true, status: body.paused ? 'paused' : 'completed', pendingCount: 0 });
     if (url.includes('receive-results')) return response({ success: true, confirmed: true, status: 'success' });
+    if (url.includes('/heartbeat')) return response({ success: true, status: 'running' });
     if (url.includes('job-state')) return response({ runId: storage.ba360_job_state.runId, status: 'running', clients: [{ code: 'T1', status: 'pending' }] });
     if (url.includes('createCustomerSession')) return response({ content: 'SUCCESS' });
     if (url.includes('generateBillingReport')) return response('<?xml version="1.0"?><Workbook><Worksheet><Table></Table></Worksheet></Workbook>', 200,
@@ -270,6 +271,7 @@ describe('Worker billing cancellation and durable restart', () => {
       if (url.includes('getCurrent')) return identity();
       if (url.includes('create-job')) { const b = JSON.parse(opts.body); return response({ success: true, jobId: b.jobId, runId: b.runId }); }
       if (url.includes('complete-job')) return response({ success: true, status: 'paused' });
+      if (url.includes('/heartbeat')) return response({ success: true, status: 'running' });
       return reply;
     });
     expect(await h.message({ type: 'GENERATE_BATCH_WITH_CONFIG', requestId: 'many', clients: Array.from({ length: 3000 }, (_, i) => `T${i}`), dateFrom: '20260901', dateTo: '20260930' })).toMatchObject({ paused: true, authSource: 'totvs_session' });
@@ -381,5 +383,174 @@ describe('Worker billing cancellation and durable restart', () => {
     expect(await stopping).toMatchObject({ status: 'paused' });
     await running;
     expect(await h.message({ type: 'GET_CURRENT_JOB_ID', requestId: 'request1' })).toMatchObject({ jobId: null });
+  });
+});
+
+describe('Worker v5.9.13 download diagnostics and invariants', () => {
+  it('defers rejected download immediately, preserving original name/message and timing', async () => {
+    const h = harness({ download: null, fetch: vi.fn(async (url: string) => {
+      if (url.includes('createCustomerSession')) return response({ content: 'SUCCESS' });
+      return new Promise((_resolve, reject) => setTimeout(() => reject(new TypeError('Failed to fetch')), 17));
+    }) });
+    const pending = h.evaluate("downloadForClient('T1','20261101','20261130',3)");
+    await vi.advanceTimersByTimeAsync(517);
+    expect(await pending).toMatchObject({ success: false, errorKind: 'network', retryable: true,
+      diagnostics: [{ name: 'TypeError', message: 'Failed to fetch', stage: 'download', attempt: 1, elapsedMs: 17, transportStage: 'headers' }] });
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('identifies rejected body separately from headers, including HTTP status', async () => {
+    const h = harness({ download: null, fetch: vi.fn(async (url: string) => url.includes('createCustomerSession')
+      ? response({ content: 'SUCCESS' })
+      : response('', 200, { arrayBuffer: async () => { throw new TypeError('Body stream truncated'); } })) });
+    const pending = h.evaluate("downloadForClient('T1','20261101','20261130',3)");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await pending).toMatchObject({ success: false, errorKind: 'network', diagnostics: [
+      { name: 'TypeError', message: 'Body stream truncated', stage: 'download', attempt: 1, transportStage: 'body', status: 200 },
+    ] });
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['headers', 'body'])('bounds stalled download %s to 60s without classifying logout', async stage => {
+    const h = harness({ download: null, fetch: vi.fn(async (url: string) => {
+      if (url.includes('createCustomerSession')) return response({ content: 'SUCCESS' });
+      return stage === 'headers' ? new Promise(() => {}) : response('', 200, { arrayBuffer: () => new Promise(() => {}) });
+    }) });
+    const pending = h.evaluate("downloadForClient('T1','20261101','20261130',3)");
+    await vi.advanceTimersByTimeAsync(60500);
+    const result = await pending;
+    expect(result).toMatchObject({ success: false, errorKind: 'timeout', retryable: true,
+      diagnostics: [{ name: 'TimeoutError', stage: 'download', transportStage: stage, attempt: 1, elapsedMs: 60000 }] });
+    expect(result.expired).toBeUndefined();
+    expect(result.sessionFailed).toBeUndefined();
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps no-report HTTP500/400 at one short retry and not a network defer', async () => {
+    const h = harness({ download: null, fetch: vi.fn(async (url: string) => url.includes('createCustomerSession')
+      ? response({ content: 'SUCCESS' })
+      : response('Erro ao processar o download: HTTP Status Code (400)', 500, { headers: new Headers({ 'content-type': 'text/plain' }) })) });
+    const pending = h.evaluate("downloadForClient('T1','20261101','20261130',3)");
+    await vi.advanceTimersByTimeAsync(2500);
+    const result = await pending;
+    expect(result).toMatchObject({ success: false, retryable: false,
+      error: 'TOTVS não gerou ficha para o período (sem faturamento no período ou período recusado pelo portal).' });
+    expect(result.errorKind).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps HTTP500 Cliente não localizado individual after positive getCurrent', async () => {
+    const h = harness({ download: null, fetch: vi.fn(async (url: string) => url.includes('getCurrent') ? identity()
+      : response({ content: 'ERROR', message: { type: 'ERROR', message: 'Cliente não localizado' } }, 500)) });
+    const result = await h.evaluate("downloadForClient('MISSING','20261101','20261130',3)");
+    expect(result).toEqual({ success: false, clientFailed: true, error: 'Cliente não localizado' });
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(h.fetch.mock.calls.some(([url]: any) => url.includes('generateBillingReport'))).toBe(false);
+  });
+
+  it('scrubs URL/Bearer/JSON token/cookie and bounds diagnostic text', () => {
+    const h = harness();
+    h.context.fixtureError = new TypeError('Failed to fetch https://example.test/private Bearer BEARER_SECRET\n{"token":"JSON_SECRET"}\nCookie: sid=COOKIE_SECRET; other=OTHER_SECRET\n' + 'x'.repeat(800));
+    const diag = h.evaluate("billingTransportDiagnostic(fixtureError, 'download', 1, Date.now())");
+    expect(diag.name).toBe('TypeError');
+    expect(diag.message.length).toBeLessThanOrEqual(400);
+    expect(diag.message).not.toMatch(/URL_SECRET|BEARER_SECRET|JSON_SECRET|COOKIE_SECRET|OTHER_SECRET|example\.test/);
+    expect(diag.message).toContain('Failed to fetch');
+  });
+
+  it('exposes only whitelisted activity without internal credentials', async () => {
+    const h = harness({ stored: { ba360_job_state: manualState({ activity: {
+      currentClient: 'T1', phase: 'retry_errors', queueIndex: 3, queueTotal: 10,
+      reprocessedFailures: 4, totalFailures: 6, cycle: 2, updatedAt: Date.now(), token: 'PRIVATE', diagnostics: ['PRIVATE'],
+    } }) } });
+    const status = await h.message({ type: 'GET_STATUS' });
+    expect(status.activity).toEqual({ currentClient: 'T1', phase: 'retry_errors', queueIndex: 3, queueTotal: 10,
+      reprocessedFailures: 4, totalFailures: 6, cycle: 2, updatedAt: Date.now() });
+    expect(JSON.stringify(status)).not.toContain('PRIVATE');
+  });
+
+  it('manual pause emits stable pauseId and readable message', async () => {
+    const h = harness({ stored: { ba360_job_state: manualState() } });
+    await h.message({ type: 'ABORT_GENERATION', jobId: 'job-old', requestId: 'old' });
+    const first = h.fetch.mock.calls.filter(([url]: any) => url.includes('complete-job')).map(([, opts]: any) => JSON.parse(opts.body));
+    expect(first[0]).toMatchObject({ reason: 'manual', message: 'Importação interrompida pelo usuário.', autoResume: false });
+    expect(first[0].pauseId).toBeTypeOf('string');
+    await h.message({ type: 'ABORT_GENERATION', jobId: 'job-old', requestId: 'old' });
+    const second = h.fetch.mock.calls.filter(([url]: any) => url.includes('complete-job')).map(([, opts]: any) => JSON.parse(opts.body));
+    expect(second[1].pauseId).toBe(first[0].pauseId);
+  });
+
+  it('resumes TOTVS download cooldown after worker restart, using same runId and preserved retry counts', async () => {
+    const clients = ['T1', 'T2', 'T3', 'T4', 'T5'];
+    const failed = harness({ download: vi.fn(async () => ({ success: false, retryable: true, errorKind: 'network', error: 'Falha de rede no download TOTVS.' })) });
+    const firstRun = failed.message({ type: 'GENERATE_BATCH_WITH_CONFIG', requestId: 'cooldown', clients,
+      dateFrom: '20261101', dateTo: '20261130', useFallback: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await firstRun).toMatchObject({ paused: true, authSource: 'totvs_download_network' });
+    expect(failed.download).toHaveBeenCalledTimes(5);
+    expect(failed.fetch.mock.calls.some(([url]: any) => url.includes('receive-results'))).toBe(false);
+    const snapshot = structuredClone(failed.storage);
+    const saved = snapshot.ba360_job_state;
+    expect(saved.pause).toMatchObject({ source: 'totvs_download_network', autoResume: true });
+    expect(saved.downloadRetryCounts).toEqual(Object.fromEntries(clients.map(code => [code, 1])));
+    const resumed = harness({ stored: snapshot });
+    const original = resumed.fetch.getMockImplementation()!;
+    resumed.fetch.mockImplementation(async (url: string, opts: any) => url.includes('job-state')
+      ? response({ runId: saved.runId, status: 'running', clients: clients.map(code => ({ code, status: 'pending' })),
+        successCount: 0, errorCount: 0, pendingCount: 5, totalClients: 5, totalRecords: 0 })
+      : original(url, opts));
+    await resumed.alarm(); await flush();
+    expect(resumed.download).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30000);
+    await resumed.alarm(); await flush();
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(resumed.download).toHaveBeenCalledTimes(5);
+    const heartbeats = resumed.fetch.mock.calls.filter(([url]: any) => url.includes('/heartbeat')).map(([, opts]: any) => JSON.parse(opts.body));
+    expect(heartbeats.some((body: any) => body.autoResume === true && body.runId === saved.runId)).toBe(true);
+    const completed = resumed.writes.map(write => write.ba360_job_state).filter(state => state?.activity?.phase === 'completed').at(-1);
+    expect(completed?.runId).toBe(saved.runId);
+    expect(completed?.downloadRetryCounts).toEqual(Object.fromEntries(clients.map(code => [code, 2])));
+    expect(completed).toMatchObject({ activity: { phase: 'completed' }, successCount: 5, errorCount: 0 });
+    expect(resumed.storage.ba360_job_state).toBeUndefined();
+  });
+
+  it('explicit new plan preserves same-job pause outbox and original run identity', async () => {
+    const pause = { id: 'offline-pause', runId: 'run-old', source: 'network', message: 'ADM offline', at: Date.now() - 1000, autoResume: true };
+    const h = harness({ stored: { ba360_job_state: manualState({ pendingPauseHistory: [pause], pauseHistory: [pause] }) } });
+    const resumed = h.resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await resumed).toMatchObject({ success: true });
+    const heartbeats = h.fetch.mock.calls.filter(([url]: any) => url.includes('/heartbeat')).map(([, opts]: any) => JSON.parse(opts.body));
+    expect(heartbeats.some((body: any) => body.runId === 'new-run' && body.pauseHistory?.some((event: any) => event.id === pause.id && event.runId === 'run-old'))).toBe(true);
+  });
+
+  it('explicit new plan drains same-job diagnostic outbox through the current run fence', async () => {
+    const diagnostic = { jobId: 'job-old', runId: 'run-old', clientCode: 'T1', diagnosticId: 'offline-diagnostic', errorKind: 'network',
+      diagnostics: [{ name: 'TypeError', message: 'Failed to fetch', stage: 'download', attempt: 1, elapsedMs: 180, at: Date.now() - 1000 }] };
+    const h = harness({ stored: { ba360_job_state: manualState({ pendingDiagnostics: [diagnostic] }) } });
+    const normal = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, options: any) => {
+      const body = options?.body?.startsWith('{') ? JSON.parse(options.body) : {};
+      if (url.includes('/heartbeat') && body.runId !== 'new-run') return response({ error: 'runId obsoleto' }, 409);
+      return normal(url, options);
+    });
+    const resumed = h.resume(); await vi.advanceTimersByTimeAsync(1000);
+    expect(await resumed).toMatchObject({ success: true });
+    const heartbeats = h.fetch.mock.calls.filter(([url]: any) => url.includes('/heartbeat')).map(([, opts]: any) => JSON.parse(opts.body));
+    expect(heartbeats.find((body: any) => body.diagnosticId === diagnostic.diagnosticId)).toMatchObject({
+      jobId: 'job-old', runId: 'new-run', clientCode: 'T1', diagnosticId: diagnostic.diagnosticId });
+    expect(h.storage.ba360_job_state).toBeUndefined();
+  });
+
+  it('explicit plan never transfers an offline pause from a different job', async () => {
+    const pause = { id: 'foreign-pause', runId: 'foreign-run', source: 'network', message: 'Outro job', at: Date.now() - 1000, autoResume: true };
+    const h = harness({ stored: { ba360_job_state: manualState({ jobId: 'foreign-job', pendingPauseHistory: [pause], pauseHistory: [pause] }) } });
+    const resumed = h.resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await resumed).toMatchObject({ success: true });
+    const bodies = h.fetch.mock.calls.filter(([, opts]: any) => opts?.body?.startsWith('{')).map(([, opts]: any) => JSON.parse(opts.body));
+    expect(JSON.stringify(bodies)).not.toContain(pause.id);
   });
 });

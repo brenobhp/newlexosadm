@@ -12,9 +12,9 @@ function state(extra: Record<string, any> = {}) {
 function harness(extra: Record<string, any> = {}) {
   const saves: any[] = [];
   const deps = {
-    fetch: vi.fn(async (url: string) => url.includes("receive-results")
-      ? json({ success: true, confirmed: true, status: "success" })
-      : json({ success: true, status: "completed", pendingCount: 0 })),
+    fetch: vi.fn(async (url: string) => url.includes("heartbeat") ? json({ success: true, status: "running" })
+      : url.includes("receive-results") ? json({ success: true, confirmed: true, status: "success" })
+        : json({ success: true, status: "completed", pendingCount: 0 })),
     getConfig: vi.fn(async () => ({ token: "dummy", appUrl: "https://adm.test" })),
     saveState: vi.fn(async (value: any) => { saves.push(JSON.parse(JSON.stringify(value))); }),
     clearState: vi.fn(async () => {}),
@@ -48,6 +48,7 @@ describe("Billing runner cancellation", () => {
   it("cancela fetch pendente sem tentar de novo e mantém payload não confirmado", async () => {
     const started = deferred<void>();
     const h = harness({ fetch: vi.fn((url: string, options: any) => {
+      if (url.includes("heartbeat")) return Promise.resolve(json({ success: true, status: "running" }));
       if (url.includes("complete-job")) return Promise.resolve(json({ success: true, status: "paused" }));
       started.resolve();
       return new Promise((_resolve, reject) => options.signal.addEventListener("abort", () => reject(new DOMException("cancel", "AbortError"))));
@@ -63,7 +64,8 @@ describe("Billing runner cancellation", () => {
   it("interrompe backoff ADM sem aguardar sleep nem novas retentativas", async () => {
     const sleeping = deferred<void>();
     const h = harness({ sleep: vi.fn(() => { sleeping.resolve(); return new Promise(() => {}); }),
-      fetch: vi.fn(async (url: string) => url.includes("complete-job") ? json({ success: true, status: "paused" }) : json({}, 503)) });
+      fetch: vi.fn(async (url: string) => url.includes("heartbeat") ? json({ success: true, status: "running" })
+        : url.includes("complete-job") ? json({ success: true, status: "paused" }) : json({}, 503)) });
     const s = state(); const run = h.runner.run(s);
     await sleeping.promise; h.runner.cancel();
     await expect(run).resolves.toMatchObject({ paused: true, aborted: true });
@@ -97,6 +99,7 @@ describe("Billing runner cancellation", () => {
   it("ACK válido que chega junto da parada é contado uma vez e não reativa execução", async () => {
     const started = deferred<void>(); const ack = deferred<Response>();
     const h = harness({ fetch: vi.fn((url: string) => {
+      if (url.includes("heartbeat")) return Promise.resolve(json({ success: true, status: "running" }));
       if (url.includes("receive-results")) { started.resolve(); return ack.promise; }
       return Promise.resolve(json({ success: true, status: "paused" }));
     }) });
@@ -114,7 +117,7 @@ describe("Billing runner cancellation", () => {
     await expect(h.runner.run(s)).resolves.toMatchObject({ paused: true });
     expect(h.deps.download).toHaveBeenCalledOnce(); expect(h.deps.fallback).not.toHaveBeenCalled();
     expect(s.index).toBe(0); expect(s.errorCount).toBe(0); expect(s.pause.autoResume).toBe(false);
-    expect(h.deps.fetch.mock.calls.every(([url]: any) => url.includes("complete-job"))).toBe(true);
+    expect(h.deps.fetch.mock.calls.every(([url]: any) => url.includes("complete-job") || url.includes("heartbeat"))).toBe(true);
   });
 
   it("nova execução só remove cancelamento explicitamente depois da anterior encerrar", async () => {
@@ -146,21 +149,22 @@ describe("Billing runner cancellation", () => {
   it("heartbeat não sobrepõe requisições e resposta antiga não cancela próxima execução", async () => {
     const download1 = deferred<any>(); const download2 = deferred<any>(); const heartbeat = deferred<Response>();
     const firstStarted = deferred<void>(); const secondStarted = deferred<void>(); const heartbeatStarted = deferred<void>();
-    let count = 0;
+    let count = 0; let heartbeatCount = 0;
     const h = harness({
       download: vi.fn(() => {
         if (++count === 1) { firstStarted.resolve(); return download1.promise; }
         secondStarted.resolve(); return download2.promise;
       }),
       fetch: vi.fn((url: string) => {
-        if (url.includes("heartbeat")) { heartbeatStarted.resolve(); return heartbeat.promise; }
+        if (url.includes("heartbeat") && ++heartbeatCount === 2) { heartbeatStarted.resolve(); return heartbeat.promise; }
+        if (url.includes("heartbeat")) return Promise.resolve(json({ success: true, status: "running" }));
         return Promise.resolve(url.includes("receive-results") ? json({ success: true, confirmed: true, status: "success" })
           : json({ success: true, status: "completed", pendingCount: 0 }));
       }),
     });
     const first = h.runner.run(state()); await firstStarted.promise;
     const tick = h.deps.setInterval.mock.calls[0][0]; tick(); await heartbeatStarted.promise; tick();
-    expect(h.deps.fetch.mock.calls.filter(([url]: any) => url.includes("heartbeat"))).toHaveLength(1);
+    expect(h.deps.fetch.mock.calls.filter(([url]: any) => url.includes("heartbeat"))).toHaveLength(2);
     download1.resolve({ success: true, rows: [] }); await first;
     const second = h.runner.run(state({ jobId: "job2" })); await secondStarted.promise;
     heartbeat.resolve(json({}, 403));

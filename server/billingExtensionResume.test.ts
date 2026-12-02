@@ -39,36 +39,41 @@ describe("Billing worker durable resume", () => {
   });
 
   it("rede falha três vezes: mantém índice e payload sem concluir nem apagar estado", async () => {
-    const h = harness({ fetch: vi.fn(async () => { throw new Error("offline"); }) });
+    const h = harness({ fetch: vi.fn(async (url: string) => {
+      if (url.includes("heartbeat")) return response({ success: true, status: "running" });
+      throw new Error("offline");
+    }) });
     const s = state();
     const result = await h.runner.run(s);
     expect(result).toMatchObject({ paused: true, authSource: "network" });
     expect(s.index).toBe(0);
     expect(s.inFlight.clientCode).toBe("T1");
     expect(s.pause.autoResume).toBe(true);
-    expect(h.deps.fetch).toHaveBeenCalledTimes(3);
+    expect(h.deps.fetch.mock.calls.filter(([url]: any) => url.includes("receive-results"))).toHaveLength(3);
     expect(h.deps.clearState).not.toHaveBeenCalled();
   });
 
   it("reabre worker: reenvia payload pendente antes de baixar novamente", async () => {
     const s = state({ inFlight: { clientCode: "T1", records: [{ PRODUTO: "HUB" }], error: null } });
     const h = harness({ fetch: vi.fn(async (url: string) => {
+      if (url.includes("heartbeat")) return response({ success: true, status: "running" });
       if (url.includes("job-state")) return response({ runId: "run1", status: "running", clients: [{ code: "T1", status: "pending" }], successCount: 0, errorCount: 0 });
       if (url.includes("receive-results")) return response({ success: true, confirmed: true, status: "success" });
       return response({ success: true, status: "completed", pendingCount: 0, errorCount: 0 });
     }) });
     await expect(h.runner.run(s, { reconcile: true })).resolves.toMatchObject({ success: true });
     expect(h.deps.download).not.toHaveBeenCalled();
-    expect(h.deps.fetch.mock.calls.map(([url]: any) => url)).toEqual([
+    expect(h.deps.fetch.mock.calls.map(([url]: any) => url).filter((url: string) => !url.includes("heartbeat"))).toEqual([
       "https://adm.test/api/totvs-extension/job-state?jobId=job1",
       "https://adm.test/api/totvs-extension/receive-results",
       "https://adm.test/api/totvs-extension/complete-job",
     ]);
   });
 
-  it("ACK perdido mas servidor confirmou: não reenvia nem baixa cliente confirmado", async () => {
+  it("ACK perdido mas servidor confirmou: replay idempotente fixado sem baixar cliente confirmado", async () => {
     const s = state({ clients: ["T1", "T2"], totalClients: 2, inFlight: { clientCode: "T1", records: [], error: null } });
     const h = harness({ fetch: vi.fn(async (url: string) => {
+      if (url.includes("heartbeat")) return response({ success: true, status: "running" });
       if (url.includes("job-state")) return response({ runId: "run1", status: "running", clients: [{ code: "T1", status: "success" }, { code: "T2", status: "pending" }], successCount: 1, errorCount: 0 });
       if (url.includes("receive-results")) return response({ success: true, confirmed: true, status: "success" });
       return response({ success: true, status: "completed", pendingCount: 0, successCount: 2, errorCount: 0 });
@@ -77,7 +82,8 @@ describe("Billing worker durable resume", () => {
     expect(result.successCount).toBe(2);
     expect(h.deps.download.mock.calls.map(([code]: any) => code)).toEqual(["T2"]);
     const sends = h.deps.fetch.mock.calls.filter(([url]: any) => url.includes("receive-results"));
-    expect(JSON.parse(sends[0][1].body).clientCode).toBe("T2");
+    expect(sends.map(([, options]: any) => JSON.parse(options.body).clientCode)).toEqual(["T1", "T2"]);
+    expect(s.successCount).toBe(2);
   });
 
   it("401 do ADM pausa e mantém o payload sem concluir", async () => {
@@ -94,7 +100,8 @@ describe("Billing worker durable resume", () => {
     const s = state();
     await expect(h.runner.run(s)).resolves.toMatchObject({ paused: true, authSource: "totvs_session" });
     expect(h.deps.fetch.mock.calls.some(([url]: any) => url.includes("receive-results"))).toBe(false);
-    expect(JSON.parse(h.deps.fetch.mock.calls[0][1].body)).toMatchObject({ paused: true, reason: "totvs_session" });
+    const complete = h.deps.fetch.mock.calls.find(([url]: any) => url.includes("complete-job"));
+    expect(JSON.parse(complete![1].body)).toMatchObject({ paused: true, reason: "totvs_session" });
     expect(h.deps.clearState).not.toHaveBeenCalled();
   });
 
@@ -102,7 +109,8 @@ describe("Billing worker durable resume", () => {
     const h = harness({ download: vi.fn(async () => ({ success: true, rows: [] })) });
     const s = state();
     await expect(h.runner.run(s)).resolves.toMatchObject({ success: true });
-    expect(JSON.parse(h.deps.fetch.mock.calls[0][1].body)).toMatchObject({ records: [], error: null });
+    const send = h.deps.fetch.mock.calls.find(([url]: any) => url.includes("receive-results"));
+    expect(JSON.parse(send![1].body)).toMatchObject({ records: [], error: null });
     expect(s.successCount).toBe(1);
   });
 
@@ -138,6 +146,7 @@ describe("Billing worker durable resume", () => {
 
   it("repetir somente erros não amplia seleção aos demais pendentes", async () => {
     const h = harness({ fetch: vi.fn(async (url: string) => {
+      if (url.includes("heartbeat")) return response({ success: true, status: "running" });
       if (url.includes("job-state")) return response({ runId: "run1", status: "running", clients: [{ code: "T1", status: "error" }, { code: "T2", status: "pending" }] });
       if (url.includes("receive-results")) return response({ success: true, confirmed: true, status: "success" });
       return response({ success: true, status: "paused", pendingCount: 1 });

@@ -14,8 +14,11 @@ import { eq, and, sql, desc, gte, lte, like, or, inArray } from "drizzle-orm";
 import { getFaturamentoActivityMatrix } from "./faturamentoMatrix";
 import { getMrrActivityMatrix } from "./mrrMatrix";
 import { getCancelledClientsReport } from "./cancelledClientsReport";
-import { appendBillingLedgerResults, createResumableBillingJob, finishBillingJob, getBillingImportOverview, getBillingJob, prepareBillingResume } from "./billingImportLedger";
+import { appendBillingLedgerResults, createResumableBillingJob, finishBillingJob, getBillingImportOverview, getBillingJob, prepareBillingResume, stopBillingJobManually } from "./billingImportLedger";
 import { totvsJobClients } from "../drizzle/schema";
+import type { BillingResultMetadata } from "../shared/billingImport";
+import type { BillingFinishOptions } from "./billingTelemetry";
+import { readBillingTelemetry } from "./billingTelemetry";
 
 // Admin-only procedure (replaces single-email restriction)
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -61,10 +64,11 @@ export async function appendJobResults(
   dateFrom: string,
   dateTo: string,
   isRetry: boolean = false,
-  runId?: string
+  runId?: string,
+  metadata?: BillingResultMetadata
 ) {
   const job = await getBillingJob(jobId, userId);
-  if (job.resumable) return appendBillingLedgerResults(userId, jobId, clientCode, records, error, runId);
+  if (job.resumable) return appendBillingLedgerResults(userId, jobId, clientCode, records, error, runId, metadata);
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível" });
 
@@ -209,7 +213,7 @@ export async function appendJobResults(
   }
 }
 
-export async function completeJob(userId: number, jobId: string, options?: { paused?: boolean; aborted?: boolean; reason?: string; runId?: string }) {
+export async function completeJob(userId: number, jobId: string, options?: BillingFinishOptions) {
   const job = await getBillingJob(jobId, userId);
   if (job.resumable || options?.paused || options?.aborted) return finishBillingJob(userId, jobId, options);
   const db = await getDb();
@@ -595,9 +599,17 @@ export const totvsRouter = router({
         estimatedRemaining = Math.round(avgTimePerClient * (total - processed));
       }
 
+      const telemetry = await readBillingTelemetry(db, job.id, false);
+      const activity = telemetry.activity?.runId === (job.runId || "") ? telemetry.activity : null;
+      const latestPause = telemetry.pauseHistory.at(-1);
       return {
         jobId: job.id,
         status: job.status,
+        reason: job.pausedReason,
+        autoResume: job.status === "paused" && job.pausedReason === "totvs_download_network"
+          && latestPause?.source === "totvs_download_network" && latestPause?.autoResume === true,
+        lastActivityAt: activity?.updatedAt ?? null,
+        lastHeartbeatAt: job.lastHeartbeatAt,
         totalClients: job.totalClients,
         processedClients: job.processedClients,
         successCount: job.successCount,
@@ -637,17 +649,7 @@ export const totvsRouter = router({
   // Stop a running job
   stopJob: adminProcedure
     .input(z.object({ jobId: z.string() }))
-    .mutation(async ({ input }) => {
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-
-      await db
-        .update(totvsJobs)
-        .set({ status: "paused", pausedReason: "manual", runId: null })
-        .where(eq(totvsJobs.id, input.jobId));
-
-      return { success: true };
-    }),
+    .mutation(({ input }) => stopBillingJobManually(input.jobId)),
 
   // Get the latest active (running) job so the frontend can reattach after navigation
   getActiveJob: adminProcedure.query(async () => {

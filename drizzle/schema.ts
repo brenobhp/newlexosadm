@@ -396,6 +396,18 @@ export const totvsJobClients = mysqlTable("totvs_job_clients", {
   index("idx_totvs_job_client_status").on(table.jobId, table.status),
 ]);
 
+/** Optional v5.9.13 telemetry; never changes financial data or ledger status. */
+export const totvsJobEvents = mysqlTable("totvs_job_events", {
+  eventId: varchar("event_id", { length: 100 }).primaryKey(),
+  jobId: varchar("job_id", { length: 50 }).notNull(),
+  runId: varchar("run_id", { length: 80 }).notNull(),
+  type: varchar("type", { length: 20 }).notNull(),
+  payloadJson: text("payload_json").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+}, table => [
+  index("idx_totvs_job_events_job_type_time").on(table.jobId, table.type, table.createdAt),
+]);
+
 /**
  * Inconsistências detectadas por cliente (ex: "Cliente não localizado no TOTVS")
  * Upsert por (codigo_t, type) — uma inconsistência por tipo por cliente.

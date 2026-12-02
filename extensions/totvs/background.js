@@ -1,5 +1,10 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.12)
+ * ADM Lexos — TOTVS Extension Background (v5.9.13)
+ *
+ * v5.9.13 CHANGES:
+ * - Retomada prioriza pendentes; rede/timeout voltam ao fim da fila com orçamento durável.
+ * - Diagnóstico de transporte preserva name/message/etapa/tentativa/ms, sem credenciais.
+ * - Atividade real, ACK autoritativo, cooldown de rede e IDs estáveis de pausa.
  *
  * v5.9.12 CHANGES:
  * - Ficha de faturamento em XLSX: o portal TOTVS passou a devolver generateBillingReportPlatDig
@@ -128,7 +133,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     // Check if there's a running job that needs resuming
     const state = await getJobState();
     const canAutoResumeBilling = state?.type === 'faturamento' && state.status === 'paused'
-      && state.pause?.source === 'network' && state.pause?.autoResume === true
+      && ['network', 'totvs_download_network'].includes(state.pause?.source) && state.pause?.autoResume === true
       && Number(state.pause?.nextRetryAt || 0) <= Date.now();
     if (state && (state.status === 'running' || (state.type === 'faturamento' && state.status === 'preparing') || canAutoResumeBilling)) {
       if (state.type === 'faturamento' && !faturamentoRunning) {
@@ -164,10 +169,31 @@ function billingStorageWrite(operation) {
 }
 
 function manualBillingPause(state) {
+  const previous = state.pause?.source === 'manual' ? state.pause : null;
+  const pauseId = previous?.pauseId || previous?.id || makeRunId();
   state.status = 'paused';
-  state.pause = { source: 'manual', reason: 'Importação interrompida pelo usuário.',
-    autoResume: false, nextRetryAt: null, at: Date.now() };
+  state.pause = { id: pauseId, pauseId, source: 'manual', reason: 'Importação interrompida pelo usuário.',
+    autoResume: false, nextRetryAt: null, at: previous?.at || Date.now() };
+  if (state.activity) state.activity = { ...state.activity, phase: 'paused', updatedAt: Date.now() };
   return state;
+}
+
+function billingPublicActivity(state) {
+  const activity = state?.type === 'faturamento' ? state.activity : null;
+  if (!activity || !['pending', 'retry_errors', 'retry_network', 'confirming', 'paused', 'completed'].includes(activity.phase)) return null;
+  const safeNumber = value => Number.isFinite(Number(value)) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(Number(value)))) : 0;
+  const code = normalizeClientCode(activity.currentClient);
+  return { currentClient: /^[A-Z0-9._-]{1,60}$/.test(code) ? code : null, phase: activity.phase,
+    queueIndex: safeNumber(activity.queueIndex), queueTotal: safeNumber(activity.queueTotal),
+    reprocessedFailures: safeNumber(activity.reprocessedFailures), totalFailures: safeNumber(activity.totalFailures),
+    cycle: safeNumber(activity.cycle), updatedAt: safeNumber(activity.updatedAt) };
+}
+
+function billingPauseMetadata(state) {
+  const pause = state.pause || {};
+  return { pauseId: pause.pauseId || pause.id || (pause.pauseId = pause.id = makeRunId()), message: billingDiagnosticText(pause.reason || pause.message),
+    autoResume: pause.autoResume === true, nextRetryAt: pause.nextRetryAt || null,
+    clientCode: billingPublicActivity(state)?.currentClient || null, activity: billingPublicActivity(state) || undefined };
 }
 
 async function saveJobState(state) {
@@ -181,6 +207,15 @@ async function saveJobState(state) {
         state.pause.autoResume = false;
         state.pause.nextRetryAt = null;
         state.pause.reason = 'Tentativas automáticas esgotadas. Verifique a conexão e retome pelo ADM.';
+      }
+      if (state.pause?.source === 'totvs_download_network' && Number(state.downloadNetworkResumeAttempts || 0) >= 3) {
+        state.pause.autoResume = false;
+        state.pause.nextRetryAt = null;
+        state.pause.reason = 'Três ciclos automáticos de rede TOTVS esgotados. Verifique o portal e retome pelo ADM.';
+      }
+      if (state.pause) {
+        state.pause.pauseId = state.pause.pauseId || state.pause.id || makeRunId();
+        state.pause.id = state.pause.pauseId;
       }
       return writeJobState(state);
     });
@@ -456,6 +491,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           isRunning: faturamentoRunning || contratosRunning || clientesRunning || contatosRunning,
           abortRequested: faturamentoAbort || contratosAbort || clientesAbort || contatosAbort,
           empoderaAuth: !!(empoderaAuthState.hasAuthorization || empoderaAuthState.hasToken),
+          activity: billingPublicActivity(state),
         });
       });
       return true;
@@ -618,7 +654,7 @@ async function recoverEmpoderaAuth() {
     return { hasAuth, hasAuthorization, hasToken, hasTab: true,
       authSource: empoderaAuthState.authSource, version: response?.version || null,
       headersCount: Number(response?.headersCount || 0),
-      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.12, recarregue o Empodera e verifique a conexão.' };
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.13, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }
@@ -957,7 +993,7 @@ async function fetchContratosCliente(code) {
   return rows;
 }
 
-// ========== FATURAMENTO JOB (ledger v5.9.12) ==========
+// ========== FATURAMENTO JOB (ledger v5.9.13) ==========
 function getFaturamentoRunner() {
   if (faturamentoRunner) return faturamentoRunner;
   if (!self.BA360BillingRunner || typeof self.BA360BillingRunner.create !== 'function') {
@@ -1078,7 +1114,7 @@ async function abortFaturamento(msg) {
   if (target && state.jobId && state.runId) {
     const result = await getFaturamentoRunner().request(state, '/api/totvs-extension/complete-job', {
       method: 'POST', allowOnAbort: true, maxAttempts: 1, timeoutMs: 5000,
-      body: { jobId: state.jobId, runId: state.runId, paused: true, aborted: true, reason: 'manual' }
+      body: { jobId: state.jobId, runId: state.runId, paused: true, aborted: true, reason: 'manual', ...billingPauseMetadata(state) }
     });
     serverPaused = result.kind === 'ok' && result.data?.success === true && result.data?.status === 'paused';
   }
@@ -1090,12 +1126,16 @@ async function pauseBillingPreparation(attempt, source, reason) {
   if (!state) return source === 'manual' ? billingStoppedResult(attempt)
     : { success: false, paused: true, authSource: source, error: reason, requestId: attempt.requestId };
   state.status = 'paused';
-  state.pause = { source, reason, autoResume: false, nextRetryAt: null, at: Date.now() };
+  const previous = state.pause?.source === source ? state.pause : null;
+  const pauseId = previous?.pauseId || previous?.id || makeRunId();
+  state.pause = { id: pauseId, pauseId, source, reason, autoResume: false, nextRetryAt: null, at: previous?.at || Date.now() };
+  if (state.activity) state.activity = { ...state.activity, phase: 'paused', updatedAt: Date.now() };
   await saveJobState(state);
   if (!state.creationPending) {
     await getFaturamentoRunner().request(state, '/api/totvs-extension/complete-job', {
       method: 'POST', allowOnAbort: true, maxAttempts: 1, timeoutMs: 5000,
-      body: { jobId: state.jobId, runId: state.runId, paused: true, reason: source, ...(source === 'manual' ? { aborted: true } : {}) }
+      body: { jobId: state.jobId, runId: state.runId, paused: true, reason: source,
+        ...billingPauseMetadata(state), ...(source === 'manual' ? { aborted: true } : {}) }
     });
   }
   return attempt.cancelled ? billingStoppedResult(attempt) : { success: false, paused: true, status: 'paused',
@@ -1171,11 +1211,16 @@ async function resumeFaturamentoJob(state, options = {}) {
   attempt.state = state;
   try {
     if (!await authorizeBillingAttempt(attempt, state)) return pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
-    if (options.automatic && state?.status === 'paused' && (state.pause?.source !== 'network' || state.pause?.autoResume !== true)) {
+    if (options.automatic && state?.status === 'paused' && (!['network', 'totvs_download_network'].includes(state.pause?.source)
+      || state.pause?.autoResume !== true || Number(state.pause?.nextRetryAt || 0) > Date.now())) {
       return { success: false, paused: true, jobId: state.jobId, error: state.pause?.reason };
     }
     if (!state?.runId) return await pauseLegacyFaturamentoState(state || { type: 'faturamento' });
-    state.networkResumeAttempts = Number(state.networkResumeAttempts || 0) + (options.automatic ? 1 : 0);
+    const downloadCooldown = state.status === 'paused' && state.pause?.source === 'totvs_download_network';
+    if (downloadCooldown) {
+      state.downloadNetworkResumeAttempts = Number(state.downloadNetworkResumeAttempts || 0) + (options.automatic ? 1 : 0);
+      state.consecutiveNetworkFailures = 0;
+    } else state.networkResumeAttempts = Number(state.networkResumeAttempts || 0) + (options.automatic ? 1 : 0);
     const invalidSession = await validateBillingAttempt(attempt);
     if (invalidSession) return invalidSession;
     if (state.creationPending) {
@@ -1205,9 +1250,13 @@ async function resumeFaturamentoWithPlan(plan, requestedAppUrl, requestId) {
       localAttemptId: attempt.id, jobId: plan.jobId, runId: plan.runId, clients, originalClients: clients, restrictSelection: true,
       totalClients: Number(plan.totalClients || clients.length), dateFrom: plan.dateFrom, dateTo: plan.dateTo,
       useFallback: plan.useFallback !== false, appUrl: config.appUrl || requestedAppUrl,
-      index: 0, successCount: Number(plan.successCount || 0), errorCount: Number(plan.errorCount || 0), totalRecords: 0,
+      index: 0, successCount: Number(plan.successCount || 0), errorCount: Number(plan.errorCount || 0), totalRecords: Number(plan.totalRecords || 0),
+      clientStates: Array.isArray(plan.clientStates) ? plan.clientStates : [],
       inFlight: existing?.jobId === plan.jobId && clients.includes(existing.inFlight?.clientCode) ? existing.inFlight : null,
-      pause: null, networkResumeAttempts: 0, resumedAt: Date.now() };
+      pendingPauseHistory: existing?.jobId === plan.jobId ? existing.pendingPauseHistory || [] : [],
+      pauseHistory: existing?.jobId === plan.jobId ? existing.pauseHistory || [] : [],
+      pendingDiagnostics: existing?.jobId === plan.jobId ? existing.pendingDiagnostics || [] : [],
+      pause: null, networkResumeAttempts: 0, downloadNetworkResumeAttempts: 0, resumedAt: Date.now() };
     if (!await authorizeBillingAttempt(attempt, attempt.state, true)) return await pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
     await saveJobState(attempt.state);
     const invalidSession = await validateBillingAttempt(attempt);
@@ -2237,6 +2286,9 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
   const signal = options.signal;
   throwIfBillingCancelled(signal);
   const controller = new AbortController();
+  const startedAt = Date.now();
+  let transportStage = 'headers';
+  let httpStatus;
   let timer, cancel;
   const stopped = new Promise((_, reject) => {
     const fail = name => { controller.abort(); const error = new Error(name === 'TimeoutError' ? 'Timeout TOTVS.' : 'Importação interrompida.');
@@ -2250,6 +2302,8 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
     return await Promise.race([stopped, (async () => {
       const response = await fetch(url, { ...options, signal: controller.signal });
       throwIfBillingCancelled(signal);
+      httpStatus = response.status;
+      transportStage = 'body';
       // v5.9.12: read bytes, not text — the billing report is now a binary XLSX and text() corrupts it.
       const bytes = new Uint8Array(await response.arrayBuffer());
       throwIfBillingCancelled(signal);
@@ -2258,6 +2312,15 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
       return { ok: response.ok, status: response.status, headers: response.headers, url: response.url, type: response.type,
         bytes, text, json: async () => JSON.parse(await text()) };
     })()]);
+  } catch (error) {
+    if (error && typeof error === 'object') {
+      try {
+        error.totvsTransportStage = transportStage;
+        error.totvsElapsedMs = Math.max(0, Date.now() - startedAt);
+        if (Number.isFinite(httpStatus)) error.totvsHttpStatus = httpStatus;
+      } catch (_) { /* Preserve the original exception even if it is immutable. */ }
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
@@ -2283,11 +2346,33 @@ async function readTotvsJson(response, signal) {
   return data;
 }
 
+function billingDiagnosticText(value, maxLength = 400) {
+  return String(value || '').replace(/https?:\/\/\S+/gi, '[URL omitida]')
+    .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [omitido]')
+    .replace(/(?:authorization|cookie)\s*["']?\s*[:=]\s*[^\r\n]*/gi, '[credencial omitida]')
+    .replace(/(?:token|password|senha|secret|api[_-]?key)\s*["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '[credencial omitida]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[JWT omitido]')
+    .replace(/[\t\r\n]+/g, ' ').slice(0, maxLength);
+}
+
+function billingTransportDiagnostic(error, stage, attempt, startedAt) {
+  return {
+    name: billingDiagnosticText(error?.name || 'Error', 80),
+    message: billingDiagnosticText(error?.message || error || 'Falha de transporte'),
+    stage, attempt, elapsedMs: Number.isFinite(error?.totvsElapsedMs) ? error.totvsElapsedMs : Math.max(0, Date.now() - startedAt),
+    at: Date.now(),
+    ...(error?.totvsTransportStage ? { transportStage: error.totvsTransportStage } : {}),
+    ...(Number.isFinite(error?.totvsHttpStatus) ? { status: error.totvsHttpStatus } : {}),
+  };
+}
+
 async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, signal) {
   const retries = Math.max(1, Math.min(3, Number(maxRetries) || 2));
   let stage = 'session';
+  const diagnostics = [];
   for (let attempt = 1; attempt <= retries; attempt++) {
     throwIfBillingCancelled(signal);
+    const attemptStartedAt = Date.now();
     try {
       stage = 'session';
       const sessionRes = await fetchWithTimeout(`${API_BASE}${SESSION_PATH}`, {
@@ -2362,14 +2447,22 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
         return { success: false, retryable: false,
           error: 'TOTVS não gerou ficha para o período (sem faturamento no período ou período recusado pelo portal).' };
       }
-      if (dlRes.status >= 500 && attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
+      if (dlRes.status === 429 || dlRes.status >= 500) {
+        const error = Object.assign(new Error(`Download TOTVS HTTP ${dlRes.status}.`), { name: 'HTTPError', totvsHttpStatus: dlRes.status, totvsTransportStage: 'response' });
+        diagnostics.push(billingTransportDiagnostic(error, 'download', attempt, attemptStartedAt));
+        return { success: false, error: error.message, retryable: true, errorKind: 'network', diagnostics };
+      }
       return { success: false, error: dlRes.ok ? 'TOTVS retornou arquivo vazio ou inválido.' : `Download TOTVS HTTP ${dlRes.status}.`, retryable: dlRes.status >= 500 };
     } catch (error) {
       throwIfBillingCancelled(signal);
       if (error.totvsSession) return totvsSessionFailure();
+      diagnostics.push(billingTransportDiagnostic(error, stage, attempt, attemptStartedAt));
+      // Download transport retries are durable queue cycles in the runner, not 5s/15s sleeps on one client.
+      if (stage === 'download') return { success: false,
+        error: error.name === 'TimeoutError' ? 'Timeout TOTVS.' : 'Falha de rede no download TOTVS.',
+        retryable: true, errorKind: error.name === 'TimeoutError' ? 'timeout' : 'network', diagnostics };
       if (attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
-      return stage === 'session' ? totvsSessionFailure(false, 'Não foi possível estabelecer sessão TOTVS após tentativas limitadas.')
-        : { success: false, error: error.name === 'TimeoutError' ? 'Timeout TOTVS.' : 'Falha de rede no download TOTVS.', retryable: true };
+      return { ...totvsSessionFailure(false, 'Não foi possível estabelecer sessão TOTVS após tentativas limitadas.'), diagnostics };
     }
   }
   return totvsSessionFailure(false, 'Tentativas TOTVS esgotadas.');
