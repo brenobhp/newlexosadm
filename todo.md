@@ -1,5 +1,19 @@
 # Base Ativa 360 — TODO
 
+## Faturamento — sessão real e parada durante conexão
+- [x] Separar extensão instalada/configurada de sessão validada no suporte.totvs.com; não exigir Empodera para fichas
+- [x] Rejeitar cookies de analytics, páginas públicas e redirects de login como sessão ativa; checagem com prazo
+- [x] Validar sessão antes de iniciar/retomar, limitar retentativas e pausar autenticação sem loop automático
+- [x] Parar desde preparação sem depender de jobId; cancelar rede/esperas e persistir parada manual contra alarmes/reinício
+- [x] Preservar payload pendente, ACKs/ledger e retomada seletiva; permitir retomar ou iniciar outra importação
+- [x] Cobrir regressões UI/worker/runner, rodar suíte completa, TypeScript e build; empacotar extensão completa v5.9.10
+- Sem credenciais pessoais, importações reais, alteração de regras financeiras ou exclusões de histórico.
+- Causa: instalação/token e cookies eram tratados como sessão ativa, enquanto tentativas de rede/retomada e preparação não compartilhavam cancelamento efetivo. Nova checagem usa GET `/api/public/2.0/users/getCurrent`, exige `content.id` positivo e `content.login` autenticado, rejeita HTML/SSO/401/403 e cobre transporte/corpo com prazo de 8s. Shape confirmado na documentação Fluig UserRest/UserVO: https://api.fluig.com/old/resource_UserRest.html e https://api.fluig.com/old/sdk/com/fluig/sdk/user/UserVO.html. Consulta pública sem login retornou TOTVS Identity e foi rejeitada; execução autenticada no portal ainda depende do Chrome do usuário, sem pedir credenciais aqui.
+- UI exige extensão >=5.9.10 e validação recente (45s), verifica a cada 30s e distingue instalação, token ADM, versão e sessão TOTVS. RequestId impede callbacks de outra tentativa; preparação/retomada podem ser paradas. Worker/runner cancelam transporte e backoff, persistem parada manual, limitam download a 3 tentativas e auto-resume de rede a 3 ciclos. Erros conhecidos de cliente inexistente são individuais somente após revalidar sessão, não acionam fallback nem pausam toda a seleção.
+- Revisão independente concluída; corrigidos contrato de ABORT sem status e erro de negócio pausando lista inteira. ABORT aguarda ACK de criação pendente, retorna status paused/serverPaused e UI usa stopJob via tRPC se faltar confirmação do servidor (prazo de 40s). Payload já baixado e ACK concorrente são preservados; heartbeat antigo não cancela execução nova. Fences de servidor testados, sem modificar código financeiro/ledger.
+- Validação final em 02/12/2026: 614/614 testes, 42 arquivos, TypeScript/build/sintaxe JS/diff aprovados. Inclui 39 testes worker, 18 UI (3 ligando fontes reais worker→ponte→handlers de UI em VM com rede/Chrome simulados), 12 ponte, 12 cancelamento runner, retomada anterior e regressões Empodera. Testes integrados cobrem parada sem jobId, create ACK pendente e worker reiniciado; não representam teste manual Chrome autenticado.
+- ZIP completo v5.9.10 reempacotado após última correção: 11 arquivos, 48.540 bytes, manifest/importScripts/ícones/fontes conferidos. Storage `adm-lexos-extension-v5.9.10_8f73858b.zip`; SHA-256 `c020c07b3218d5080e8357c8b24b91c371ddeb7090b498d94f98786e36d44a19`. Endpoint preview retornou HTTP 200, application/zip e nome correto, com bytes idênticos ao pacote/storage. Atualizar mesma pasta e Recarregar preserva progresso local; F5 ADM, login no suporte, Verificar conexão e Retomar pendentes/falhos. Nenhuma publicação de produção feita nesta validação.
+
 ## Organizações HUB — categoria principal no Copiar tudo
 - [x] Incluir coluna Categoria principal com o mesmo campo utilizado pelo filtro da listagem
 - [x] Manter célula vazia sem categoria e proteger TSV contra tabulações/quebras de linha nesse campo

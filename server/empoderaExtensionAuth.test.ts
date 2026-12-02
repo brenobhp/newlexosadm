@@ -106,10 +106,10 @@ function backgroundHarness({ stored = {}, tabs = [{ id: 7, url: `${EMPODERA}/cus
   return { context, chrome, storage, sent, recover, message, restore: () => restore?.() };
 }
 
-describe("Empodera extension auth v5.9.9", () => {
+describe("Empodera extension auth v5.9.10", () => {
   it("injects both scripts before the SPA without adding host/API permissions", () => {
     const manifest = JSON.parse(source("manifest.json"));
-    expect(manifest.version).toBe("5.9.9");
+    expect(manifest.version).toBe("5.9.10");
     for (const script of manifest.content_scripts.filter((s: any) => s.matches.includes(`${EMPODERA}/*`))) {
       expect(script.run_at).toBe("document_start");
     }
@@ -237,7 +237,7 @@ describe("Empodera extension auth v5.9.9", () => {
   it("does not trust stale storage when the live page has no credential", async () => {
     const h = backgroundHarness({ stored: { ba360_empodera_headers: { authorization: "[REMOVIDO:CREDENCIAL]" } },
       response: { received: true, hasAuth: false, hasAuthorization: false, hasToken: false } });
-    const status = await h.recover(); expect(status.hasAuth).toBe(false); expect(status.error).toContain("5.9.9");
+    const status = await h.recover(); expect(status.hasAuth).toBe(false); expect(status.error).toContain("5.9.10");
     expect(h.chrome.scripting.executeScript).not.toHaveBeenCalled();
   });
   it("does not claim authentication without an open Empodera tab", async () => {
@@ -342,6 +342,6 @@ describe("Empodera extension auth v5.9.9", () => {
   it("does not expose the ADM token in the public extension-status message", () => {
     const app = source("app-bridge.js");
     const status = app.slice(app.indexOf('// Listen for extension status check requests'), app.indexOf('// Listen for TOTVS session check requests'));
-    expect(status).not.toMatch(/token:\s*result/); expect(status).toContain("version: '5.9.9'");
+    expect(status).not.toMatch(/token:\s*result/); expect(status).toContain("version: '5.9.10'");
   });
 });

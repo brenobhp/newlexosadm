@@ -12,8 +12,8 @@ import { serveStatic, setupVite } from "./vite";
 import { storageGetSignedUrl } from "../storage";
 import { bindRequestIntegrationJob, createIntegrationAuthMiddleware, type IntegrationAuthenticatedRequest } from "../integrationApiAuth";
 
-const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.9_ad8d3219.zip";
-const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.9.zip";
+const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.10_8f73858b.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.10.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {

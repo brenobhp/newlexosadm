@@ -6,6 +6,15 @@ import { FaturamentoActivityMatrix } from "@/components/FaturamentoActivityMatri
 import { BillingImportRecovery } from "@/components/BillingImportRecovery";
 import type { BillingResumePlan } from "@shared/billingImport";
 import { sanitizeClientCodes } from "@shared/clientCode";
+import {
+  BILLING_PORTAL_URL, BILLING_MIN_EXTENSION_VERSION, BILLING_SESSION_MAX_AGE_MS,
+  BILLING_CONNECTION_TIMEOUT_MS, BILLING_ABORT_TIMEOUT_MS,
+  initialBillingConnection, billingSession, billingSessionFromStatus,
+  billingConnectionReady, billingExtensionSupported, billingErrorKind,
+  createBillingRequest, billingRequestMatches, billingCallbackAccepted,
+  abortBillingRequest, billingLateCancelledJob,
+  type BillingConnection, type BillingRequest,
+} from "@/lib/billingConnection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -676,7 +685,7 @@ function ImportacaoTab() {
 
   // Generation state - persisted in localStorage for resilience
   const [isGenerating, setIsGenerating] = useState(() => {
-    return localStorage.getItem("ba360_import_active") === "true";
+    return localStorage.getItem("ba360_import_active") === "true" && Boolean(localStorage.getItem("ba360_import_jobId"));
   });
   const [currentJobId, setCurrentJobId] = useState<string | null>(() => {
     return localStorage.getItem("ba360_import_jobId");
@@ -685,10 +694,28 @@ function ImportacaoTab() {
   // Fallback option
   const [useFallback, setUseFallback] = useState(true);
 
-  // Extension state
-  const [extensionInstalled, setExtensionInstalled] = useState(false);
-  const [extensionConfigured, setExtensionConfigured] = useState(false);
-  const [totvsSessionActive, setTotvsSessionActive] = useState(false);
+  // Installation/configuration is independent of real portal session evidence.
+  const [connection, setConnection] = useState(initialBillingConnection);
+  const connectionRef = useRef(connection);
+  const updateConnection = useCallback((next: BillingConnection) => {
+    connectionRef.current = next;
+    setConnection(next);
+  }, []);
+  const extensionInstalled = connection.installed;
+  const extensionConfigured = connection.configured;
+  const totvsSessionActive = billingConnectionReady(connection);
+  const extensionSupported = billingExtensionSupported(connection.version);
+  const generatingRef = useRef(isGenerating);
+  const jobIdRef = useRef(currentJobId);
+  const requestRef = useRef<BillingRequest | null>(isGenerating && currentJobId
+    ? createBillingRequest(localStorage.getItem("ba360_import_requestId"), "monitor", currentJobId) : null);
+  const [isStopping, setIsStopping] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+  const abortTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prepareResume = trpc.totvs.prepareResume.useMutation();
+  const resumePreparingRef = useRef(false);
+  const setGenerating = (value: boolean) => { generatingRef.current = value; setIsGenerating(value); };
+  const setTrackedJob = (value: string | null) => { jobIdRef.current = value; setCurrentJobId(value); };
   const [extensionToken, setExtensionToken] = useState<string | null>(null);
   const [showSetupDialog, setShowSetupDialog] = useState(false);
 
@@ -696,8 +723,10 @@ function ImportacaoTab() {
   useEffect(() => {
     if (isGenerating && currentJobId) {
       localStorage.setItem("ba360_import_active", "true");
+      if (requestRef.current?.requestId) localStorage.setItem("ba360_import_requestId", requestRef.current.requestId);
     } else {
       localStorage.removeItem("ba360_import_active");
+      localStorage.removeItem("ba360_import_requestId");
     }
     if (currentJobId) {
       localStorage.setItem("ba360_import_jobId", currentJobId);
@@ -728,9 +757,12 @@ function ImportacaoTab() {
 
   // Reattach to active job found on server
   useEffect(() => {
-    if (activeJob.data && !currentJobId) {
-      setCurrentJobId(activeJob.data.jobId);
-      setIsGenerating(true);
+    if (activeJob.data && !jobIdRef.current && !requestRef.current && !generatingRef.current) {
+      requestRef.current = createBillingRequest(null, "monitor", activeJob.data.jobId);
+      requestRef.current.phase = "running";
+      requestRef.current.sawRunning = true;
+      setTrackedJob(activeJob.data.jobId);
+      setGenerating(true);
     }
   }, [activeJob.data]);
 
@@ -774,9 +806,22 @@ function ImportacaoTab() {
   // Terminal states retain the selected job and surface their distinct outcome.
   useEffect(() => {
     const progress = jobProgress.data;
+    if (progress?.jobId !== jobIdRef.current) return;
+    const request = requestRef.current;
+    if (request?.aborted) return; // Abort confirmation, not cached progress, owns stopping UI.
+    if (resumePreparingRef.current) return;
+    if (progress?.status === "running" && request) {
+      if (request.phase === "finished" || request.phase === "stopped" ||
+          (request.kind !== "monitor" && jobProgress.dataUpdatedAt <= request.startedAt)) return;
+      request.sawRunning = true;
+      request.phase = "running";
+    }
     if (!progress?.status || progress.status === "running") return;
+    // prepareResume rotates runId; old cached paused/completed progress must not finish the new run.
+    if (request && request.kind !== "monitor" && !request.sawRunning && request.phase === "preparing") return;
 
-    setIsGenerating(false);
+    if (request) request.phase = "finished";
+    setGenerating(false);
     setShowStaleWarning(false);
     if (reportedJobStatus.current === progress.status) return;
     reportedJobStatus.current = progress.status;
@@ -792,7 +837,7 @@ function ImportacaoTab() {
     } else if (status === "stopped") {
       toast.warning("Importação interrompida. Registros já confirmados estão seguros.");
     }
-  }, [jobProgress.data?.status, jobProgress.data?.successCount, jobProgress.data?.errorCount, jobProgress.data?.totalRecords, jobsList]);
+  }, [jobProgress.data, jobProgress.dataUpdatedAt]);
 
   // Detect stale jobs: if generating but no progress change for 2+ minutes, show warning
   const [lastProgressUpdate, setLastProgressUpdate] = useState(Date.now());
@@ -820,94 +865,175 @@ function ImportacaoTab() {
   }, [isGenerating, lastProgressUpdate]);
 
   // ========== Extension Communication ==========
-  const checkExtensionStatus = useCallback(() => {
-    window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
-  }, []);
+  const pendingCheck = useRef<{
+    requestId: string; startedAt: number; extensionReceived: boolean; sessionData: any;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const checkConnection = useCallback(() => {
+    if (pendingCheck.current) return; // No overlapping bridge checks / render-driven loops.
+    const startedAt = Date.now();
+    const requestId = crypto.randomUUID();
+    updateConnection({ ...connectionRef.current,
+      session: billingSession("checking", "checking", "Verificando sessão real no Portal de Suporte TOTVS...") });
+    const timer = setTimeout(() => {
+      const pending = pendingCheck.current;
+      if (!pending || pending.startedAt !== startedAt) return;
+      pendingCheck.current = null;
+      updateConnection({ ...connectionRef.current,
+        session: billingSession("error", pending.extensionReceived ? "session_timeout" : "bridge_timeout",
+          pending.extensionReceived ? "TOTVS não respondeu à validação. Faça login no portal e verifique novamente." :
+            "Ponte da extensão sem resposta. Atualize/recarregue a extensão e esta página; depois verifique a conexão.") });
+    }, BILLING_CONNECTION_TIMEOUT_MS);
+    pendingCheck.current = { requestId, startedAt, extensionReceived: false, sessionData: null, timer };
+    try {
+      window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+      window.postMessage({ type: "BA360_CHECK_TOTVS_SESSION", requestId }, "*");
+    } catch {
+      clearTimeout(timer);
+      pendingCheck.current = null;
+      updateConnection({ ...connectionRef.current,
+        session: billingSession("error", "bridge_error", "Falha ao comunicar com a extensão. Verifique a conexão.") });
+    }
+  }, [updateConnection]);
 
-  const checkTotvsSession = useCallback(() => {
-    window.postMessage({ type: "BA360_CHECK_TOTVS_SESSION" }, "*");
-  }, []);
-
+  const settleConnectionCheck = () => {
+    const pending = pendingCheck.current;
+    if (!pending?.extensionReceived || !pending.sessionData) return;
+    const current = connectionRef.current;
+    clearTimeout(pending.timer);
+    pendingCheck.current = null;
+    updateConnection({ ...current, session: !current.installed || !current.configured
+      ? billingSession("unknown", "extension_not_ready", "Instale/configure a extensão antes de verificar a sessão TOTVS.")
+      : billingSessionFromStatus(pending.sessionData, current.version, pending.startedAt) });
+  };
+  const messageHandlerRef = useRef<(data: any) => void>(() => {});
+  messageHandlerRef.current = (data: any) => {
+    switch (data?.type) {
+      case "BA360_EXTENSION_STATUS": {
+        const current = connectionRef.current;
+        const version = typeof data.version === "string" ? data.version : null;
+        updateConnection({ ...current, installed: data.installed === true, configured: data.configured === true,
+          version, session: !billingExtensionSupported(version)
+            ? billingSession("error", "extension_outdated", `Atualize a extensão para ${BILLING_MIN_EXTENSION_VERSION} ou superior e recarregue esta página.`)
+            : data.installed !== true || data.configured !== true
+              ? billingSession("unknown", "extension_not_ready", "Extensão não instalada/configurada.") : current.session });
+        if (pendingCheck.current) pendingCheck.current.extensionReceived = true;
+        settleConnectionCheck();
+        break;
+      }
+      case "BA360_TOTVS_SESSION_STATUS":
+        // A response after timeout cannot resurrect the previous validation.
+        if (pendingCheck.current && (!data.requestId || data.requestId === pendingCheck.current.requestId)) {
+          pendingCheck.current.sessionData = data;
+          settleConnectionCheck();
+        }
+        break;
+      case "BA360_TOKEN_SAVED":
+        if (data.success) {
+          updateConnection({ ...connectionRef.current, configured: true,
+            session: billingSession("unknown", "config_changed", "Token configurado. Verifique a sessão TOTVS.") });
+          toast.success("Token configurado na extensão!");
+          checkConnection();
+        }
+        break;
+      case "BA360_JOB_STARTED": {
+        const request = requestRef.current;
+        const lateJob = billingLateCancelledJob(request, data);
+        if (lateJob) {
+          request!.jobId = lateJob;
+          setTrackedJob(lateJob);
+          void fallbackStop(request!, "Job identificado após cancelamento; confirmando pausa no servidor.");
+          return;
+        }
+        if (!billingCallbackAccepted(request, data) || typeof data.jobId !== "string" || !data.jobId) return;
+        request!.jobId = data.jobId;
+        // Keep preparing until live progress arrives (resume may still have cached paused progress).
+        reportedJobStatus.current = null;
+        setTrackedJob(data.jobId);
+        break;
+      }
+      case "BA360_GENERATE_RESULT": {
+        const lateJob = billingLateCancelledJob(requestRef.current, data);
+        if (lateJob) {
+          requestRef.current!.jobId = lateJob;
+          setTrackedJob(lateJob);
+          void fallbackStop(requestRef.current!, "Resultado chegou após cancelamento; confirmando pausa no servidor.");
+          return;
+        }
+        if (billingCallbackAccepted(requestRef.current, data)) handleBatchComplete(data);
+        break;
+      }
+      case "BA360_ABORT_CONFIRMED": {
+        const request = requestRef.current;
+        if (!request?.aborted || !billingRequestMatches(request, data) || request.phase === "stopped") return;
+        if (data.success === true && data.status === "paused" && (!data.jobId || data.serverPaused !== false)) {
+          if (typeof data.jobId === "string" && data.jobId) { request.jobId = data.jobId; setTrackedJob(data.jobId); }
+          confirmStop(request, "Coleta pausada pela extensão. Registros e seleção preservados.");
+        } else {
+          if (typeof data.jobId === "string" && data.jobId) { request.jobId = data.jobId; setTrackedJob(data.jobId); }
+          void fallbackStop(request, String(data.error || "A extensão não confirmou a parada."));
+        }
+        break;
+      }
+    }
+  };
   useEffect(() => {
     const handler = (event: MessageEvent) => {
-      if (event.source !== window) return;
-      switch (event.data?.type) {
-        case "BA360_EXTENSION_STATUS":
-          setExtensionInstalled(event.data.installed === true);
-          setExtensionConfigured(event.data.configured === true);
-          break;
-        case "BA360_TOTVS_SESSION_STATUS":
-          setTotvsSessionActive(event.data.loggedIn === true);
-          break;
-        case "BA360_TOKEN_SAVED":
-          if (event.data.success) {
-            setExtensionConfigured(true);
-            toast.success("Token configurado na extensão!");
-          }
-          break;
-        case "BA360_JOB_STARTED":
-          if (event.data.jobId) {
-            reportedJobStatus.current = null;
-            setCurrentJobId(event.data.jobId);
-            setIsGenerating(true);
-          }
-          break;
-        case "BA360_GENERATE_RESULT":
-          handleBatchComplete(event.data);
-          break;
-      }
+      if (event.source === window) messageHandlerRef.current(event.data);
     };
     window.addEventListener("message", handler);
-    return () => window.removeEventListener("message", handler);
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => { checkExtensionStatus(); checkTotvsSession(); }, 500);
-    const interval = setInterval(() => { checkExtensionStatus(); checkTotvsSession(); }, 10000);
-    return () => { clearTimeout(timer); clearInterval(interval); };
-  }, [checkExtensionStatus, checkTotvsSession]);
+    const timer = setTimeout(checkConnection, 500);
+    const interval = setInterval(checkConnection, 30_000);
+    const expiry = setInterval(() => {
+      const current = connectionRef.current;
+      if (current.session.status === "active" && current.session.checkedAt !== null &&
+          Date.now() - current.session.checkedAt > BILLING_SESSION_MAX_AGE_MS) {
+        updateConnection({ ...current, session: billingSession("error", "stale_session", "Validação expirada. Verifique a conexão.") });
+      }
+    }, 1_000);
+    return () => {
+      window.removeEventListener("message", handler);
+      clearTimeout(timer); clearInterval(interval); clearInterval(expiry);
+      if (pendingCheck.current) clearTimeout(pendingCheck.current.timer);
+      pendingCheck.current = null;
+      if (abortTimer.current) clearTimeout(abortTimer.current);
+    };
+  }, [checkConnection, updateConnection]);
 
   const handleBatchComplete = (data: any) => {
-    const errorText = String(data.error || "");
-    const errorSource = String(data.authSource || data.errorSource || data.source || data.code || "").toLowerCase();
-    const lowerError = errorText.toLowerCase();
-    const isAppTokenError = /token|app/.test(errorSource) || /token|401|inválido|invalido/.test(lowerError);
-    const isTotvsAuthError = /totvs|session|login|auth/.test(errorSource) || /totvs|sessão|sessao|login/.test(lowerError);
-    const isNetworkError = /network|connection|offline|server/.test(errorSource) || /conexão|conexao|rede|indisponível|indisponivel/.test(lowerError);
-
-    const showBatchError = () => {
-      if (isAppTokenError) {
+    const request = requestRef.current;
+    if (!billingCallbackAccepted(request, data)) return;
+    if (typeof data.jobId === "string" && data.jobId) { request!.jobId = data.jobId; setTrackedJob(data.jobId); }
+    if (data.success === false) {
+      request!.phase = "finished";
+      setGenerating(false);
+      const kind = billingErrorKind(data);
+      if (kind === "app_token") {
+        updateConnection({ ...connectionRef.current, configured: false,
+          session: billingSession("unknown", "app_token", "Token do aplicativo inválido. Reconfigure a extensão.") });
         toast.error("Token do aplicativo inválido ou expirado. Reconfigure a extensão.", { duration: 10000 });
-        handleOpenSetup();
-      } else if (isTotvsAuthError) {
-        toast.error("Sessão TOTVS indisponível. Entre novamente no portal TOTVS e retome a coleta.", { duration: 10000 });
-      } else if (isNetworkError) {
-        toast.warning("Falha de rede. A coleta foi pausada; registros confirmados permanecem seguros.", { duration: 10000 });
       } else {
-        toast.error(errorText || "Falha ao comunicar com a extensão.", { duration: 10000 });
+        updateConnection({ ...connectionRef.current, session: billingSession(kind === "totvs" ? "inactive" : "error", kind,
+          kind === "totvs" ? "Sessão TOTVS indisponível. Faça login no Portal de Suporte TOTVS e verifique a conexão antes de retomar." :
+            String(data.error || "Falha ao comunicar com a extensão. Verifique a conexão.")) });
+        toast.error(connectionRef.current.session.message, { duration: 10000 });
       }
-    };
-
-    if (!data.success && data.error && !data.jobId) {
-      setIsGenerating(false);
-      showBatchError();
-      return;
-    }
-    if (data.jobId) setCurrentJobId(data.jobId);
-    if (!data.success && data.error) {
-      setIsGenerating(false);
-      showBatchError();
-      jobsList.refetch();
+      // A failed resume must release its server-issued run fence without losing confirmed payloads.
+      if (request!.kind === "resume" && request!.jobId) {
+        abortBillingRequest(request!);
+        setGenerating(true);
+        setIsStopping(true);
+        void fallbackStop(request!, "Retomada não iniciou; confirmando pausa no servidor.", false);
+      }
+      refreshJobDetails();
       return;
     }
     if (["paused", "stopped", "completed", "completed_with_errors"].includes(String(data.status))) {
-      setIsGenerating(false);
-      jobsList.refetch();
-      if (data.status === "paused") {
-        toast.warning("Coleta pausada. Registros confirmados estão seguros e podem ser retomados.");
-      } else if (data.status === "completed_with_errors") {
-        toast.warning("Coleta concluída com falhas. Revise os detalhes para retomar seletivamente.");
-      }
+      request!.phase = "finished";
+      setGenerating(false);
+      refreshJobDetails();
+      if (data.status === "paused") toast.warning("Coleta pausada. Registros confirmados e seleção preservados.");
+      else if (data.status === "completed_with_errors") toast.warning("Coleta concluída com falhas. Revise os detalhes para retomar seletivamente.");
     }
   };
 
@@ -943,6 +1069,7 @@ function ImportacaoTab() {
 
   const handleGenerate = () => {
     const normalizedCodes = sanitizeClientCodes(selectedCodes);
+    if (generatingRef.current || resumePreparingRef.current || stopFallbackPending.current.size > 0 || requestRef.current?.phase === "stopping") return;
     if (!dateFrom || !dateTo) {
       toast.error("Defina o período (data inicial e final)");
       return;
@@ -951,67 +1078,153 @@ function ImportacaoTab() {
       toast.error("Nenhum cliente selecionado");
       return;
     }
-    if (!extensionInstalled || !extensionConfigured) {
+    if (!ensureConnection()) return;
+    const request = beginRequest("start");
+    setTrackedJob(null);
+    setSelectedCodes(normalizedCodes);
+    try {
+      window.postMessage({ type: "BA360_GENERATE_BATCH", requestId: request.requestId,
+        clients: normalizedCodes, dateFrom, dateTo, useFallback }, "*");
+    } catch {
+      handleBatchComplete({ requestId: request.requestId, success: false, errorSource: "bridge", error: "Falha ao iniciar pela ponte da extensão." });
+    }
+  };
+
+  const stopJob = trpc.totvs.stopJob.useMutation();
+  const utils = trpc.useUtils();
+  const refreshJobDetails = () => {
+    void jobsList.refetch();
+    void utils.totvs.importOverview.invalidate();
+    void utils.totvs.jobProgress.invalidate();
+  };
+  const beginRequest = (kind: "start" | "resume", jobId: string | null = null) => {
+    const request = createBillingRequest(crypto.randomUUID(), kind, jobId);
+    requestRef.current = request;
+    reportedJobStatus.current = null;
+    setGenerating(true);
+    setIsStopping(false);
+    setStopError(null);
+    setShowStaleWarning(false);
+    setLastProgressUpdate(Date.now());
+    return request;
+  };
+  const ensureConnection = () => {
+    const current = connectionRef.current;
+    if (billingConnectionReady(current)) return true;
+    if (!current.installed || !current.configured) {
       toast.error("Extensão não instalada ou não configurada.");
       handleOpenSetup();
-      return;
+    } else if (!billingExtensionSupported(current.version)) {
+      toast.error(`Atualize a extensão para ${BILLING_MIN_EXTENSION_VERSION} ou superior e recarregue esta página.`);
+    } else {
+      toast.error(current.session.status === "active" ? "Validação de sessão expirada. Verifique a conexão." : current.session.message);
+      checkConnection();
     }
-    if (!totvsSessionActive) {
-      toast.error("Sessão TOTVS não ativa. Faça login no portal TOTVS primeiro.");
-      window.open("https://suporte.totvs.com/portal/p/10098/autoatendimento-interno", "_blank");
-      return;
-    }
-
-    setIsGenerating(true);
-    setCurrentJobId(null);
-    setSelectedCodes(normalizedCodes);
-    reportedJobStatus.current = null;
-
-    window.postMessage({
-      type: "BA360_GENERATE_BATCH",
-      clients: normalizedCodes,
-      dateFrom,
-      dateTo,
-      useFallback,
-    }, "*");
+    return false;
   };
-
-  const stopJob = trpc.totvs.stopJob.useMutation({
-    onSuccess: () => { jobsList.refetch(); },
-  });
-
-  const handleAbort = () => {
-    if (currentJobId) {
-      stopJob.mutate({ jobId: currentJobId });
-    }
-    setIsGenerating(false);
+  const confirmStop = (request: BillingRequest, message: string) => {
+    if (requestRef.current !== request) return;
+    if (abortTimer.current) clearTimeout(abortTimer.current);
+    abortTimer.current = null;
+    request.phase = "stopped";
+    setGenerating(false);
+    setIsStopping(false);
+    setStopError(null);
     setShowStaleWarning(false);
-    window.postMessage({ type: "BA360_ABORT_GENERATION" }, "*");
-    toast.info("Importação interrompida. Os registros já salvos estão seguros.");
+    refreshJobDetails();
+    toast.info(message);
+  };
+  const stopFallbackPending = useRef(new Set<string>());
+  const fallbackStop = async (request: BillingRequest, bridgeError: string, invalidateBridge = true) => {
+    if (requestRef.current !== request) return;
+    if (abortTimer.current) clearTimeout(abortTimer.current);
+    abortTimer.current = null;
+    const jobId = request.jobId || (request.kind === "monitor" ? jobIdRef.current : null);
+    setStopError(`${bridgeError} ${jobId ? "Tentando confirmar pausa pelo servidor..." : "Sem jobId; parada ainda não confirmada. Tente Parar novamente."}`);
+    if (invalidateBridge) updateConnection({ ...connectionRef.current,
+      session: billingSession("error", "bridge_error", "Ponte da extensão falhou. Verifique a conexão antes de retomar.") });
+    if (!jobId) { setIsStopping(false); return; }
+    const key = `${request.requestId || "monitor"}:${jobId}`;
+    if (stopFallbackPending.current.has(key)) return;
+    stopFallbackPending.current.add(key);
+    try {
+      const result = await stopJob.mutateAsync({ jobId });
+      if (result.success !== true) throw new Error("Servidor não confirmou a pausa.");
+      if (requestRef.current === request) confirmStop(request, `Pausa confirmada pelo servidor. Registros e seleção preservados.${invalidateBridge ? " Ponte da extensão sem confirmação." : ""}`);
+    } catch (error) {
+      if (requestRef.current === request) {
+        setIsStopping(false);
+        setStopError(`Parada não confirmada: ${error instanceof Error ? error.message : "falha no servidor"}. Tente novamente; registros preservados.`);
+        toast.error("Não foi possível confirmar a parada.");
+      }
+    } finally { stopFallbackPending.current.delete(key); }
+  };
+  const handleAbort = () => {
+    if (!generatingRef.current && !requestRef.current?.aborted) return;
+    const request = requestRef.current || createBillingRequest(null, "monitor", jobIdRef.current);
+    requestRef.current = request;
+    abortBillingRequest(request); // Fence synchronously before postMessage and before jobId exists.
+    setIsStopping(true);
+    setStopError(null);
+    setShowStaleWarning(false);
+    if (abortTimer.current) clearTimeout(abortTimer.current);
+    abortTimer.current = setTimeout(() => {
+      void fallbackStop(request, "A ponte não confirmou a parada no prazo.");
+    }, BILLING_ABORT_TIMEOUT_MS);
+    try {
+      window.postMessage({ type: "BA360_ABORT_GENERATION", requestId: request.requestId, jobId: request.jobId }, "*");
+    } catch { void fallbackStop(request, "Falha ao enviar parada à extensão."); }
   };
 
-  const isConnected = extensionInstalled && extensionConfigured && totvsSessionActive;
-  const progressData = jobProgress.data;
+  const isConnected = billingConnectionReady(connection);
+  const progressData = jobProgress.data?.jobId === currentJobId ? jobProgress.data : null;
 
-  const handleResume = (plan: BillingResumePlan) => {
-    if (!isConnected) {
-      handleOpenSetup();
+  const handleResume = async (plan: BillingResumePlan, request = requestRef.current) => {
+    if (!request || requestRef.current !== request || request.kind !== "resume") return;
+    // prepareResume may complete after Abort; preserve its rotated fence and pause only this job.
+    if (request.aborted) { void fallbackStop(request, "Preparação de retomada finalizada após cancelamento."); return; }
+    if (!ensureConnection()) {
+      handleBatchComplete({ requestId: request.requestId, jobId: request.jobId, success: false,
+        errorSource: "totvs_session", error: "Sessão TOTVS não validada após preparar retomada." });
       return;
     }
     const clients = sanitizeClientCodes(plan.clients);
     if (clients.length === 0) {
-      toast.error("Não há clientes elegíveis para retomar.");
+      handleBatchComplete({ requestId: request.requestId, jobId: request.jobId, success: false, error: "Não há clientes elegíveis para retomar." });
       return;
     }
     const normalizedPlan = { ...plan, clients };
-    reportedJobStatus.current = null;
-    setCurrentJobId(normalizedPlan.jobId);
+    setTrackedJob(normalizedPlan.jobId);
     setSelectedCodes(clients);
     setDateFrom(normalizedPlan.dateFrom);
     setDateTo(normalizedPlan.dateTo);
     setUseFallback(normalizedPlan.useFallback);
-    setIsGenerating(true);
-    window.postMessage({ type: "BA360_RESUME_FATURAMENTO", plan: normalizedPlan }, "*");
+    try {
+      request.startedAt = Date.now(); // Ignore progress cached before this server-issued resume was dispatched.
+      window.postMessage({ type: "BA360_RESUME_FATURAMENTO", requestId: request.requestId, plan: normalizedPlan }, "*");
+    } catch {
+      handleBatchComplete({ requestId: request.requestId, jobId: request.jobId, success: false, errorSource: "bridge", error: "Falha ao retomar pela extensão." });
+    }
+  };
+  const requestResume = async (jobId: string, mode: "unfinished" | "errors") => {
+    // Viewing another history row never authorizes stopping/replacing the tracked active job.
+    if (requestRef.current?.phase === "stopping" || resumePreparingRef.current || stopFallbackPending.current.size > 0 ||
+        (generatingRef.current && (requestRef.current?.kind !== "monitor" || jobIdRef.current !== jobId))) return;
+    if (!ensureConnection()) return;
+    const request = beginRequest("resume", jobId);
+    resumePreparingRef.current = true;
+    setTrackedJob(jobId);
+    try {
+      const plan = await prepareResume.mutateAsync({ jobId, mode });
+      if (requestRef.current !== request) return;
+      await handleResume(plan, request);
+    } catch (error) {
+      if (requestRef.current !== request) return;
+      if (request.aborted) { void fallbackStop(request, "Retomada cancelada durante preparação."); return; }
+      request.phase = "finished";
+      setGenerating(false);
+      toast.error(error instanceof Error ? error.message : "Não foi possível preparar a retomada.");
+    } finally { resumePreparingRef.current = false; }
   };
 
   const isLoadingSelection = (
@@ -1208,21 +1421,29 @@ function ImportacaoTab() {
                 <Wifi className="h-3 w-3" />
                 Conectada
               </Badge>
-            ) : (
+            ) : (!extensionInstalled || !extensionConfigured) ? (
               <Button size="sm" variant="outline" onClick={handleOpenSetup}>
                 <KeyRound className="h-3.5 w-3.5 mr-1.5" />
                 Configurar Extensão
               </Button>
+            ) : (
+              <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50">
+                {connection.session.status === "checking" ? "Verificando sessão" : "Sessão não validada"}
+              </Badge>
             )}
+            <Button size="sm" variant="outline" onClick={checkConnection} disabled={connection.session.status === "checking"}>
+              {connection.session.status === "checking" && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
+              Verificar conexão
+            </Button>
             {isGenerating ? (
-              <Button variant="destructive" size="sm" onClick={handleAbort}>
-                Parar
+              <Button variant="destructive" size="sm" onClick={handleAbort} disabled={isStopping}>
+                {isStopping ? "Parando..." : stopError ? "Tentar parar" : "Parar"}
               </Button>
             ) : (
               <Button
                 size="sm"
                 onClick={handleGenerate}
-                disabled={selectedCodes.length === 0 || !dateFrom || !dateTo}
+                disabled={selectedCodes.length === 0 || !dateFrom || !dateTo || !isConnected || prepareResume.isPending || isStopping}
               >
                 <Play className="h-3.5 w-3.5 mr-1.5" />
                 Importar
@@ -1231,24 +1452,29 @@ function ImportacaoTab() {
           </div>
         </div>
 
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>Extensão: {extensionInstalled ? "instalada" : "não detectada"}</span>
+          <span>Token: {extensionConfigured ? "configurado" : "não configurado"}</span>
+          <span>Versão: {connection.version || "desconhecida"}{extensionInstalled && !extensionSupported ? ` · atualizar para ${BILLING_MIN_EXTENSION_VERSION}+` : ""}</span>
+          <span>Sessão TOTVS: {connection.session.status} · {connection.session.reason}</span>
+        </div>
+
         {/* Extension not connected warning */}
         {!isConnected && (
           <div className="flex items-center gap-2 p-3 rounded-md bg-amber-50 border border-amber-200">
             <ExternalLink className="h-4 w-4 text-amber-600" />
             <div className="text-xs text-amber-700">
-              {!extensionInstalled && "Extensão não detectada. "}
-              {extensionInstalled && !extensionConfigured && "Token não configurado. "}
-              {extensionInstalled && extensionConfigured && !totvsSessionActive && (
-                <>
-                  Sessão TOTVS inativa.{" "}
-                  <a href="https://suporte.totvs.com/portal/p/10098/autoatendimento-interno" target="_blank" rel="noopener noreferrer" className="underline font-medium">
-                    Abrir Portal TOTVS
-                  </a>
-                </>
-              )}
+              {connection.session.message}{" "}
+              <a href={BILLING_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="underline font-medium">
+                Abrir Portal de Suporte TOTVS
+              </a>
+              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.10.zip" className="underline font-medium">Baixar extensão atualizada</a></>}
             </div>
           </div>
         )}
+
+        {stopError && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">{stopError}</div>}
+        {isStopping && <div role="status" className="flex items-center gap-2 text-sm text-amber-700"><Loader2 className="h-4 w-4 animate-spin" />Parando coleta; aguardando confirmação. Registros já confirmados permanecem seguros.</div>}
 
         {/* Progress */}
         {isGenerating && progressData && (
@@ -1277,7 +1503,7 @@ function ImportacaoTab() {
         {isGenerating && !progressData && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Iniciando importação...
+            {isStopping ? "Aguardando confirmação da parada..." : prepareResume.isPending ? "Preparando retomada... Você pode parar antes do início." : "Preparando importação... Você pode parar antes de receber o jobId."}
           </div>
         )}
 
@@ -1297,7 +1523,7 @@ function ImportacaoTab() {
                   setShowStaleWarning(false);
                   setLastProgressUpdate(Date.now());
                   // Try to re-trigger the extension
-                  window.postMessage({ type: "BA360_CHECK_EXTENSION" }, "*");
+                  checkConnection();
                   toast.info("Verificando conexão com a extensão...");
                 }}
               >
@@ -1308,8 +1534,9 @@ function ImportacaoTab() {
                 size="sm"
                 className="h-7 text-xs text-red-600 hover:text-red-700"
                 onClick={handleAbort}
+                disabled={isStopping}
               >
-                Parar
+                {isStopping ? "Parando..." : "Parar"}
               </Button>
             </div>
           </div>
@@ -1346,8 +1573,11 @@ function ImportacaoTab() {
           jobId={currentJobId}
           isGenerating={isGenerating}
           connectionReady={isConnected}
-          onConfigure={handleOpenSetup}
-          onResume={handleResume}
+          connectionMessage={connection.session.message}
+          onVerifyConnection={checkConnection}
+          resumePreparing={prepareResume.isPending}
+          resumeBusy={isStopping || requestRef.current?.phase === "stopping" || (isGenerating && requestRef.current?.kind !== "monitor")}
+          onRequestResume={requestResume}
         />
       )}
 
@@ -1387,11 +1617,17 @@ function ImportacaoTab() {
                     variant="outline"
                     size="sm"
                     className="h-7 text-xs"
+                    disabled={isGenerating || isStopping || prepareResume.isPending}
                     onClick={() => {
-                      setCurrentJobId(job.id);
+                      setTrackedJob(job.id);
+                      requestRef.current = null;
+                      setGenerating(false);
                       if (job.status === "running") {
+                        requestRef.current = createBillingRequest(null, "monitor", job.id);
+                        requestRef.current.phase = "running";
+                        requestRef.current.sawRunning = true;
                         reportedJobStatus.current = null;
-                        setIsGenerating(true);
+                        setGenerating(true);
                         toast.info("Reatachado ao job em andamento. Monitorando progresso...");
                       }
                     }}
@@ -1403,9 +1639,13 @@ function ImportacaoTab() {
                       variant="outline"
                       size="sm"
                       className="h-7 text-xs"
+                      disabled={isStopping || prepareResume.isPending}
                       onClick={() => {
-                        setCurrentJobId(job.id);
-                        setIsGenerating(true);
+                        setTrackedJob(job.id);
+                        requestRef.current = createBillingRequest(null, "monitor", job.id);
+                        requestRef.current.phase = "running";
+                        requestRef.current.sawRunning = true;
+                        setGenerating(true);
                         toast.info("Reatachado ao job em andamento. Monitorando progresso...");
                       }}
                     >
@@ -1416,6 +1656,7 @@ function ImportacaoTab() {
                     variant="ghost"
                     size="sm"
                     className="h-7 text-xs text-red-600 hover:text-red-700"
+                    disabled={isGenerating || isStopping || prepareResume.isPending}
                     onClick={() => {
                       if (window.confirm("Excluir esta importação também remove os registros financeiros vinculados a ela. Esta ação não pode ser desfeita. Deseja continuar?")) {
                         deleteJob.mutate({ jobId: job.id });
@@ -1456,8 +1697,12 @@ function ImportacaoTab() {
                 <span className="text-sm">Token configurado</span>
               </div>
               <div className="flex items-center gap-3 p-3 rounded-md border">
+                {extensionSupported ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
+                <span className="text-sm">Versão {connection.version || "desconhecida"} · mínimo {BILLING_MIN_EXTENSION_VERSION}</span>
+              </div>
+              <div className="flex items-center gap-3 p-3 rounded-md border">
                 {totvsSessionActive ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
-                <span className="text-sm">Sessão TOTVS ativa</span>
+                <span className="text-sm">{connection.session.message}</span>
               </div>
             </div>
 
@@ -1470,7 +1715,7 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.9.zip"
+                    download="adm-lexos-extension-v5.9.10.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
@@ -1503,7 +1748,7 @@ function ImportacaoTab() {
                   <span className="text-sm font-medium">Login no Portal TOTVS</span>
                 </div>
                 <div className="ml-8">
-                  <a href="https://suporte.totvs.com/portal/p/10098/autoatendimento-interno" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline hover:no-underline">
+                  <a href={BILLING_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline hover:no-underline">
                     Abrir Portal TOTVS →
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
@@ -1514,11 +1759,12 @@ function ImportacaoTab() {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Após os 3 passos, volte aqui e clique em "Importar". A extensão fará as requisições diretamente usando sua sessão do portal.
+              Após os 3 passos, volte aqui e clique em "Verificar conexão". Importar só fica disponível após validar sua sessão real no Portal de Suporte TOTVS; não exige login no Empodera.
             </p>
           </div>
 
           <DialogFooter>
+            <Button variant="outline" onClick={checkConnection} disabled={connection.session.status === "checking"}>Verificar conexão</Button>
             <Button variant="outline" onClick={() => setShowSetupDialog(false)}>
               Fechar
             </Button>

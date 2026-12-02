@@ -22,13 +22,16 @@
   document.body.appendChild(container);
 
   // Check session and update indicator
+  let statusSequence = 0;
   async function updateStatus() {
+    const sequence = ++statusSequence;
     const dot = document.getElementById("ba360-dot");
     const text = document.getElementById("ba360-text");
 
     try {
       const result = await chrome.runtime.sendMessage({ type: "CHECK_TOTVS_SESSION" });
-      if (result && result.loggedIn) {
+      if (sequence !== statusSequence) return;
+      if (result?.loggedIn === true && result?.validated === true) {
         dot.classList.add("online");
         dot.classList.remove("offline");
         text.textContent = "TOTVS Sessão Ativa";
@@ -38,6 +41,7 @@
         text.textContent = "Faça login no TOTVS";
       }
     } catch {
+      if (sequence !== statusSequence) return;
       dot.classList.add("offline");
       dot.classList.remove("online");
       text.textContent = "Extensão BA360";
@@ -46,6 +50,7 @@
     // Also check if token is configured
     try {
       const config = await chrome.runtime.sendMessage({ type: "GET_STORED_CONFIG" });
+      if (sequence !== statusSequence) return;
       if (!config || !config.token) {
         text.textContent += " (sem token)";
       }

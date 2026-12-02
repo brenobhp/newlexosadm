@@ -25,6 +25,7 @@ import {
   createResumableBillingJob,
   finishBillingJob,
   getBillingImportOverview,
+  heartbeatBillingJob,
   prepareBillingResume,
 } from "./billingImportLedger";
 
@@ -175,6 +176,7 @@ describe("appendBillingLedgerResults", () => {
     ["outro administrador", rawJob({ user_id: 8 }), 7, "run-current", "FORBIDDEN"],
     ["runId obsoleto", rawJob({ run_id: "run-new" }), 7, "run-old", "CONFLICT"],
     ["job pausado manualmente", rawJob({ status: "paused", paused_reason: "manual" }), 7, "run-current", "CONFLICT"],
+    ["execução revogada na parada", rawJob({ status: "paused", run_id: null, paused_reason: "manual" }), 7, "run-current", "CONFLICT"],
   ])("não reconhece resultado para %s", async (_label, job, userId, runId, code) => {
     mocks.executeRows.push([[job]]);
 
@@ -299,6 +301,19 @@ describe("finishBillingJob", () => {
   function finishRows(job: any, aggregate: any, failures: any[] = []) {
     mocks.executeRows.push([[job]], [[aggregate]], [failures]);
   }
+
+  it("conclusão atrasada não sobrescreve pausa com execução revogada", async () => {
+    mocks.executeRows.push([[rawJob({ status: "paused", run_id: null, paused_reason: "manual" })]]);
+    await expect(finishBillingJob(7, "job-1", { runId: "run-current" })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.execute).toHaveBeenCalledOnce();
+  });
+
+  it("heartbeat atrasado não reativa execução pausada manualmente", async () => {
+    mocks.executeRows.push([[rawJob({ status: "paused", run_id: null, paused_reason: "manual" })]]);
+    await expect(heartbeatBillingJob(7, "job-1", "run-current")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 
   it("pausa se há pendentes, conclui com erros e conclui manual sem pendentes", async () => {
     finishRows(rawJob(), { total: 2, successes: 1, errors: 0, pending: 1, records: 3 });

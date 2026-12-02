@@ -1,4 +1,4 @@
-/* ADM Lexos — TOTVS billing runner v5.9.9.
+/* ADM Lexos — TOTVS billing runner v5.9.10.
  * Classic service-worker script. Exposes a dependency-injected runner for MV3 and VM tests.
  */
 (function attachBillingRunner(global) {
@@ -54,8 +54,48 @@
     const clearIntervalFn = deps.clearInterval || clearInterval;
     const log = deps.log || console;
     let running = false;
+    let cancelled = false;
+    const controllers = new Set();
+    const waiters = new Set();
+
+    function isCancelled() {
+      return cancelled || (typeof deps.isAbortRequested === 'function' && deps.isAbortRequested());
+    }
+
+    function cancel() {
+      cancelled = true;
+      for (const controller of controllers) controller.abort();
+      for (const finish of [...waiters]) finish();
+      if (typeof deps.cancelDownload === 'function') deps.cancelDownload();
+    }
+
+    function resetCancellation() {
+      if (running) return false;
+      cancelled = false;
+      return true;
+    }
+
+    async function wait(ms) {
+      if (isCancelled()) return;
+      await new Promise((resolve, reject) => {
+        const finish = () => { waiters.delete(finish); resolve(); };
+        waiters.add(finish);
+        Promise.resolve().then(() => sleep(ms)).then(finish, error => {
+          waiters.delete(finish);
+          reject(error);
+        });
+      });
+    }
+
+    function manualPause(state) {
+      state.status = 'paused';
+      state.pause = pauseReason('manual', 'Importação interrompida pelo usuário.', false, now);
+      return { success: false, paused: true, aborted: true, jobId: state.jobId, runId: state.runId,
+        status: 'paused', authSource: 'manual', error: state.pause.reason };
+    }
 
     async function persist(state) {
+      if (isCancelled()) manualPause(state);
       state.updatedAt = now();
       await deps.saveState(state);
     }
@@ -64,7 +104,10 @@
       const settings = options || {};
       let lastNetworkError = 'Falha de rede ao comunicar com ADM.';
 
-      for (let attempt = 1; attempt <= ADM_RETRIES; attempt++) {
+      const attempts = settings.maxAttempts || ADM_RETRIES;
+      const timeoutMs = settings.timeoutMs || ADM_TIMEOUT_MS;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        if ((!settings.allowOnAbort || attempt > 1) && isCancelled()) return { kind: 'aborted', error: 'Importação interrompida pelo usuário.' };
         const config = await deps.getConfig();
         const token = config && config.token;
         const appUrl = baseUrl(state.appUrl || (config && config.appUrl));
@@ -75,8 +118,10 @@
           return { kind: 'auth', error: 'Configure o token no mesmo endereço ADM desta importação.' };
         }
 
+        if (!settings.allowOnAbort && isCancelled()) return { kind: 'aborted', error: 'Importação interrompida pelo usuário.' };
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), ADM_TIMEOUT_MS);
+        if (!settings.allowOnAbort) controllers.add(controller);
+        const timeout = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const response = await deps.fetch(`${appUrl}${path}`, {
             method: settings.method || 'GET',
@@ -106,7 +151,7 @@
           if (response.ok) {
             if (!json.ok) {
               lastNetworkError = 'Resposta ADM inválida: JSON esperado (proxy ou infraestrutura).';
-              if (attempt < ADM_RETRIES) { await sleep(750 * (2 ** (attempt - 1))); continue; }
+              if (attempt < attempts) { await wait(750 * (2 ** (attempt - 1))); continue; }
               return { kind: 'network', status: response.status, error: lastNetworkError };
             }
             return { kind: 'ok', status: response.status, data: json.value };
@@ -114,8 +159,8 @@
 
           if (response.status === 429 || response.status >= 500) {
             lastNetworkError = asError(json.value, `ADM HTTP ${response.status}.`);
-            if (attempt < ADM_RETRIES) {
-              await sleep((750 * (2 ** (attempt - 1))) + Math.floor(random() * 300));
+            if (attempt < attempts) {
+              await wait((750 * (2 ** (attempt - 1))) + Math.floor(random() * 300));
               continue;
             }
             return { kind: 'network', status: response.status, error: lastNetworkError };
@@ -123,16 +168,18 @@
 
           return { kind: 'permanent', status: response.status, error: asError(json.value, `ADM HTTP ${response.status}.`) };
         } catch (error) {
+          if (!settings.allowOnAbort && isCancelled()) return { kind: 'aborted', error: 'Importação interrompida pelo usuário.' };
           lastNetworkError = error && error.name === 'AbortError'
-            ? `Timeout ADM após ${Math.round(ADM_TIMEOUT_MS / 1000)}s.`
+            ? `Timeout ADM após ${Math.round(timeoutMs / 1000)}s.`
             : asError(error, 'Falha de rede ao comunicar com ADM.');
-          if (attempt < ADM_RETRIES) {
-            await sleep((750 * (2 ** (attempt - 1))) + Math.floor(random() * 300));
+          if (attempt < attempts) {
+            await wait((750 * (2 ** (attempt - 1))) + Math.floor(random() * 300));
             continue;
           }
           return { kind: 'network', error: lastNetworkError };
         } finally {
           clearTimeout(timeout);
+          controllers.delete(controller);
         }
       }
 
@@ -140,6 +187,11 @@
     }
 
     async function markPaused(state, source, message, autoResume, extra) {
+      if (isCancelled()) {
+        const result = manualPause(state);
+        await persist(state);
+        return result;
+      }
       state.status = 'paused';
       state.pause = pauseReason(source, message, autoResume, now, extra);
       await persist(state);
@@ -147,6 +199,7 @@
     }
 
     async function applyRequestFailure(state, result) {
+      if (result.kind === 'aborted' || isCancelled()) return pauseAndComplete(state, 'manual', 'Importação interrompida pelo usuário.', { aborted: true });
       if (result.kind === 'auth') return markPaused(state, 'adm_token', result.error, false);
       if (result.kind === 'forbidden') return markPaused(state, 'forbidden', result.error, false);
       if (result.kind === 'conflict') return markPaused(state, result.conflict === 'paused' ? 'server_paused' : 'stale_run', result.error, false);
@@ -161,13 +214,15 @@
       }
       return request(state, '/api/totvs-extension/complete-job', {
         method: 'POST',
+        ...(pausing ? { allowOnAbort: true, maxAttempts: 1, timeoutMs: 5_000 } : {}),
         body: { jobId: state.jobId, runId: state.runId, ...(fields || {}) }
       });
     }
 
     async function pauseAndComplete(state, source, message, fields) {
       const paused = await markPaused(state, source, message, false);
-      const result = await complete(state, { paused: true, reason: source, ...(fields || {}) });
+      const result = await complete(state, { paused: true, reason: paused.authSource === 'manual' ? 'manual' : source, ...(fields || {}) });
+      if (isCancelled()) return paused;
       if (result.kind !== 'ok' || result.data?.success !== true) {
         if (result.kind === 'auth') await markPaused(state, 'adm_token', result.error, false);
         else if (result.kind === 'forbidden') await markPaused(state, 'forbidden', result.error, false);
@@ -179,6 +234,7 @@
     async function acknowledgeInFlight(state) {
       const payload = state.inFlight;
       if (!payload) return { kind: 'ok' };
+      if (isCancelled()) return { kind: 'aborted', error: 'Importação interrompida pelo usuário.' };
 
       payload.deliveryAttempts = Number(payload.deliveryAttempts || 0) + 1;
       payload.isRetry = payload.deliveryAttempts > 1;
@@ -210,6 +266,7 @@
 
       state.inFlight = null;
       state.index += 1;
+      state.networkResumeAttempts = 0;
       if (data.status === 'success') state.successCount = Number(state.successCount || 0) + 1;
       else state.errorCount = Number(state.errorCount || 0) + 1;
       try {
@@ -276,14 +333,17 @@
     }
 
     async function heartbeat(state, control) {
+      if (isCancelled() || control.finished) return;
       const result = await request(state, '/api/totvs-extension/heartbeat', {
         method: 'POST',
         body: { jobId: state.jobId, runId: state.runId }
       });
+      if (control.finished || isCancelled()) return;
       if (result.kind === 'ok' && result.data?.success === true && result.data?.status === 'running') return;
       if (!control.stop) control.stop = result.kind === 'ok'
         ? { kind: 'protocol', error: 'Heartbeat ADM não confirmou status running.' }
         : result;
+      if (typeof deps.cancelDownload === 'function') deps.cancelDownload();
     }
 
     async function run(state, options) {
@@ -295,10 +355,12 @@
       running = true;
       if (typeof deps.onActivity === 'function') deps.onActivity(true);
       const settings = options || {};
-      const control = { stop: null };
+      const control = { stop: null, finished: false };
       let heartbeatTimer = null;
+      let heartbeatPending = false;
 
       try {
+        if (isCancelled()) return pauseAndComplete(state, 'manual', 'Importação interrompida pelo usuário.', { aborted: true });
         if (settings.reconcile === true) {
           const reconciled = await reconcile(state);
           if (!reconciled || reconciled.success === false) return reconciled;
@@ -306,20 +368,22 @@
         }
 
         heartbeatTimer = setIntervalFn(() => {
+          if (heartbeatPending || isCancelled()) return;
+          heartbeatPending = true;
           heartbeat(state, control).catch(error => {
-            if (!control.stop) control.stop = { kind: 'network', error: asError(error, 'Heartbeat indisponível.') };
-          });
+            if (!control.finished && !control.stop) control.stop = { kind: 'network', error: asError(error, 'Heartbeat indisponível.') };
+          }).finally(() => { heartbeatPending = false; });
         }, HEARTBEAT_MS);
 
         while (state.index < state.clients.length || state.inFlight) {
-          if (typeof deps.isAbortRequested === 'function' && deps.isAbortRequested()) {
+          if (isCancelled()) {
             return pauseAndComplete(state, 'manual', 'Importação interrompida pelo usuário.', { aborted: true });
           }
           if (control.stop) return applyRequestFailure(state, control.stop);
 
           if (state.inFlight) {
             const ack = await acknowledgeInFlight(state);
-            if (ack.kind === 'ack') { await sleep(800); continue; }
+            if (ack.kind === 'ack') { await wait(800); continue; }
             if (ack.kind === 'storage') return markPaused(state, 'storage', ack.error, false);
             return applyRequestFailure(state, ack);
           }
@@ -332,21 +396,26 @@
             downloaded = { success: false, error: asError(error, 'Falha ao baixar faturamento.'), retryable: true };
           }
 
-          if (control.stop) return applyRequestFailure(state, control.stop);
+          // A completed download is persisted below even if Stop/heartbeat raced its response.
+          if ((isCancelled() || downloaded?.aborted) && !downloaded?.success) return pauseAndComplete(state, 'manual', 'Importação interrompida pelo usuário.', { aborted: true });
+          if (control.stop && !downloaded?.success) return applyRequestFailure(state, control.stop);
           if (downloaded && downloaded.expired) {
             return pauseAndComplete(state, 'totvs_session', 'Sessão TOTVS expirada. Faça login e retome a importação.', {});
           }
+          if (downloaded?.sessionFailed) return pauseAndComplete(state, 'totvs_connection', asError(downloaded, 'Conexão com o portal TOTVS indisponível. Verifique a sessão e retome.'), {});
 
           let result = downloaded || { success: false, error: 'TOTVS não retornou resultado.' };
-          if (state.useFallback !== false && !result.success && !result.expired && !result.sessionFailed && typeof deps.fallback === 'function') {
+          if (state.useFallback !== false && !result.success && !result.expired && !result.sessionFailed && !result.clientFailed && typeof deps.fallback === 'function') {
             try {
               result = await deps.fallback(clientCode, state.dateFrom, state.dateTo, state.appUrl);
             } catch (error) {
               result = { success: false, error: asError(error, 'Fallback TOTVS falhou.') };
             }
           }
-          if (control.stop) return applyRequestFailure(state, control.stop);
+          if ((isCancelled() || result?.aborted) && !result?.success) return pauseAndComplete(state, 'manual', 'Importação interrompida pelo usuário.', { aborted: true });
+          if (control.stop && !result?.success) return applyRequestFailure(state, control.stop);
           if (result.expired) return pauseAndComplete(state, 'totvs_session', 'Sessão TOTVS expirada. Faça login e retome a importação.', {});
+          if (result.sessionFailed) return pauseAndComplete(state, 'totvs_connection', asError(result, 'Conexão com o portal TOTVS indisponível. Verifique a sessão e retome.'), {});
 
           const records = result && result.success && Array.isArray(result.rows) ? result.rows : [];
           const inFlight = {
@@ -375,6 +444,7 @@
           }
         }
 
+        if (isCancelled()) return pauseAndComplete(state, 'manual', 'Importação interrompida pelo usuário.', { aborted: true });
         const completed = await complete(state, {});
         if (completed.kind !== 'ok') return applyRequestFailure(state, completed);
         if (!completed.data || completed.data.success !== true) {
@@ -383,6 +453,7 @@
         if (!isTerminalStatus(completed.data.status)) {
           return markPaused(state, 'server_paused', 'Ainda existem pendências no servidor. Retome pelo histórico.', false);
         }
+        if (isCancelled()) return markPaused(state, 'manual', 'Importação interrompida pelo usuário.', false);
 
         await deps.clearState(); // Only clear after complete-job ACK.
         return {
@@ -402,6 +473,7 @@
           return { success: false, jobId: state.jobId, runId: state.runId, error: asError(error, 'Falha inesperada no faturamento.') };
         }
       } finally {
+        control.finished = true;
         if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
         running = false;
         if (typeof deps.onActivity === 'function') deps.onActivity(false);
@@ -410,6 +482,8 @@
 
     return {
       request,
+      cancel,
+      resetCancellation,
       reconcile,
       run,
       isRunning: () => running,

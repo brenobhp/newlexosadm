@@ -1,4 +1,4 @@
-// App Bridge v5.9.9 - runs on the ADM Lexos domain
+// App Bridge v5.9.10 - runs on the ADM Lexos domain
 // Handles: token configuration from URL params, extension status checks,
 // and forwarding generation requests from the app to the extension background
 //
@@ -77,7 +77,7 @@
               type: "BA360_EXTENSION_STATUS",
               installed: true,
               configured: !!(result && result.token),
-              version: '5.9.9',
+              version: '5.9.10',
               appUrl: result?.appUrl || null,
             },
             "*"
@@ -85,7 +85,7 @@
         })
         .catch(() => {
           window.postMessage(
-            { type: "BA360_EXTENSION_STATUS", installed: true, configured: false, version: '5.9.9', appUrl: null },
+            { type: "BA360_EXTENSION_STATUS", installed: true, configured: false, version: '5.9.10', appUrl: null },
             "*"
           );
         });
@@ -93,31 +93,72 @@
   });
 
   // Listen for TOTVS session check requests from the app
+  let sessionCheckSequence = 0;
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     if (event.data && event.data.type === "BA360_CHECK_TOTVS_SESSION") {
+      const sequence = ++sessionCheckSequence;
+      const requestId = event.data.requestId;
       sendToBackground({ type: "CHECK_TOTVS_SESSION" })
         .then((result) => {
+          if (sequence !== sessionCheckSequence) return;
           window.postMessage(
-            { type: "BA360_TOTVS_SESSION_STATUS", loggedIn: result?.loggedIn || false },
+            { type: "BA360_TOTVS_SESSION_STATUS", loggedIn: result?.loggedIn === true && result?.validated === true,
+              validated: result?.validated === true, checkedAt: result?.checkedAt || Date.now(),
+              reason: result?.reason || 'validation_failed', requestId },
             "*"
           );
         })
         .catch(() => {
-          window.postMessage({ type: "BA360_TOTVS_SESSION_STATUS", loggedIn: false }, "*");
+          if (sequence !== sessionCheckSequence) return;
+          window.postMessage({ type: "BA360_TOTVS_SESSION_STATUS", loggedIn: false, validated: false,
+            checkedAt: Date.now(), reason: 'extension_unavailable', requestId }, "*");
         });
     }
   });
+
+  let activeBillingRequest = null;
+  function beginBillingRequest(requestId, totalClients) {
+    if (activeBillingRequest) stopBillingPolling(activeBillingRequest);
+    const request = { requestId, cancelled: false, timer: null, totalClients, attempts: 0 };
+    activeBillingRequest = request;
+    request.timer = setInterval(() => {
+      if (++request.attempts > 60 || activeBillingRequest !== request || request.cancelled) {
+        stopBillingPolling(request); return;
+      }
+      sendToBackground({ type: 'GET_CURRENT_JOB_ID', jobType: 'faturamento', requestId })
+        .then(response => {
+          if (activeBillingRequest !== request || request.cancelled || !response?.jobId
+            || response.jobType !== 'faturamento' || !['running', 'preparing'].includes(response.status)
+            || response.requestId !== requestId) return;
+          stopBillingPolling(request);
+          window.postMessage({ type: 'BA360_JOB_STARTED', jobId: response.jobId, totalClients, requestId }, '*');
+        }).catch(() => {});
+    }, 500);
+    return request;
+  }
+
+  function stopBillingPolling(request) {
+    if (request?.timer) clearInterval(request.timer);
+    if (request) request.timer = null;
+  }
+
+  function finishBillingRequest(request, result) {
+    if (activeBillingRequest !== request || request.cancelled) return;
+    stopBillingPolling(request);
+    activeBillingRequest = null;
+    window.postMessage({ ...result, type: 'BA360_GENERATE_RESULT', requestId: request.requestId }, '*');
+  }
 
   // Listen for batch generation requests from the app
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     if (event.data && event.data.type === "BA360_GENERATE_BATCH") {
-      const { clients, dateFrom, dateTo, useFallback } = event.data;
+      const { clients, dateFrom, dateTo, useFallback, requestId } = event.data;
       console.log('[BA360 Bridge] GENERATE_BATCH received from page:', { clientCount: clients?.length, dateFrom, dateTo, useFallback });
 
       // Start polling for jobId immediately (background creates it quickly)
-      startJobIdPolling(clients.length);
+      const request = beginBillingRequest(requestId, clients?.length || 0);
 
       // Single message to background — background fetches its own config
       sendToBackground({
@@ -125,25 +166,15 @@
         clients,
         dateFrom,
         dateTo,
-        useFallback: useFallback !== false
+        useFallback: useFallback !== false,
+        requestId
       })
         .then((result) => {
-          console.log('[BA360 Bridge] GENERATE_BATCH completed:', result);
-          stopJobIdPolling();
-          // Final result
-          window.postMessage({
-            type: "BA360_GENERATE_RESULT",
-            ...result
-          }, "*");
+          finishBillingRequest(request, result);
         })
         .catch((err) => {
-          console.error('[BA360 Bridge] GENERATE_BATCH failed:', err);
-          stopJobIdPolling();
-          window.postMessage({
-            type: "BA360_GENERATE_RESULT",
-            success: false,
-            error: err.message || "Erro na comunicação com a extensão. Verifique se está instalada."
-          }, "*");
+          finishBillingRequest(request, { success: false,
+            error: err.message || 'Erro na comunicação com a extensão. Verifique se está instalada.' });
         });
     }
   });
@@ -151,15 +182,18 @@
   // Resume uses the server-issued plan; never recreate its selection or rotate runId again.
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.data?.type !== "BA360_RESUME_FATURAMENTO") return;
+    const { plan, requestId } = event.data;
+    const request = beginBillingRequest(requestId, plan?.totalClients || plan?.clients?.length || 0);
     sendToBackground({
       type: "RESUME_FATURAMENTO_WITH_CONFIG",
-      plan: event.data.plan,
+      plan,
+      requestId,
       appUrl: window.location.origin,
     }).then(result => {
-      window.postMessage({ ...result, type: "BA360_GENERATE_RESULT" }, "*");
+      finishBillingRequest(request, result);
     }).catch(error => {
-      window.postMessage({ type: "BA360_GENERATE_RESULT", success: false, paused: true,
-        jobId: event.data.plan?.jobId, error: error.message || "Falha ao retomar pela extensão." }, "*");
+      finishBillingRequest(request, { success: false, paused: true,
+        jobId: plan?.jobId, error: error.message || 'Falha ao retomar pela extensão.' });
     });
   });
 
@@ -168,12 +202,20 @@
     if (event.source !== window) return;
     if (event.data && event.data.type === "BA360_ABORT_GENERATION") {
       console.log('[BA360 Bridge] ABORT forwarded to background');
-      sendToBackground({ type: "ABORT_GENERATION" })
-        .then(() => {
-          window.postMessage({ type: "BA360_ABORT_CONFIRMED" }, "*");
+      const { jobId, requestId } = event.data;
+      const request = activeBillingRequest;
+      if (request && (!requestId || request.requestId === requestId)) {
+        request.cancelled = true;
+        stopBillingPolling(request);
+        activeBillingRequest = null;
+      }
+      sendToBackground({ type: "ABORT_GENERATION", jobId, requestId })
+        .then(result => {
+          window.postMessage({ ...result, type: "BA360_ABORT_CONFIRMED", jobId: result?.jobId || jobId || null, requestId }, "*");
         })
         .catch(() => {
-          // Even if bridge fails, the server-side stopJob should handle it
+          window.postMessage({ type: 'BA360_ABORT_CONFIRMED', success: false, jobId: jobId || null, requestId,
+            error: 'Parada local não confirmada. Verifique o status no ADM.' }, '*');
         });
     }
   });
@@ -189,7 +231,7 @@
         stopJobIdPolling();
         return;
       }
-      sendToBackground({ type: "GET_CURRENT_JOB_ID" })
+      sendToBackground({ type: "GET_CURRENT_JOB_ID", jobType: 'empodera' })
         .then((response) => {
           if (response && response.jobId) {
             console.log('[BA360 Bridge] Got jobId from background:', response.jobId);
@@ -300,7 +342,7 @@
             hasAuth: result?.hasAuth || false,
             hasToken: result?.hasToken || false,
             hasTab: result?.hasTab || false,
-            version: result?.version || '5.9.9',
+            version: result?.version || '5.9.10',
             authSource: result?.authSource || null,
             error: result?.error || null
           }, "*");

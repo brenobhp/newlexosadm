@@ -23,7 +23,6 @@ import {
 import type {
   BillingImportClient,
   BillingImportOverview,
-  BillingResumePlan,
 } from "@shared/billingImport";
 import {
   AlertTriangle,
@@ -105,17 +104,23 @@ function clientStatusMeta(client: BillingImportClient) {
 export interface BillingImportRecoveryProps {
   jobId: string;
   isGenerating: boolean;
-  onResume: (plan: BillingResumePlan) => void;
+  onRequestResume: (jobId: string, mode: "unfinished" | "errors") => void;
+  resumePreparing: boolean;
+  resumeBusy: boolean;
   connectionReady: boolean;
-  onConfigure: () => void;
+  connectionMessage: string;
+  onVerifyConnection: () => void;
 }
 
 export function BillingImportRecovery({
   jobId,
   isGenerating,
-  onResume,
+  onRequestResume,
+  resumePreparing,
+  resumeBusy,
   connectionReady,
-  onConfigure,
+  connectionMessage,
+  onVerifyConnection,
 }: BillingImportRecoveryProps) {
   const canExport = useCanExport();
   const [filter, setFilter] = useState<ClientFilter>("attention");
@@ -132,14 +137,6 @@ export function BillingImportRecovery({
     }
   );
   const overview = overviewQuery.data;
-
-  const prepareResume = trpc.totvs.prepareResume.useMutation({
-    onSuccess: onResume,
-    onError: () =>
-      toast.error(
-        "Não foi possível preparar a retomada. Atualize os detalhes e tente novamente."
-      ),
-  });
 
   const filteredClients = useMemo(() => {
     if (!overview) return [];
@@ -169,7 +166,7 @@ export function BillingImportRecovery({
     !connectionReady ||
     !canStartResume ||
     (isGenerating && !overview?.stale) ||
-    prepareResume.isPending;
+    resumeBusy || resumePreparing;
 
   const copyVisibleCodes = async () => {
     const content = [
@@ -186,11 +183,11 @@ export function BillingImportRecovery({
 
   const requestResume = (mode: "unfinished" | "errors") => {
     if (!connectionReady) {
-      onConfigure();
+      onVerifyConnection();
       return;
     }
-    if (!overview || !canStartResume) return;
-    prepareResume.mutate({ jobId: overview.jobId, mode });
+    if (!overview || resumeBlocked) return;
+    onRequestResume(overview.jobId, mode);
   };
 
   if (overviewQuery.isLoading && !overview) {
@@ -258,8 +255,8 @@ export function BillingImportRecovery({
             </Button>
           )}
           {!connectionReady && overview.canResume && (
-            <Button variant="outline" size="sm" onClick={onConfigure}>
-              Configurar conexão
+            <Button variant="outline" size="sm" onClick={onVerifyConnection}>
+              Verificar conexão
             </Button>
           )}
         </div>
@@ -313,6 +310,7 @@ export function BillingImportRecovery({
           {explainResume && (
             <p className="text-xs text-muted-foreground">{explainResume}</p>
           )}
+          {!connectionReady && <p className="text-xs text-amber-700">{connectionMessage}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -320,7 +318,7 @@ export function BillingImportRecovery({
             onClick={() => requestResume("unfinished")}
             disabled={resumeBlocked || unfinishedEligible === 0}
           >
-            {prepareResume.isPending ? (
+            {resumePreparing ? (
               <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
             ) : (
               <Play className="h-3.5 w-3.5 mr-1.5" />

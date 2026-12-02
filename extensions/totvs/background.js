@@ -1,5 +1,5 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.9)
+ * ADM Lexos — TOTVS Extension Background (v5.9.10)
  *
  * v5.6.3 CHANGES:
  * - Fix: Contatos job agora usa endpoints corretos (/api/contatos-extension/*)
@@ -93,6 +93,8 @@ let contatosRunning = false;
 let faturamentoAbort = false;
 let faturamentoPreparing = false;
 let faturamentoRunner = null;
+let billingAttempt = null;
+let billingStorageQueue = Promise.resolve();
 let contratosAbort = false;
 let clientesAbort = false;
 let contatosAbort = false;
@@ -119,7 +121,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (state && (state.status === 'running' || (state.type === 'faturamento' && state.status === 'preparing') || canAutoResumeBilling)) {
       if (state.type === 'faturamento' && !faturamentoRunning) {
         console.log('[BA360 BG] Resuming faturamento job from alarm');
-        resumeFaturamentoJob(state).catch(error => console.error('[BA360 BG] Alarm faturamento:', error));
+        resumeFaturamentoJob(state, { automatic: true }).catch(() => console.error('[BA360 BG] Alarm faturamento falhou'));
       } else if (state.type === 'contratos' && !contratosRunning) {
         console.log('[BA360 BG] Resuming contratos job from alarm');
         resumeContratosJob(state).catch(error => console.error('[BA360 BG] Alarm contratos:', error));
@@ -143,7 +145,38 @@ async function getJobState() {
   });
 }
 
+function billingStorageWrite(operation) {
+  const next = billingStorageQueue.then(operation, operation);
+  billingStorageQueue = next.catch(() => {});
+  return next;
+}
+
+function manualBillingPause(state) {
+  state.status = 'paused';
+  state.pause = { source: 'manual', reason: 'Importação interrompida pelo usuário.',
+    autoResume: false, nextRetryAt: null, at: Date.now() };
+  return state;
+}
+
 async function saveJobState(state) {
+  if (state?.type === 'faturamento') {
+    return billingStorageWrite(async () => {
+      const stopped = await getBillingStop();
+      if (billingStopMatches(stopped, state) || (billingAttempt?.cancelled && billingAttempt.state === state)) {
+        manualBillingPause(state);
+      }
+      if (state.pause?.source === 'network' && Number(state.networkResumeAttempts || 0) >= 3) {
+        state.pause.autoResume = false;
+        state.pause.nextRetryAt = null;
+        state.pause.reason = 'Tentativas automáticas esgotadas. Verifique a conexão e retome pelo ADM.';
+      }
+      return writeJobState(state);
+    });
+  }
+  return writeJobState(state);
+}
+
+async function writeJobState(state) {
   return new Promise((resolve, reject) => {
     chrome.storage.local.set({ ba360_job_state: state }, () => {
       if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message || 'Falha ao salvar progresso local.'));
@@ -153,9 +186,23 @@ async function saveJobState(state) {
 }
 
 async function clearJobState() {
-  return new Promise(resolve => {
-    chrome.storage.local.remove(['ba360_job_state'], resolve);
+  return billingStorageWrite(async () => {
+    const state = await getJobState();
+    if (state?.type === 'faturamento' && billingStopMatches(await getBillingStop(), state)) return;
+    return new Promise(resolve => chrome.storage.local.remove(['ba360_job_state'], resolve));
   });
+}
+
+function getBillingStop() {
+  return new Promise(resolve => chrome.storage.local.get(['ba360_billing_stop'], r => resolve(r.ba360_billing_stop || null)));
+}
+
+function billingStopMatches(stop, state) {
+  if (!stop || !state || state.type !== 'faturamento') return false;
+  if (stop.runId) return stop.runId === state.runId;
+  if (stop.requestId) return stop.requestId === state.requestId;
+  if (stop.attemptId) return stop.attemptId === state.localAttemptId;
+  return !stop.jobId || stop.jobId === state.jobId;
 }
 
 function getStoredConfig() {
@@ -186,36 +233,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     case 'GENERATE_BATCH_WITH_CONFIG':
       console.log('[BA360 BG] GENERATE_BATCH_WITH_CONFIG:', { clients: msg.clients?.length, dateFrom: msg.dateFrom, dateTo: msg.dateTo, useFallback: msg.useFallback });
-      faturamentoAbort = false;
-      getStoredConfig().then((config) => {
-        if (!config || !config.token || !config.appUrl) {
-          sendResponse({ success: false, error: 'Token não configurado na extensão. Configure primeiro.' });
-          return;
-        }
-        startFaturamentoJob(msg.clients, msg.dateFrom, msg.dateTo, config.appUrl, config.token, msg.useFallback !== false)
-          .then(result => sendResponse(result))
-          .catch(err => sendResponse({ success: false, error: err.message }));
-      });
+      startFaturamentoJob(msg.clients, msg.dateFrom, msg.dateTo, null, null, msg.useFallback !== false, msg.requestId)
+        .then(result => sendResponse({ ...result, requestId: msg.requestId }))
+        .catch(err => sendResponse({ success: false, error: err.message, requestId: msg.requestId }));
       return true;
 
     case 'GENERATE_BATCH':
       console.log('[BA360 BG] GENERATE_BATCH (legacy):', { clients: msg.clients?.length });
-      faturamentoAbort = false;
-      startFaturamentoJob(msg.clients, msg.dateFrom, msg.dateTo, msg.appUrl, msg.token)
-        .then(result => sendResponse(result))
-        .catch(err => sendResponse({ success: false, error: err.message }));
+      startFaturamentoJob(msg.clients, msg.dateFrom, msg.dateTo, msg.appUrl, msg.token, msg.useFallback !== false, msg.requestId)
+        .then(result => sendResponse({ ...result, requestId: msg.requestId }))
+        .catch(err => sendResponse({ success: false, error: err.message, requestId: msg.requestId }));
       return true;
 
     case 'ABORT_GENERATION':
       console.log('[BA360 BG] ABORT faturamento requested');
-      faturamentoAbort = true;
-      sendResponse({ success: true });
-      return false;
+      abortFaturamento(msg).then(sendResponse).catch(() => sendResponse({ success: false, requestId: msg.requestId,
+        jobId: msg.jobId || null, error: 'Não foi possível persistir a parada local.' }));
+      return true;
 
     case 'RESUME_FATURAMENTO_WITH_CONFIG':
-      resumeFaturamentoWithPlan(msg.plan, msg.appUrl)
-        .then(sendResponse)
-        .catch(error => sendResponse({ success: false, error: error.message || 'Falha ao retomar faturamento.' }));
+      resumeFaturamentoWithPlan(msg.plan, msg.appUrl, msg.requestId)
+        .then(result => sendResponse({ ...result, requestId: msg.requestId }))
+        .catch(error => sendResponse({ success: false, requestId: msg.requestId, error: error.message || 'Falha ao retomar faturamento.' }));
       return true;
 
     // ========== Contratos (Empodera) Messages ==========
@@ -368,9 +407,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
 
     case 'GET_STORED_CONFIG':
-      chrome.storage.local.get(['ba360_token', 'ba360_app_url'], (result) => {
-        sendResponse({ token: result.ba360_token || null, appUrl: result.ba360_app_url || null });
-      });
+      getStoredConfig().then(sendResponse);
       return true;
 
     case 'SAVE_CONFIG':
@@ -391,7 +428,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     case 'GET_CURRENT_JOB_ID':
       getJobState().then(state => {
-        sendResponse({ jobId: state?.jobId || null });
+        const billing = !msg.jobType || msg.jobType === 'faturamento' || msg.requestId !== undefined;
+        const active = state && ['running', 'preparing'].includes(state.status);
+        const matches = !billing || (state?.type === 'faturamento' && billingAttempt && !billingAttempt.cancelled
+          && billingAttempt.state?.jobId === state.jobId && (!msg.requestId || state.requestId === msg.requestId));
+        sendResponse({ jobId: active && matches ? state.jobId : null,
+          requestId: msg.requestId, jobType: state?.type || null, status: state?.status || null });
       });
       return true;
 
@@ -423,7 +465,7 @@ console.log('[BA360 BG] Service Worker started at', new Date().toISOString());
   if (state && state.status === 'running') {
     console.log(`[BA360 BG] Found pending ${state.type} job, resuming...`, state.jobId);
     if (state.type === 'faturamento') {
-      resumeFaturamentoJob(state);
+      resumeFaturamentoJob(state, { automatic: true }).catch(() => {});
     } else if (state.type === 'contratos') {
       resumeContratosJob(state);
     } else if (state.type === 'clientes') {
@@ -564,7 +606,7 @@ async function recoverEmpoderaAuth() {
     return { hasAuth, hasAuthorization, hasToken, hasTab: true,
       authSource: empoderaAuthState.authSource, version: response?.version || null,
       headersCount: Number(response?.headersCount || 0),
-      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.9, recarregue o Empodera e verifique a conexão.' };
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.10, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }
@@ -903,20 +945,22 @@ async function fetchContratosCliente(code) {
   return rows;
 }
 
-// ========== FATURAMENTO JOB (ledger v5.9.9) ==========
+// ========== FATURAMENTO JOB (ledger v5.9.10) ==========
 function getFaturamentoRunner() {
   if (faturamentoRunner) return faturamentoRunner;
   if (!self.BA360BillingRunner || typeof self.BA360BillingRunner.create !== 'function') {
     throw new Error('Executor de faturamento não carregado. Recarregue a extensão.');
   }
+  const attempt = billingAttempt;
   faturamentoRunner = self.BA360BillingRunner.create({
     fetch: (...args) => fetch(...args),
     getConfig: getStoredConfig, // Every ADM request reads current chrome.storage config.
     saveState: saveJobState,
     clearState: clearJobState,
-    download: downloadForClient,
-    fallback: (clientCode, dateFrom, dateTo, appUrl) => fallbackNFConsulta(clientCode, dateFrom, dateTo, appUrl),
-    isAbortRequested: () => faturamentoAbort,
+    download: (clientCode, dateFrom, dateTo, retries) => downloadForClient(clientCode, dateFrom, dateTo, retries, attempt?.controller.signal),
+    fallback: (clientCode, dateFrom, dateTo, appUrl) => fallbackNFConsulta(clientCode, dateFrom, dateTo, appUrl, attempt?.controller.signal),
+    cancelDownload: () => attempt?.controller.abort(),
+    isAbortRequested: () => attempt ? attempt.cancelled : faturamentoAbort,
     onActivity: active => { faturamentoRunning = active; },
     log: console,
   });
@@ -942,162 +986,222 @@ async function pauseLegacyFaturamentoState(state) {
   return { success: false, paused: true, jobId: state.jobId || null, error: state.pause.reason };
 }
 
-async function startFaturamentoJob(clients, dateFrom, dateTo, appUrl, _ignoredToken, useFallback = true) {
-  if (faturamentoPreparing || faturamentoRunning) {
-    return { success: false, error: 'Já existe importação de faturamento em preparação ou execução.' };
-  }
-  faturamentoPreparing = true; // Guard synchronously before async storage/create-job work.
+function beginBillingAttempt(requestId, jobId) {
+  if (billingAttempt || faturamentoPreparing || faturamentoRunning) return null;
+  faturamentoPreparing = true; // Acquired before config/storage/probe awaits, including resume.
   faturamentoAbort = false;
+  const attempt = { requestId, jobId, id: makeRunId(), state: null, cancelled: false, controller: new AbortController() };
+  attempt.finished = new Promise(resolve => { attempt.resolveFinished = resolve; });
+  billingAttempt = attempt;
+  faturamentoRunner = null; // No active old attempt can be reset by a duplicate START.
+  getFaturamentoRunner().resetCancellation();
+  return attempt;
+}
 
+function endBillingAttempt(attempt) {
+  attempt.resolveFinished?.();
+  if (billingAttempt !== attempt) return;
+  billingAttempt = null;
+  faturamentoPreparing = false;
+}
+
+function billingStoppedResult(attempt) {
+  return { success: false, paused: true, aborted: true, status: 'paused',
+    requestId: attempt.requestId, jobId: attempt.state?.jobId || attempt.jobId || null,
+    runId: attempt.state?.runId, error: 'Importação interrompida pelo usuário.' };
+}
+
+async function authorizeBillingAttempt(attempt, state, explicitResume = false) {
+  const stop = await getBillingStop();
+  if (attempt.cancelled) return false;
+  const identity = state || { type: 'faturamento', requestId: attempt.requestId, jobId: attempt.jobId, localAttemptId: attempt.id };
+  if (billingStopMatches(stop, identity)) {
+    if (!explicitResume || (attempt.requestId && stop?.requestId === attempt.requestId)) {
+      attempt.cancelled = true;
+      attempt.controller.abort();
+      return false;
+    }
+  }
+  // Only a new user attempt/plan clears a previous stop; never an old continuation.
+  await billingStorageWrite(() => {
+    if (attempt.cancelled) return;
+    return new Promise(resolve => chrome.storage.local.remove(['ba360_billing_stop'], resolve));
+  });
+  return !attempt.cancelled;
+}
+
+async function abortFaturamento(msg) {
+  const attempt = billingAttempt;
+  const identityMatches = attempt && (!msg.requestId || msg.requestId === attempt.requestId)
+    && (!msg.jobId || !attempt.state?.jobId && !attempt.jobId || msg.jobId === (attempt.state?.jobId || attempt.jobId));
+  if (attempt && !identityMatches) return { success: false, ignored: true, requestId: msg.requestId, jobId: msg.jobId || null };
+  if (identityMatches) {
+    attempt.cancelled = true;
+    faturamentoAbort = true;
+    attempt.controller.abort();
+    getFaturamentoRunner().cancel();
+    // Nothing has been dispatched to the ADM yet; late config/probe continuations are fenced.
+    if (!attempt.state) endBillingAttempt(attempt);
+  }
+  const persisted = await billingStorageWrite(async () => {
+    const state = attempt?.state || await getJobState();
+    const target = state?.type === 'faturamento' && (!msg.jobId || state.jobId === msg.jobId)
+      && (!msg.requestId || state.requestId === msg.requestId);
+    const stop = { source: 'manual', autoResume: false, at: Date.now(),
+      requestId: msg.requestId || attempt?.requestId || (target ? state.requestId : undefined),
+      jobId: msg.jobId || (target ? state.jobId : null), runId: target ? state.runId : undefined, attemptId: attempt?.id };
+    await new Promise((resolve, reject) => chrome.storage.local.set({ ba360_billing_stop: stop }, () => {
+      if (chrome.runtime.lastError) reject(new Error('Falha ao persistir parada.')); else resolve();
+    }));
+    if (target) await writeJobState(manualBillingPause(state));
+    return { success: true, requestId: msg.requestId, jobId: stop.jobId };
+  });
+  // Do not tell the ADM it can restart while the canceled create is still settling its ACK.
+  // Waiting here is outside the storage queue: runner cleanup can persist and finish normally.
+  if (identityMatches) await attempt.finished;
+  const state = attempt?.state || await getJobState();
+  const target = state?.type === 'faturamento' && (!msg.jobId || state.jobId === msg.jobId)
+    && (!msg.requestId || state.requestId === msg.requestId);
+  let serverPaused = !target || !state.jobId;
+  if (target && state.jobId && state.runId) {
+    const result = await getFaturamentoRunner().request(state, '/api/totvs-extension/complete-job', {
+      method: 'POST', allowOnAbort: true, maxAttempts: 1, timeoutMs: 5000,
+      body: { jobId: state.jobId, runId: state.runId, paused: true, aborted: true, reason: 'manual' }
+    });
+    serverPaused = result.kind === 'ok' && result.data?.success === true && result.data?.status === 'paused';
+  }
+  return { ...persisted, status: 'paused', serverPaused, jobId: target ? state.jobId : persisted.jobId };
+}
+
+async function pauseBillingPreparation(attempt, source, reason) {
+  const state = attempt.state;
+  if (!state) return source === 'manual' ? billingStoppedResult(attempt)
+    : { success: false, paused: true, authSource: source, error: reason, requestId: attempt.requestId };
+  state.status = 'paused';
+  state.pause = { source, reason, autoResume: false, nextRetryAt: null, at: Date.now() };
+  await saveJobState(state);
+  if (!state.creationPending) {
+    await getFaturamentoRunner().request(state, '/api/totvs-extension/complete-job', {
+      method: 'POST', allowOnAbort: true, maxAttempts: 1, timeoutMs: 5000,
+      body: { jobId: state.jobId, runId: state.runId, paused: true, reason: source, ...(source === 'manual' ? { aborted: true } : {}) }
+    });
+  }
+  return attempt.cancelled ? billingStoppedResult(attempt) : { success: false, paused: true, status: 'paused',
+    jobId: state.jobId, runId: state.runId, error: reason, authSource: source };
+}
+
+async function validateBillingAttempt(attempt) {
+  const result = await checkTotvsSession(attempt.controller.signal);
+  if (attempt.cancelled) return pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
+  if (!result.loggedIn) return pauseBillingPreparation(attempt, 'totvs_session', 'Sessão TOTVS não validada. Faça login no suporte TOTVS e retome a importação.');
+  return null;
+}
+
+async function createBillingJob(attempt) {
+  const state = attempt.state;
+  if (attempt.cancelled) return pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
+  const created = await getFaturamentoRunner().request(state, '/api/totvs-extension/create-job', {
+    method: 'POST', allowOnAbort: true, maxAttempts: 1, timeoutMs: 25000,
+    body: { jobId: state.jobId, runId: state.runId, clientCodes: state.originalClients || state.clients,
+      totalClients: state.totalClients, dateFrom: state.dateFrom, dateTo: state.dateTo, useFallback: state.useFallback }
+  });
+  const confirmed = created.kind === 'ok' && created.data?.success === true
+    && created.data?.jobId === state.jobId && created.data?.runId === state.runId;
+  if (confirmed) state.creationPending = false; // Keep ACK even when the user stopped during create.
+  if (attempt.cancelled) return pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
+  if (!confirmed) {
+    const source = created.kind === 'auth' ? 'adm_token' : created.kind === 'network' ? 'network' : 'server';
+    state.status = 'paused';
+    state.pause = { source, reason: created.error || 'ADM não confirmou criação com jobId/runId esperado.',
+      autoResume: source === 'network', nextRetryAt: source === 'network' ? Date.now() + 30000 : null, at: Date.now() };
+    await saveJobState(state);
+    return { success: false, paused: true, jobId: state.jobId, runId: state.runId, error: state.pause.reason };
+  }
+  state.status = 'running';
+  state.pause = null;
+  await saveJobState(state);
+  if (attempt.cancelled) return pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
+  return null;
+}
+
+async function startFaturamentoJob(clients, dateFrom, dateTo, appUrl, _ignoredToken, useFallback = true, requestId) {
+  const attempt = beginBillingAttempt(requestId);
+  if (!attempt) return { success: false, error: 'Já existe importação de faturamento em preparação ou execução.' };
   try {
+    if (!await authorizeBillingAttempt(attempt)) return billingStoppedResult(attempt);
     const current = await getJobState();
+    if (attempt.cancelled) return billingStoppedResult(attempt);
     if (current && ['running', 'preparing'].includes(current.status)) {
       return { success: false, error: `Há importação ${current.type || 'ativa'} pendente. Retome, conclua ou cancele antes de iniciar outra.` };
     }
-
     const safeClients = [...new Set(sanitizeClientCodes(clients).map(code => code.replace(/\.0+$/, '')))];
-    if (safeClients.length === 0) return { success: false, error: 'Nenhum código de cliente válido para faturamento.' };
+    if (!safeClients.length) return { success: false, error: 'Nenhum código de cliente válido para faturamento.' };
     const config = await getStoredConfig();
-    const effectiveAppUrl = config.appUrl || appUrl;
-    if (!config.token || !effectiveAppUrl) return { success: false, error: 'Token ADM não configurado na extensão. Configure primeiro.' };
-
-    const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    const runId = makeRunId();
-    const state = {
-      schemaVersion: 2,
-      type: 'faturamento',
-      status: 'preparing',
-      creationPending: true,
-      jobId,
-      runId,
-      clients: safeClients,
-      originalClients: safeClients,
-      totalClients: safeClients.length,
-      dateFrom,
-      dateTo,
-      useFallback: useFallback !== false,
-      appUrl: effectiveAppUrl,
-      index: 0,
-      successCount: 0,
-      errorCount: 0,
-      totalRecords: 0,
-      inFlight: null,
-      pause: null,
-      startedAt: Date.now(),
-    };
-
-    const runner = getFaturamentoRunner();
-    await saveJobState(state); // Persist before create: a lost response must not lose the chosen runId.
-    const created = await runner.request(state, '/api/totvs-extension/create-job', {
-      method: 'POST',
-      body: {
-        jobId,
-        clientCodes: safeClients,
-        totalClients: safeClients.length,
-        dateFrom,
-        dateTo,
-        useFallback: state.useFallback,
-        runId,
-      }
-    });
-    if (created.kind !== 'ok' || created.data?.success !== true || created.data?.jobId !== jobId || created.data?.runId !== runId) {
-      const error = created.error || created.data?.error || 'ADM não confirmou criação do job com runId esperado.';
-      state.status = 'paused';
-      state.pause = { source: created.kind === 'auth' ? 'adm_token' : 'network', reason: error,
-        autoResume: created.kind === 'network', nextRetryAt: Date.now() + 30000, at: Date.now() };
-      await saveJobState(state);
-      return { success: false, jobId, runId, error };
-    }
-
-    state.status = 'running';
-    state.creationPending = false;
-    await saveJobState(state); // State exists before any TOTVS download.
-    return runner.run(state, { reconcile: false });
-  } finally {
-    faturamentoPreparing = false;
-  }
+    if (attempt.cancelled) return billingStoppedResult(attempt);
+    if (!config.token || !(config.appUrl || appUrl)) return { success: false, error: 'Token ADM não configurado na extensão. Configure primeiro.' };
+    const invalidSession = await validateBillingAttempt(attempt);
+    if (invalidSession) return invalidSession;
+    attempt.state = { schemaVersion: 2, type: 'faturamento', status: 'preparing', creationPending: true,
+      requestId, localAttemptId: attempt.id, jobId: `job_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, runId: makeRunId(),
+      clients: safeClients, originalClients: safeClients, totalClients: safeClients.length,
+      dateFrom, dateTo, useFallback: useFallback !== false, appUrl: config.appUrl || appUrl,
+      index: 0, successCount: 0, errorCount: 0, totalRecords: 0, inFlight: null, pause: null, startedAt: Date.now() };
+    await saveJobState(attempt.state); // Persist selection/runId before create; never recreate after a lost ACK.
+    const failure = await createBillingJob(attempt);
+    if (failure) return failure;
+    return await getFaturamentoRunner().run(attempt.state, { reconcile: false });
+  } finally { endBillingAttempt(attempt); }
 }
 
-async function resumeFaturamentoJob(state) {
-  if (faturamentoPreparing || faturamentoRunning) return { success: false, error: 'Faturamento já está em execução.' };
-  if (!state?.runId) return pauseLegacyFaturamentoState(state || { type: 'faturamento' });
-  faturamentoAbort = false;
+async function resumeFaturamentoJob(state, options = {}) {
+  const attempt = beginBillingAttempt(state?.requestId, state?.jobId);
+  if (!attempt) return { success: false, error: 'Faturamento já está em execução.' };
+  attempt.state = state;
   try {
-    if (state.creationPending) {
-      faturamentoPreparing = true;
-      const created = await getFaturamentoRunner().request(state, '/api/totvs-extension/create-job', {
-        method: 'POST', body: { jobId: state.jobId, runId: state.runId, clientCodes: state.originalClients || state.clients,
-          totalClients: state.totalClients, dateFrom: state.dateFrom, dateTo: state.dateTo, useFallback: state.useFallback }
-      });
-      if (created.kind !== 'ok' || created.data?.success !== true) {
-        state.status = 'paused';
-        state.pause = { source: created.kind === 'auth' ? 'adm_token' : 'network', reason: created.error || 'Criação não confirmada',
-          autoResume: created.kind === 'network', nextRetryAt: Date.now() + 30000, at: Date.now() };
-        await saveJobState(state);
-        return { success: false, paused: true, jobId: state.jobId, error: state.pause.reason };
-      }
-      state.creationPending = false;
-      state.status = 'running';
-      await saveJobState(state);
+    if (!await authorizeBillingAttempt(attempt, state)) return pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
+    if (options.automatic && state?.status === 'paused' && (state.pause?.source !== 'network' || state.pause?.autoResume !== true)) {
+      return { success: false, paused: true, jobId: state.jobId, error: state.pause?.reason };
     }
+    if (!state?.runId) return await pauseLegacyFaturamentoState(state || { type: 'faturamento' });
+    state.networkResumeAttempts = Number(state.networkResumeAttempts || 0) + (options.automatic ? 1 : 0);
+    const invalidSession = await validateBillingAttempt(attempt);
+    if (invalidSession) return invalidSession;
+    if (state.creationPending) {
+      const failure = await createBillingJob(attempt);
+      if (failure) return failure;
+    }
+    if (attempt.cancelled) return await pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
     return await getFaturamentoRunner().run(state, { reconcile: true });
-  } catch (error) {
-    console.error('[BA360 BG] Falha ao retomar faturamento:', error);
-    return { success: false, jobId: state.jobId, runId: state.runId, error: error.message || 'Falha ao retomar faturamento.' };
-  } finally {
-    faturamentoPreparing = false;
-  }
+  } finally { endBillingAttempt(attempt); }
 }
 
-async function resumeFaturamentoWithPlan(plan, requestedAppUrl) {
-  if (faturamentoPreparing || faturamentoRunning) return { success: false, error: 'Faturamento já está em execução.' };
-  if (!plan || !plan.jobId || !plan.runId || !Array.isArray(plan.clients)) {
-    return { success: false, error: 'Plano de retomada de faturamento inválido.' };
-  }
-  faturamentoPreparing = true;
-  faturamentoAbort = false;
+async function resumeFaturamentoWithPlan(plan, requestedAppUrl, requestId) {
+  if (!plan?.jobId || !plan.runId || !Array.isArray(plan.clients)) return { success: false, error: 'Plano de retomada de faturamento inválido.' };
+  const attempt = beginBillingAttempt(requestId, plan.jobId);
+  if (!attempt) return { success: false, error: 'Faturamento já está em execução.' };
   try {
     const existing = await getJobState();
+    if (attempt.cancelled) return billingStoppedResult(attempt);
     if (existing && ['running', 'preparing'].includes(existing.status) && existing.jobId !== plan.jobId) {
       return { success: false, error: `Há importação ${existing.type || 'ativa'} pendente. Retome, conclua ou cancele antes de iniciar outra.` };
     }
     const config = await getStoredConfig();
-    if (!config.token || !(config.appUrl || requestedAppUrl)) {
-      return { success: false, error: 'Token ADM não configurado na extensão. Configure primeiro.' };
-    }
-    const totvs = await checkTotvsSession();
-    if (!totvs.loggedIn) {
-      return { success: false, paused: true, jobId: plan.jobId, runId: plan.runId, error: 'Sessão TOTVS expirada. Faça login e retome a importação.' };
-    }
-
+    if (attempt.cancelled) return billingStoppedResult(attempt);
+    if (!config.token || !(config.appUrl || requestedAppUrl)) return { success: false, error: 'Token ADM não configurado na extensão. Configure primeiro.' };
     const clients = sanitizeClientCodes(plan.clients);
-    const state = {
-      schemaVersion: 2,
-      type: 'faturamento',
-      status: 'running',
-      jobId: plan.jobId,
-      runId: plan.runId,
-      clients,
-      originalClients: clients,
-      restrictSelection: true,
-      totalClients: Number(plan.totalClients || clients.length),
-      dateFrom: plan.dateFrom,
-      dateTo: plan.dateTo,
-      useFallback: plan.useFallback !== false,
-      appUrl: config.appUrl || requestedAppUrl,
-      index: 0,
-      successCount: Number(plan.successCount || 0),
-      errorCount: Number(plan.errorCount || 0),
-      totalRecords: 0,
+    attempt.state = { schemaVersion: 2, type: 'faturamento', status: 'running', requestId,
+      localAttemptId: attempt.id, jobId: plan.jobId, runId: plan.runId, clients, originalClients: clients, restrictSelection: true,
+      totalClients: Number(plan.totalClients || clients.length), dateFrom: plan.dateFrom, dateTo: plan.dateTo,
+      useFallback: plan.useFallback !== false, appUrl: config.appUrl || requestedAppUrl,
+      index: 0, successCount: Number(plan.successCount || 0), errorCount: Number(plan.errorCount || 0), totalRecords: 0,
       inFlight: existing?.jobId === plan.jobId && clients.includes(existing.inFlight?.clientCode) ? existing.inFlight : null,
-      pause: null,
-      resumedAt: Date.now(),
-    };
-    await saveJobState(state); // Persist requested plan before checking/looping.
-    return getFaturamentoRunner().run(state, { reconcile: true });
-  } finally {
-    faturamentoPreparing = false;
-  }
+      pause: null, networkResumeAttempts: 0, resumedAt: Date.now() };
+    if (!await authorizeBillingAttempt(attempt, attempt.state, true)) return await pauseBillingPreparation(attempt, 'manual', 'Importação interrompida pelo usuário.');
+    await saveJobState(attempt.state);
+    const invalidSession = await validateBillingAttempt(attempt);
+    if (invalidSession) return invalidSession;
+    return await getFaturamentoRunner().run(attempt.state, { reconcile: true });
+  } finally { endBillingAttempt(attempt); }
 }
 
 // ========== CONTRATOS JOB ==========
@@ -2044,19 +2148,69 @@ async function fetchCustomerContatosData(codT, customerId) {
 }
 
 // ========== TOTVS Session Check ==========
-async function checkTotvsSession() {
+const TOTVS_PROBE_PATH = '/api/public/2.0/users/getCurrent';
+const TOTVS_VALIDATION_TIMEOUT_MS = 8000;
+
+function isLoginHtml(text) {
+  return /<!doctype\s+html|<html\b|<form\b[^>]*(?:login|signin)|type\s*=\s*["']password["']|SAMLRequest|SAMLResponse|window\.location[^;]*(?:login|sso)/i.test(String(text || ''));
+}
+
+function isTotvsAuthResponse(response) {
+  if (!response || [0, 301, 302, 303, 307, 308, 401, 403].includes(response.status)
+    || ['opaqueredirect', 'opaque'].includes(response.type)) return true;
+  if (!response.url) return false;
   try {
-    const cookies = await chrome.cookies.getAll({ url: API_BASE });
-    const hasSession = cookies.some(c => c.name.startsWith('_hjSession') || c.name === 'JSESSIONID');
-    if (!hasSession) return { loggedIn: false };
-    const res = await fetch(`${API_BASE}/portal/p/10098/autoatendimento-interno`, {
-      credentials: 'include',
-      redirect: 'follow'
-    });
-    return { loggedIn: res.ok || res.status < 400 };
-  } catch {
-    return { loggedIn: false };
+    const url = new URL(response.url);
+    return url.origin !== API_BASE || /(?:^|\/)(?:login|signin|sign-in|sso|saml|oauth|authorize|auth|idp)(?:\/|\.|$)/i.test(url.pathname);
+  } catch (_) { return true; }
+}
+
+async function checkTotvsSession(signal) {
+  const status = (loggedIn, reason) => ({ loggedIn, validated: loggedIn, checkedAt: Date.now(), reason });
+  try {
+    // Fluig documented current-user endpoint. Public portal pages/cookies are not authentication evidence.
+    // https://api.fluig.com/old/resource_UserRest.html — GET /2.0/users/getCurrent
+    const res = await fetchWithTimeout(`${API_BASE}${TOTVS_PROBE_PATH}`, {
+      credentials: 'include', redirect: 'manual', cache: 'no-store', signal,
+      headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    }, TOTVS_VALIDATION_TIMEOUT_MS);
+    if (isTotvsAuthResponse(res)) return status(false, 'login_required');
+    if (!res.ok) return status(false, 'validation_failed');
+    const text = await res.text();
+    if (isLoginHtml(text) || !/application\/(?:[\w.-]+\+)?json/i.test(res.headers.get('content-type') || '')) {
+      return status(false, 'public_or_login_response');
+    }
+    const data = JSON.parse(text);
+    const user = data && data.content;
+    const login = typeof user?.login === 'string' ? user.login.trim() : '';
+    const id = Number(user?.id);
+    const guest = /^(?:guest|anonymous|anonimo|anônimo|public|publico|público|unauthenticated)(?:$|[.@_-])/i.test(login);
+    const authenticated = user && !Array.isArray(user) && Number.isSafeInteger(id) && id > 0
+      && !!login && !guest && user.isActive !== false && user.authenticated !== false
+      && !['ERROR', 'WARN'].includes(String(data.message?.type || '').toUpperCase());
+    return status(!!authenticated, authenticated ? 'authenticated_user' : 'no_authenticated_identity');
+  } catch (error) {
+    return status(false, signal?.aborted ? 'cancelled' : error?.name === 'TimeoutError' ? 'validation_timeout' : 'validation_failed');
   }
+}
+
+function throwIfBillingCancelled(signal) {
+  if (signal?.aborted) {
+    const error = new Error('Importação interrompida.');
+    error.name = 'AbortError';
+    throw error;
+  }
+}
+
+function billingSleep(ms, signal) {
+  throwIfBillingCancelled(signal);
+  return new Promise((resolve, reject) => {
+    const finish = () => { signal?.removeEventListener('abort', abort); resolve(); };
+    const timer = setTimeout(finish, ms);
+    const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort);
+      const error = new Error('Importação interrompida.'); error.name = 'AbortError'; reject(error); };
+    signal?.addEventListener('abort', abort, { once: true });
+  });
 }
 
 // ========== Download for a single client (with retry for 5xx errors) ==========
@@ -2067,159 +2221,163 @@ function getBackoffMs(attempt) {
   return delays[Math.min(attempt - 1, delays.length - 1)];
 }
 
-function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
+  const signal = options.signal;
+  throwIfBillingCancelled(signal);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return fetch(url, { ...options, signal: controller.signal })
-    .finally(() => clearTimeout(timer));
+  let timer, cancel;
+  const stopped = new Promise((_, reject) => {
+    const fail = name => { controller.abort(); const error = new Error(name === 'TimeoutError' ? 'Timeout TOTVS.' : 'Importação interrompida.');
+      error.name = name; reject(error); };
+    cancel = () => fail('AbortError');
+    signal?.addEventListener('abort', cancel, { once: true });
+    timer = setTimeout(() => fail('TimeoutError'), timeoutMs);
+  });
+  try {
+    // Bound headers AND body; Promise.race also rejects a transport ignoring AbortSignal.
+    return await Promise.race([stopped, (async () => {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      throwIfBillingCancelled(signal);
+      const text = await response.text();
+      throwIfBillingCancelled(signal);
+      return { ok: response.ok, status: response.status, headers: response.headers, url: response.url, type: response.type,
+        text: async () => text, json: async () => JSON.parse(text) };
+    })()]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
-async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2) {
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+function totvsSessionFailure(expired = true, error = 'Sessão TOTVS não validada. Faça login e retome.') {
+  return { success: false, expired, sessionFailed: true, error };
+}
+
+async function readTotvsJson(response, signal) {
+  throwIfBillingCancelled(signal);
+  const text = await response.text();
+  throwIfBillingCancelled(signal);
+  if (isTotvsAuthResponse(response) || isLoginHtml(text)) {
+    const error = new Error('Sessão TOTVS expirada.'); error.totvsSession = true; throw error;
+  }
+  const data = JSON.parse(text);
+  if (!data?.content || typeof data.content !== 'object' || Array.isArray(data.content)
+    || String(data.message?.type || '').toUpperCase() === 'ERROR') {
+    throw new Error('Resposta TOTVS não confirmou conteúdo autenticado.');
+  }
+  return data;
+}
+
+async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, signal) {
+  const retries = Math.max(1, Math.min(3, Number(maxRetries) || 2));
+  let stage = 'session';
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    throwIfBillingCancelled(signal);
     try {
-      if (attempt > 1) {
-        console.log(`[BA360 BG] ${clientCode} tentativa ${attempt}/${maxRetries} (backoff ${getBackoffMs(attempt - 1)}ms)`);
-      }
-
+      stage = 'session';
       const sessionRes = await fetchWithTimeout(`${API_BASE}${SESSION_PATH}`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'X-Requested-With': 'XMLHttpRequest',
-          'Referer': `${API_BASE}/portal/p/10098/autoatendimento-interno`
-        },
+        method: 'POST', credentials: 'include', redirect: 'manual', signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
         body: `customerCode=${encodeURIComponent(clientCode)}`
-      }, 60000);
-
-      if (!sessionRes.ok) {
-        if (sessionRes.status === 401 || sessionRes.status === 403) {
-          return { success: false, error: 'Sessão expirada. Faça login no portal TOTVS.', expired: true };
-        }
-        // Retry on 5xx
-        if (sessionRes.status >= 500 && attempt < maxRetries) {
-          console.log(`[BA360 BG] ${clientCode} sessão HTTP ${sessionRes.status}, aguardando ${getBackoffMs(attempt)}ms...`);
-          await sleep(getBackoffMs(attempt));
-          continue;
-        }
-        return { success: false, error: `Erro sessão: HTTP ${sessionRes.status}`, retryable: sessionRes.status >= 500, sessionFailed: true, httpStatus: sessionRes.status };
-      }
-
+      });
+      if (isTotvsAuthResponse(sessionRes)) return totvsSessionFailure();
       const sessionText = await sessionRes.text();
-      try {
-        const sessionJson = JSON.parse(sessionText);
-        if (sessionJson.content === 'ERROR') {
-          const errMsg = sessionJson.message?.message || sessionJson.message || 'Erro desconhecido';
-          return { success: false, error: errMsg };
+      if (isLoginHtml(sessionText)) return totvsSessionFailure();
+      if (!sessionRes.ok) {
+        if (sessionRes.status >= 500 && attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
+        return totvsSessionFailure(false, `Conexão TOTVS indisponível: HTTP ${sessionRes.status}.`);
+      }
+      let sessionJson;
+      try { sessionJson = JSON.parse(sessionText); }
+      catch (_) { return totvsSessionFailure(false, 'TOTVS não confirmou criação da sessão do cliente.'); }
+      if (sessionJson.content === 'ERROR' || String(sessionJson.message?.type || '').toUpperCase() === 'ERROR') {
+        const rawMessage = typeof sessionJson.message === 'string' ? sessionJson.message
+          : typeof sessionJson.message?.message === 'string' ? sessionJson.message.message : '';
+        const message = rawMessage.replace(/[\t\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+        const authError = /sess[aã]o|autentica|login|unauthor|expirad|access denied/i.test(message);
+        const clientError = /(?:cliente|c[oó]digo).{0,60}(?:n[aã]o (?:encontrad|localizad|exist)|inv[aá]lid|inexistente)/i.test(message);
+        if (authError) return totvsSessionFailure(true, 'Sessão TOTVS expirada. Faça login e retome.');
+        if (clientError) {
+          // A business error is not evidence of logout. Revalidate before advancing this one client.
+          const session = await checkTotvsSession(signal);
+          throwIfBillingCancelled(signal);
+          if (session.loggedIn && session.validated) return { success: false, clientFailed: true, error: message };
+          return totvsSessionFailure();
         }
-      } catch {
-        if (sessionText.includes('<html') || sessionText.includes('<!DOCTYPE')) {
-          return { success: false, error: 'Sessão expirada (redirecionado para login).', expired: true };
-        }
+        return totvsSessionFailure(false, 'TOTVS recusou criação da sessão do cliente.');
       }
-
-      // Small pause between session creation and download to avoid overwhelming TOTVS
-      await sleep(500);
-
-      const url = `${API_BASE}${DOWNLOAD_PATH}?ini=${dateFrom}&end=${dateTo}`;
-      const dlRes = await fetchWithTimeout(url, {
-        method: 'GET',
-        credentials: 'include',
-        headers: {
-          'Accept': '*/*',
-          'X-Requested-With': 'XMLHttpRequest',
-          'Referer': `${API_BASE}/portal/p/10098/autoatendimento_nf_ficha-fat`
-        }
-      }, 60000);
-
-      if (!dlRes.ok) {
-        if (dlRes.status === 401 || dlRes.status === 403) {
-          return { success: false, error: 'Sessão expirada.', expired: true };
-        }
-        // TOTVS sometimes returns HTTP 500 but with valid XLS body (Content-Length mismatch)
-        // Check if body has substantial content before treating as error
-        const dlContentType = dlRes.headers.get('content-type') || '';
-        if (dlRes.status >= 500) {
-          let bodyText = '';
-          try { bodyText = await dlRes.text(); } catch(e) { /* ignore */ }
-          if (bodyText && bodyText.length > 1000 && (bodyText.includes('<?xml') || bodyText.includes('<Workbook') || dlContentType.includes('octet-stream'))) {
-            console.log(`[BA360 BG] ${clientCode} HTTP ${dlRes.status} mas body tem ${bodyText.length} chars de XLS válido — tratando como sucesso`);
-            // Process as valid XLS despite HTTP 500
-            const rows = parseSpreadsheetML(bodyText);
-            return { success: true, rows, rowCount: rows.length };
-          }
-          // Body is small/empty or not XLS — real error, retry
-          if (attempt < maxRetries) {
-            console.log(`[BA360 BG] ${clientCode} download HTTP ${dlRes.status} (body ${bodyText.length} chars), aguardando ${getBackoffMs(attempt)}ms...`);
-            await sleep(getBackoffMs(attempt));
-            continue;
-          }
-          return { success: false, error: `Erro download: HTTP ${dlRes.status}`, retryable: true };
-        }
-        return { success: false, error: `Erro download: HTTP ${dlRes.status}`, retryable: dlRes.status >= 500 };
+      if (sessionJson.content === undefined || sessionJson.content === null || sessionJson.content === false) {
+        return totvsSessionFailure(false, 'TOTVS não confirmou sessão do cliente.');
       }
-
-      const contentType = dlRes.headers.get('content-type') || '';
-      if (contentType.includes('text/html')) {
-        return { success: false, error: 'Sessão expirada ou cliente inválido.' };
+      await billingSleep(500, signal);
+      stage = 'download';
+      const dlRes = await fetchWithTimeout(`${API_BASE}${DOWNLOAD_PATH}?ini=${encodeURIComponent(dateFrom)}&end=${encodeURIComponent(dateTo)}`, {
+        method: 'GET', credentials: 'include', redirect: 'manual', signal,
+        headers: { Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (isTotvsAuthResponse(dlRes)) return totvsSessionFailure();
+      const text = await dlRes.text();
+      if (isLoginHtml(text) || /text\/html/i.test(dlRes.headers.get('content-type') || '')) return totvsSessionFailure();
+      const spreadsheet = /<Workbook\b/i.test(text) && /<Worksheet\b/i.test(text);
+      if (spreadsheet && (dlRes.ok || dlRes.status >= 500)) {
+        throwIfBillingCancelled(signal);
+        const rows = parseSpreadsheetML(text);
+        return { success: true, rows, rowCount: rows.length };
       }
-
-      const xlsText = await dlRes.text();
-      if (!xlsText || xlsText.length < 100) {
-        return { success: false, error: 'Arquivo vazio.' };
-      }
-      if (!xlsText.includes('<?xml') && xlsText.includes('<html')) {
-        return { success: false, error: 'Redirecionado para login.', expired: true };
-      }
-
-      const rows = parseSpreadsheetML(xlsText);
-      return { success: true, rows, rowCount: rows.length };
-
-    } catch (e) {
-      const isTimeout = e.name === 'AbortError';
-      const errorMsg = isTimeout ? 'Timeout (60s)' : (e.message || 'Erro desconhecido');
-      // Retry on network errors and timeouts
-      if (attempt < maxRetries) {
-        console.log(`[BA360 BG] ${clientCode} ${isTimeout ? 'timeout' : 'erro rede'}, tentativa ${attempt}/${maxRetries}: ${errorMsg}, aguardando ${getBackoffMs(attempt)}ms...`);
-        await sleep(getBackoffMs(attempt));
-        continue;
-      }
-      return { success: false, error: errorMsg, retryable: true };
+      if (dlRes.status >= 500 && attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
+      return { success: false, error: dlRes.ok ? 'TOTVS retornou arquivo vazio ou inválido.' : `Download TOTVS HTTP ${dlRes.status}.`, retryable: dlRes.status >= 500 };
+    } catch (error) {
+      throwIfBillingCancelled(signal);
+      if (error.totvsSession) return totvsSessionFailure();
+      if (attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
+      return stage === 'session' ? totvsSessionFailure(false, 'Não foi possível estabelecer sessão TOTVS após tentativas limitadas.')
+        : { success: false, error: error.name === 'TimeoutError' ? 'Timeout TOTVS.' : 'Falha de rede no download TOTVS.', retryable: true };
     }
   }
-  return { success: false, error: 'Máximo de tentativas excedido (5x)', retryable: true };
+  return totvsSessionFailure(false, 'Tentativas TOTVS esgotadas.');
 }
 
 // ========== Guia de Atendimento - Fetch & Parse ==========
 // Fetches the "Guia de Atendimento e Relacionamento" HTML page for a given RPS
 // and extracts the item breakdown (description, qty, unit price, total)
 
-async function fetchGuiaItems(clientCode, rpsNumero, empresa, filial, store) {
+async function fetchGuiaItems(clientCode, rpsNumero, empresa, filial, store, signal) {
   try {
+    throwIfBillingCancelled(signal);
     // Build URL: /portal/p/10098/autoatendimento_document_visualizer?a=2&b={client}&c={rps}&d={empresa+filial}&e={store}
     const paramD = (empresa || '00') + (filial || '');
     const paramE = store || '00';
     const url = `${API_BASE}/portal/p/10098/autoatendimento_document_visualizer?a=2&b=${clientCode}&c=${rpsNumero}&d=${paramD}&e=${paramE}`;
     
-    console.log(`[BA360 BG] ${clientCode} Guia: fetching ${url}`);
+    console.log(`[BA360 BG] Guia: buscando itens`);
     
     const res = await fetchWithTimeout(url, {
       method: 'GET',
       credentials: 'include',
+      signal,
       headers: {
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Referer': `${API_BASE}/portal/p/10098/autoatendimento_nf_consulta_reimpressao`
       }
     }, 30000);
     
+    if (isTotvsAuthResponse(res)) {
+      const error = new Error('Sessão TOTVS expirada.'); error.totvsSession = true; throw error;
+    }
     if (!res.ok) {
       console.warn(`[BA360 BG] ${clientCode} Guia: HTTP ${res.status}`);
       return null;
     }
     
     const html = await res.text();
+    throwIfBillingCancelled(signal);
+    if (isTotvsAuthResponse(res) || /type\s*=\s*["']password["']|SAMLRequest|SAMLResponse|<form[^>]*(?:login|signin)/i.test(html)) {
+      const error = new Error('Sessão TOTVS expirada.'); error.totvsSession = true; throw error;
+    }
     return parseGuiaHTML(html);
   } catch (e) {
+    throwIfBillingCancelled(signal);
+    if (e.totvsSession) throw e;
     console.warn(`[BA360 BG] ${clientCode} Guia: erro fetch:`, e.message);
     return null;
   }
@@ -2287,20 +2445,23 @@ function parseGuiaHTML(html) {
 }
 
 // Match Guia item descriptions against planos table via server endpoint
-async function matchDescriptionsToPlanos(descriptions, appUrl, token) {
+async function matchDescriptionsToPlanos(descriptions, appUrl, token, signal) {
   try {
-    const res = await fetch(`${appUrl}/api/totvs-extension/match-planos`, {
+    const res = await fetchWithTimeout(`${appUrl}/api/totvs-extension/match-planos`, {
       method: 'POST',
+      signal,
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify({ descriptions })
-    });
+    }, 25000);
     if (!res.ok) return {};
     const data = await res.json();
+    throwIfBillingCancelled(signal);
     return data.matches || {};
   } catch (e) {
+    throwIfBillingCancelled(signal);
     console.warn('[BA360 BG] matchDescriptionsToPlanos erro:', e.message);
     return {};
   }
@@ -2309,12 +2470,12 @@ async function matchDescriptionsToPlanos(descriptions, appUrl, token) {
 // ========== NF Consulta Fallback ==========
 // When generateBillingReportPlatDig fails, try extracting data via NF Consulta endpoints
 
-async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
+async function fallbackNFConsulta(clientCode, dateFrom, dateTo, requestedAppUrl, signal) {
   console.log(`[BA360 BG] ${clientCode} fallback: tentando NF Consulta...`);
   try {
     // Session already created by downloadForClient, go directly to NF endpoints
     // Small pause to let TOTVS stabilize after the failed download attempt
-    await sleep(300);
+    await billingSleep(300, signal);
 
     // Step 2: Get NF list via header endpoint (search by WIDE emissão range)
     // The /header endpoint filters by EMISSÃO date, not VENCIMENTO date.
@@ -2336,6 +2497,7 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
     const headerRes = await fetchWithTimeout(`${API_BASE}${NF_HEADER_PATH}`, {
       method: 'POST',
       credentials: 'include',
+      redirect: 'manual', signal,
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'X-Requested-With': 'XMLHttpRequest',
@@ -2345,31 +2507,30 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
     }, 60000);
 
     let cabecalho = [];
+    if (isTotvsAuthResponse(headerRes)) return totvsSessionFailure();
     if (headerRes.ok) {
-      const headerData = await headerRes.json();
-      cabecalho = (headerData.content && headerData.content.cabecalho) || [];
-      if (cabecalho.length > 0) {
-        console.log(`[BA360 BG] ${clientCode} fallback: header OK, primeiro cabecalho:`, JSON.stringify(cabecalho[0]));
-      }
+      const headerData = await readTotvsJson(headerRes, signal);
+      if (!Array.isArray(headerData.content.cabecalho)) return totvsSessionFailure(false, 'Fallback TOTVS não confirmou lista de NFs.');
+      cabecalho = headerData.content.cabecalho;
     } else {
       // Try nextPayment as alternative (no period filter but gets recent NFs)
       console.log(`[BA360 BG] ${clientCode} fallback: header falhou (${headerRes.status}), tentando nextPayment...`);
       const npRes = await fetchWithTimeout(`${API_BASE}${NF_NEXT_PAYMENT_PATH}`, {
         method: 'GET',
         credentials: 'include',
+        redirect: 'manual', signal,
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
           'Referer': `${API_BASE}/portal/p/10098/autoatendimento_nf_consulta_reimpressao`
         }
       }, 60000);
+      if (isTotvsAuthResponse(npRes)) return totvsSessionFailure();
       if (!npRes.ok) {
-        return { success: false, error: `Fallback: nextPayment HTTP ${npRes.status}` };
+        return totvsSessionFailure(false, `Fallback indisponível: HTTP ${npRes.status}.`);
       }
-      const npData = await npRes.json();
-      cabecalho = (npData.content && npData.content.cabecalho) || [];
-      if (cabecalho.length > 0) {
-        console.log(`[BA360 BG] ${clientCode} fallback: nextPayment OK, primeiro cabecalho:`, JSON.stringify(cabecalho[0]));
-      }
+      const npData = await readTotvsJson(npRes, signal);
+      if (!Array.isArray(npData.content.cabecalho)) return totvsSessionFailure(false, 'Fallback TOTVS não confirmou lista de NFs.');
+      cabecalho = npData.content.cabecalho;
     }
 
     if (!cabecalho || cabecalho.length === 0) {
@@ -2379,9 +2540,10 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
     console.log(`[BA360 BG] ${clientCode} fallback: ${cabecalho.length} NFs encontradas, buscando detalhes...`);
 
     // Get appUrl and token from storage for match-planos endpoint
-    const storedState = await chrome.storage.local.get('faturamentoState');
-    const appUrl = storedState.faturamentoState?.appUrl || '';
-    const token = storedState.faturamentoState?.token || '';
+    const config = await getStoredConfig();
+    throwIfBillingCancelled(signal);
+    const appUrl = config.appUrl || requestedAppUrl || '';
+    const token = config.token || '';
 
     // Step 3: For each NF, get pendingInvoiceDetail to extract values
     const allRows = [];
@@ -2389,7 +2551,7 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
     
     for (let i = 0; i < cabecalho.length; i++) {
       const cab = cabecalho[i];
-      await sleep(300); // Small delay between detail requests
+      await billingSleep(300, signal); // Small delay between detail requests
 
       const detailPayload = {
         cbempresa: cab.coempresa || '',
@@ -2402,12 +2564,12 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
         cbprefixo: cab.coserie || '',
         cbsupplier: cab.cosupplier || ''
       };
-      console.log(`[BA360 BG] ${clientCode} fallback: detail payload:`, JSON.stringify(detailPayload));
 
       try {
         const detailRes = await fetchWithTimeout(`${API_BASE}${NF_DETAIL_PATH}`, {
           method: 'POST',
           credentials: 'include',
+          redirect: 'manual', signal,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
             'Accept': 'application/json, text/javascript, */*; q=0.01',
@@ -2417,13 +2579,12 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
           body: JSON.stringify(detailPayload)
         }, 60000);
 
+        if (isTotvsAuthResponse(detailRes)) return totvsSessionFailure();
         if (!detailRes.ok) {
-          const errBody = await detailRes.text().catch(() => '');
-          console.warn(`[BA360 BG] ${clientCode} fallback: detalhe NF ${cab.codocumento} falhou HTTP ${detailRes.status}`, errBody.substring(0, 200));
-          continue;
+          return totvsSessionFailure(false, `Fallback detalhe indisponível: HTTP ${detailRes.status}.`);
         }
 
-        const detailData = await detailRes.json();
+        const detailData = await readTotvsJson(detailRes, signal);
         const content = detailData.content || {};
         const parcelas = content.pendingInvoiceDetail || [];
         const pendingInvoice = content.pendingInvoice || {};
@@ -2443,8 +2604,8 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
         
         let guiaItems = null;
         if (rpsNumero && !guiaCache[rpsNumero]) {
-          await sleep(500); // Delay before Guia request
-          guiaItems = await fetchGuiaItems(clientCode, rpsNumero, empresa, filial, store);
+          await billingSleep(500, signal); // Delay before Guia request
+          guiaItems = await fetchGuiaItems(clientCode, rpsNumero, empresa, filial, store, signal);
           guiaCache[rpsNumero] = guiaItems; // Cache (even null to avoid re-fetching)
         } else {
           guiaItems = guiaCache[rpsNumero] || null;
@@ -2454,7 +2615,7 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
         let descToProductCode = {};
         if (guiaItems && guiaItems.length > 0 && appUrl && token) {
           const descriptions = guiaItems.map(item => item.descricao);
-          descToProductCode = await matchDescriptionsToPlanos(descriptions, appUrl, token);
+          descToProductCode = await matchDescriptionsToPlanos(descriptions, appUrl, token, signal);
           console.log(`[BA360 BG] ${clientCode} fallback: matched ${Object.keys(descToProductCode).length}/${descriptions.length} descriptions to planos`);
         }
 
@@ -2475,7 +2636,9 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
           }
         }
       } catch (e) {
-        console.warn(`[BA360 BG] ${clientCode} fallback: erro detalhe NF ${cab.codocumento}:`, e.message);
+        throwIfBillingCancelled(signal);
+        if (e.totvsSession) return totvsSessionFailure();
+        return totvsSessionFailure(false, 'Fallback TOTVS interrompido por resposta não validada.');
       }
     }
 
@@ -2487,8 +2650,8 @@ async function fallbackNFConsulta(clientCode, dateFrom, dateTo) {
     return { success: true, rows: allRows, rowCount: allRows.length, fallback: true };
 
   } catch (e) {
-    console.error(`[BA360 BG] ${clientCode} fallback erro:`, e);
-    return { success: false, error: `Fallback erro: ${e.message}` };
+    throwIfBillingCancelled(signal);
+    return e.totvsSession ? totvsSessionFailure() : totvsSessionFailure(false, 'Fallback TOTVS indisponível ou resposta inválida.');
   }
 }
 
