@@ -1,5 +1,17 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.10)
+ * ADM Lexos — TOTVS Extension Background (v5.9.12)
+ *
+ * v5.9.12 CHANGES:
+ * - Ficha de faturamento em XLSX: o portal TOTVS passou a devolver generateBillingReportPlatDig
+ *   como XLSX real (ZIP/OOXML, "PK") com cabeçalhos em português ("Cliente faturado",
+ *   "Cod. produto", "Valor total"...), no lugar do SpreadsheetML 2003 (<Workbook>). O download
+ *   agora é lido em bytes e os dois formatos são aceitos, gerando o mesmo formato de registros.
+ * - "Cliente não localizado": createCustomerSession responde HTTP 500 com JSON de erro de negócio.
+ *   Volta a ser falha apenas daquele cliente (como na v5.6.1), sem pausar a importação inteira.
+ * - Valor líquido: a ficha XLSX não traz mais a coluna. Quando ausente, val_liqd = val_total × 0,9165
+ *   (PIS 0,65% + COFINS 3% + INSS 2,70% + ISS 2%), a mesma regra usada em outros pontos do ADM.
+ * - Período sem ficha: o portal responde HTTP 500 "Erro ao processar o download: HTTP Status Code (400)".
+ *   É determinístico: uma única nova tentativa curta, sem os 20s de backoff por cliente.
  *
  * v5.6.3 CHANGES:
  * - Fix: Contatos job agora usa endpoints corretos (/api/contatos-extension/*)
@@ -606,7 +618,7 @@ async function recoverEmpoderaAuth() {
     return { hasAuth, hasAuthorization, hasToken, hasTab: true,
       authSource: empoderaAuthState.authSource, version: response?.version || null,
       headersCount: Number(response?.headersCount || 0),
-      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.10, recarregue o Empodera e verifique a conexão.' };
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.12, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }
@@ -945,7 +957,7 @@ async function fetchContratosCliente(code) {
   return rows;
 }
 
-// ========== FATURAMENTO JOB (ledger v5.9.10) ==========
+// ========== FATURAMENTO JOB (ledger v5.9.12) ==========
 function getFaturamentoRunner() {
   if (faturamentoRunner) return faturamentoRunner;
   if (!self.BA360BillingRunner || typeof self.BA360BillingRunner.create !== 'function') {
@@ -2238,10 +2250,13 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
     return await Promise.race([stopped, (async () => {
       const response = await fetch(url, { ...options, signal: controller.signal });
       throwIfBillingCancelled(signal);
-      const text = await response.text();
+      // v5.9.12: read bytes, not text — the billing report is now a binary XLSX and text() corrupts it.
+      const bytes = new Uint8Array(await response.arrayBuffer());
       throwIfBillingCancelled(signal);
+      let decoded = null;
+      const text = async () => { if (decoded === null) decoded = new TextDecoder('utf-8').decode(bytes); return decoded; };
       return { ok: response.ok, status: response.status, headers: response.headers, url: response.url, type: response.type,
-        text: async () => text, json: async () => JSON.parse(text) };
+        bytes, text, json: async () => JSON.parse(await text()) };
     })()]);
   } finally {
     clearTimeout(timer);
@@ -2283,14 +2298,13 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
       if (isTotvsAuthResponse(sessionRes)) return totvsSessionFailure();
       const sessionText = await sessionRes.text();
       if (isLoginHtml(sessionText)) return totvsSessionFailure();
-      if (!sessionRes.ok) {
-        if (sessionRes.status >= 500 && attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
-        return totvsSessionFailure(false, `Conexão TOTVS indisponível: HTTP ${sessionRes.status}.`);
-      }
-      let sessionJson;
-      try { sessionJson = JSON.parse(sessionText); }
-      catch (_) { return totvsSessionFailure(false, 'TOTVS não confirmou criação da sessão do cliente.'); }
-      if (sessionJson.content === 'ERROR' || String(sessionJson.message?.type || '').toUpperCase() === 'ERROR') {
+      // v5.9.12: parse the body BEFORE looking at the HTTP status. TOTVS answers a business error such as
+      // "Cliente não localizado" with HTTP 500 + JSON; that must fail one client, not pause the whole import.
+      let sessionJson = null;
+      try { sessionJson = JSON.parse(sessionText); } catch (_) { sessionJson = null; }
+      const sessionError = !!sessionJson && typeof sessionJson === 'object'
+        && (sessionJson.content === 'ERROR' || String(sessionJson.message?.type || '').toUpperCase() === 'ERROR');
+      if (sessionError) {
         const rawMessage = typeof sessionJson.message === 'string' ? sessionJson.message
           : typeof sessionJson.message?.message === 'string' ? sessionJson.message.message : '';
         const message = rawMessage.replace(/[\t\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -2304,8 +2318,13 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
           if (session.loggedIn && session.validated) return { success: false, clientFailed: true, error: message };
           return totvsSessionFailure();
         }
-        return totvsSessionFailure(false, 'TOTVS recusou criação da sessão do cliente.');
       }
+      if (!sessionRes.ok) {
+        if (sessionRes.status >= 500 && attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
+        return totvsSessionFailure(false, `Conexão TOTVS indisponível: HTTP ${sessionRes.status}.`);
+      }
+      if (!sessionJson || typeof sessionJson !== 'object') return totvsSessionFailure(false, 'TOTVS não confirmou criação da sessão do cliente.');
+      if (sessionError) return totvsSessionFailure(false, 'TOTVS recusou criação da sessão do cliente.');
       if (sessionJson.content === undefined || sessionJson.content === null || sessionJson.content === false) {
         return totvsSessionFailure(false, 'TOTVS não confirmou sessão do cliente.');
       }
@@ -2316,6 +2335,18 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
         headers: { Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' }
       });
       if (isTotvsAuthResponse(dlRes)) return totvsSessionFailure();
+      // v5.9.12: current portal format — real XLSX (ZIP). Checked on bytes, before any text decoding.
+      if (isXlsxBytes(dlRes.bytes) && (dlRes.ok || dlRes.status >= 500)) {
+        throwIfBillingCancelled(signal);
+        let rows;
+        try { rows = await parseBillingXlsx(dlRes.bytes); }
+        catch (parseError) {
+          throwIfBillingCancelled(signal);
+          return { success: false, error: `Ficha TOTVS (XLSX) ilegível: ${String(parseError?.message || parseError).slice(0, 200)}` };
+        }
+        throwIfBillingCancelled(signal);
+        return { success: true, rows, rowCount: rows.length };
+      }
       const text = await dlRes.text();
       if (isLoginHtml(text) || /text\/html/i.test(dlRes.headers.get('content-type') || '')) return totvsSessionFailure();
       const spreadsheet = /<Workbook\b/i.test(text) && /<Worksheet\b/i.test(text);
@@ -2323,6 +2354,13 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
         throwIfBillingCancelled(signal);
         const rows = parseSpreadsheetML(text);
         return { success: true, rows, rowCount: rows.length };
+      }
+      // v5.9.12: when there is no report for the period the portal answers HTTP 500 with the text
+      // "Erro ao processar o download: HTTP Status Code (400)". It is deterministic: one short retry, no 5s/15s backoff.
+      if (!dlRes.ok && /HTTP Status Code \(400\)/i.test(text)) {
+        if (attempt === 1 && retries > 1) { await billingSleep(1500, signal); continue; }
+        return { success: false, retryable: false,
+          error: 'TOTVS não gerou ficha para o período (sem faturamento no período ou período recusado pelo portal).' };
       }
       if (dlRes.status >= 500 && attempt < retries) { await billingSleep(getBackoffMs(attempt), signal); continue; }
       return { success: false, error: dlRes.ok ? 'TOTVS retornou arquivo vazio ou inválido.' : `Download TOTVS HTTP ${dlRes.status}.`, retryable: dlRes.status >= 500 };
@@ -2800,6 +2838,228 @@ async function validateToken(token, appUrl) {
   } catch (e) {
     return { valid: false, error: e.message };
   }
+}
+
+// ========== XLSX (OOXML) Parser — v5.9.12 ==========
+// The TOTVS portal now serves the billing report as a real XLSX: a ZIP holding xl/sharedStrings.xml and
+// xl/worksheets/sheet1.xml. No library: ZIP central directory + DecompressionStream('deflate-raw').
+const XLSX_MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+
+function isXlsxBytes(bytes) {
+  return !!bytes && bytes.length > 22 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04;
+}
+
+async function inflateRawBytes(data) {
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function readZipTextEntries(bytes, wanted) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  const lowest = Math.max(0, bytes.length - 22 - 65535);
+  for (let i = bytes.length - 22; i >= lowest; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('diretório ZIP não encontrado');
+  const count = view.getUint16(eocd + 10, true);
+  let pointer = view.getUint32(eocd + 16, true);
+  const decoder = new TextDecoder('utf-8');
+  const entries = {};
+  for (let i = 0; i < count; i++) {
+    if (pointer + 46 > bytes.length || view.getUint32(pointer, true) !== 0x02014b50) throw new Error('diretório ZIP corrompido');
+    const method = view.getUint16(pointer + 10, true);
+    const compressedSize = view.getUint32(pointer + 20, true);
+    const uncompressedSize = view.getUint32(pointer + 24, true);
+    const nameLength = view.getUint16(pointer + 28, true);
+    const extraLength = view.getUint16(pointer + 30, true);
+    const commentLength = view.getUint16(pointer + 32, true);
+    const localOffset = view.getUint32(pointer + 42, true);
+    const name = decoder.decode(bytes.subarray(pointer + 46, pointer + 46 + nameLength));
+    pointer += 46 + nameLength + extraLength + commentLength;
+    if (!wanted(name)) continue;
+    if (uncompressedSize > XLSX_MAX_ENTRY_BYTES) throw new Error(`entrada ${name} grande demais`);
+    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) throw new Error(`entrada ${name} corrompida`);
+    const start = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+    if (start + compressedSize > bytes.length) throw new Error(`entrada ${name} truncada`);
+    const data = bytes.subarray(start, start + compressedSize);
+    if (method === 0) entries[name] = decoder.decode(data);
+    else if (method === 8) entries[name] = decoder.decode(await inflateRawBytes(data));
+    else throw new Error(`compressão ${method} não suportada`);
+  }
+  return entries;
+}
+
+function decodeXmlText(value) {
+  return String(value || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function xlsxInlineText(xml) {
+  let out = '';
+  const withoutPhonetic = String(xml || '').replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
+  const textRegex = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+  let match;
+  while ((match = textRegex.exec(withoutPhonetic)) !== null) out += decodeXmlText(match[1]);
+  return out;
+}
+
+function xlsxColumnIndex(reference) {
+  const letters = (/^([A-Z]+)/i.exec(reference || '') || [])[1];
+  if (!letters) return -1;
+  let index = 0;
+  for (const ch of letters.toUpperCase()) index = index * 26 + (ch.charCodeAt(0) - 64);
+  return index - 1;
+}
+
+// Returns the first worksheet as an array of rows, each an array of trimmed cell strings.
+async function readXlsxGrid(bytes) {
+  const entries = await readZipTextEntries(bytes, name => name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/[^/]+\.xml$/i.test(name));
+  const sheetName = Object.keys(entries).filter(name => name !== 'xl/sharedStrings.xml')
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))[0];
+  if (!sheetName) throw new Error('planilha não encontrada no XLSX');
+
+  const shared = [];
+  const sharedRegex = /<si\b[^>]*>([\s\S]*?)<\/si>|<si\b[^>]*\/>/g;
+  let match;
+  while ((match = sharedRegex.exec(entries['xl/sharedStrings.xml'] || '')) !== null) shared.push(xlsxInlineText(match[1] || ''));
+
+  const grid = [];
+  const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
+  while ((match = rowRegex.exec(entries[sheetName])) !== null) {
+    const cells = [];
+    const cellRegex = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let cell;
+    while ((cell = cellRegex.exec(match[1])) !== null) {
+      const attrs = cell[1] || '';
+      const body = cell[2] || '';
+      const reference = (/\br="([^"]+)"/.exec(attrs) || [])[1];
+      const type = (/\bt="([^"]+)"/.exec(attrs) || [])[1] || 'n';
+      const column = xlsxColumnIndex(reference);
+      const index = column >= 0 ? column : cells.length;
+      const raw = (/<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body) || [])[1];
+      let value = '';
+      if (type === 's') value = raw === undefined ? '' : (shared[Number(raw)] ?? '');
+      else if (type === 'inlineStr') value = xlsxInlineText(body);
+      else if (raw !== undefined) value = decodeXmlText(raw);
+      while (cells.length < index) cells.push('');
+      cells[index] = String(value).trim();
+    }
+    grid.push(cells);
+  }
+  return grid;
+}
+
+function normalizeBillingHeader(value) {
+  return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ').trim();
+}
+
+// "4.925,70" -> "4925.70" (same dot-decimal the server already receives). Values without a comma are kept.
+function billingDecimal(value) {
+  const text = String(value || '').trim();
+  if (!text || !text.includes(',')) return text;
+  return text.replace(/\./g, '').replace(',', '.');
+}
+
+// The new portal report has no net-value column. Business rule (same one used elsewhere in the ADM):
+// Líquido = Bruto × 0,9165 — PIS 0,65% + COFINS 3% + INSS 2,70% + ISS 2% = 8,35%.
+const BILLING_NET_PER_10000 = 9165;
+function billingNetFromGross(grossValue) {
+  const text = String(grossValue || '').trim();
+  const gross = Number(text);
+  if (!text || !Number.isFinite(gross)) return '';
+  const grossCents = Math.round(gross * 100);
+  return (Math.round(grossCents * BILLING_NET_PER_10000 / 10000) / 100).toFixed(2);
+}
+
+// Numeric date cell (Excel serial) -> dd/mm/yyyy. Text dates are kept as the portal wrote them.
+function billingDate(value) {
+  const text = String(value || '').trim();
+  if (!/^\d{5}(?:\.\d+)?$/.test(text)) return text;
+  const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(text)) * 86400000);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(date.getUTCDate())}/${pad(date.getUTCMonth() + 1)}/${date.getUTCFullYear()}`;
+}
+
+// Maps a grid (title row, header row, data rows) to the record format of parseSpreadsheetML.
+// Accepts both the new Portuguese headers and the legacy column codes.
+function mapBillingGrid(grid) {
+  const records = [];
+  const clientHeaders = ['CLIENTE FATURADO', 'CLIEN FATU', 'CLIENTE'];
+  let headerIndex = -1;
+  for (let r = 0; r < Math.min(grid.length, 10); r++) {
+    if (grid[r].some(cell => clientHeaders.includes(normalizeBillingHeader(cell)))) { headerIndex = r; break; }
+  }
+  if (headerIndex < 0) {
+    if (grid.length < 3) return records; // Title/header only: no billing in the period.
+    throw new Error('cabeçalho "Cliente faturado" não encontrado');
+  }
+
+  const colMap = {};
+  grid[headerIndex].forEach((header, index) => {
+    const key = normalizeBillingHeader(header);
+    if (key && colMap[key] === undefined) colMap[key] = index; // First wins ("CNPJ" appears twice).
+  });
+  const legacy = colMap['DESCPRO'] !== undefined || colMap['CLIEN FATU'] !== undefined;
+
+  for (let r = headerIndex + 1; r < grid.length; r++) {
+    const cells = grid[r];
+    if (!cells || cells.length === 0) continue;
+    const get = (...names) => {
+      for (const name of names) {
+        const index = colMap[name];
+        if (index !== undefined && cells[index]) return cells[index];
+      }
+      return '';
+    };
+
+    const clienteFatu = get('CLIENTE FATURADO', 'CLIEN FATU', 'CLIENTE').replace(/\.0+$/, '');
+    if (!clienteFatu) continue;
+
+    // New format: "Quantidade" holds "2 UN" / "0 HH". Legacy: QUANT and UN are separate columns.
+    const quantityRaw = get('QUANTIDADE', 'QUANT');
+    const quantityParts = /^(-?[\d.,]+)\s*(.*)$/.exec(quantityRaw);
+    const quant = quantityParts ? billingDecimal(quantityParts[1]) : quantityRaw;
+    const un = get('UN', 'UNIDADE') || (quantityParts ? quantityParts[2].trim() : '');
+
+    const valTotal = billingDecimal(get('VALOR TOTAL', 'VAL TOTAL', 'TOTAL'));
+    // Net value: the file's own column when it exists (legacy), otherwise Bruto × 0,9165.
+    const valLiqd = billingDecimal(get('VALOR LIQUIDO', 'VAL LIQD', 'LIQUIDO')) || billingNetFromGross(valTotal);
+
+    records.push({
+      cliente_fatu: clienteFatu,
+      nome_clien: get('RAZAO SOCIAL', 'NOME CLIEN', 'NOME'),
+      contrato: get('COD DO CONTRATO', 'CODIGO DO CONTRATO', 'CONTRATO', 'NUM CONTRATO'),
+      proposta: get('PROPOSTA'),
+      cond_pagto: get('COND PAGAMENTO', 'CONDICAO DE PAGAMENTO', 'COND PAGTO'),
+      // New format: "Cod. produto" = code and "Produto" = description. Legacy: PRODUTO = code, DESCPRO = description.
+      produto: legacy ? get('PRODUTO', 'COD PRODUTO') : get('COD PRODUTO', 'CODIGO DO PRODUTO', 'COD DO PRODUTO'),
+      descpro: legacy ? get('DESCPRO', 'DESC PRODUTO') : get('PRODUTO', 'DESCRICAO DO PRODUTO', 'DESC PRODUTO', 'DESCRICAO'),
+      quant,
+      un,
+      val_unit: billingDecimal(get('VALOR UNITARIO DO ITEM', 'VALOR UNITARIO', 'VAL UNIT')),
+      val_total: valTotal,
+      per_rateio: billingDecimal(get('RATEIO', 'PER RATEIO')),
+      qtd_rateio: billingDecimal(get('QTD RATEIO')),
+      compet: get('COMPETENCIA', 'COMPET', 'MES REF'),
+      rps: get('RPS'),
+      nf_eletr: get('NF E', 'NF ELETR', 'NUM NF', 'NF'),
+      emissao: billingDate(get('EMISSAO', 'DT EMISSAO')),
+      vencto: billingDate(get('VENCIMENTO', 'VENCTO', 'DT VENCTO')),
+      parcela: get('PARCELA'),
+      val_liqd: valLiqd,
+      mennota: get('MENSAGEM NF E', 'MENNOTA', 'MENSAGEM'),
+    });
+  }
+  return records;
+}
+
+async function parseBillingXlsx(bytes) {
+  return mapBillingGrid(await readXlsxGrid(bytes));
 }
 
 // ========== SpreadsheetML Parser ==========

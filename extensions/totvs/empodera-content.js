@@ -1,4 +1,4 @@
-/** ADM Lexos Empodera relay v5.9.10 — ISOLATED world. */
+/** ADM Lexos Empodera relay v5.9.12 — ISOLATED world. */
 (function() {
   'use strict';
   if (globalThis.__ADM_LEXOS_EMPODERA_CONTENT__) return;

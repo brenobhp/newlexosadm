@@ -1,5 +1,5 @@
 export const BILLING_PORTAL_URL = "https://suporte.totvs.com/portal/p/10098/autoatendimento-interno";
-export const BILLING_MIN_EXTENSION_VERSION = "5.9.10";
+export const BILLING_MIN_EXTENSION_VERSION = "5.9.12";
 export const BILLING_SESSION_MAX_AGE_MS = 45_000;
 export const BILLING_CONNECTION_TIMEOUT_MS = 15_000;
 export const BILLING_ABORT_TIMEOUT_MS = 40_000;

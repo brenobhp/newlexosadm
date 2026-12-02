@@ -136,7 +136,7 @@ function uiHarness(stored: Record<string, string> = {}) {
     queries.listJobs.data = [{ id: jobId, status: "paused", totalRecords: 0, successCount: 0, errorCount: 0, startedAt: Date.now() }];
     render(); click("Ver detalhes"); return recovery();
   };
-  const check = (version = "5.9.10", status: Record<string, unknown> = { loggedIn: true, validated: true }) => {
+  const check = (version = "5.9.12", status: Record<string, unknown> = { loggedIn: true, validated: true }) => {
     click("Verificar conexão");
     const requestId = [...postMessage.mock.calls].reverse().find(([data]) => data.type === "BA360_CHECK_TOTVS_SESSION")?.[0].requestId;
     emit({ type: "BA360_EXTENSION_STATUS", installed: true, configured: true, version });
@@ -177,7 +177,7 @@ function wireActualExtension(h: ReturnType<typeof uiHarness>, options: { holdCre
     tabs: { onRemoved: { addListener: vi.fn() } }, scripting: {}, cookies: { getAll: vi.fn() } };
   const quiet = { log: vi.fn(), error: vi.fn(), warn: vi.fn() };
   const context: any = vm.createContext({ chrome, fetch, console: quiet, AbortController, Blob, Headers, URL, URLSearchParams,
-    Uint32Array, Date, Math, crypto: { getRandomValues: (bytes: any) => { bytes[0] = 1; bytes[1] = 2; return bytes; } },
+    TextDecoder, Uint32Array, Date, Math, crypto: { getRandomValues: (bytes: any) => { bytes[0] = 1; bytes[1] = 2; return bytes; } },
     setTimeout, clearTimeout, setInterval, clearInterval });
   context.self = context; context.importScripts = (file: string) => vm.runInContext(source(file), context);
   vm.runInContext(source("background.js"), context);
@@ -199,17 +199,17 @@ const plan: BillingResumePlan = { jobId: "job-1", runId: "run-new", clients: ["C
  describe("billing connection helpers", () => {
   it("requires actual validated/fresh support-portal evidence, not installation/cookies", () => {
     const now = Date.now();
-    const installed = { ...connectionHelpers.initialBillingConnection(), installed: true, configured: true, version: "5.9.10" };
+    const installed = { ...connectionHelpers.initialBillingConnection(), installed: true, configured: true, version: "5.9.12" };
     expect(connectionHelpers.billingConnectionReady(installed)).toBe(false);
     const legacy = connectionHelpers.billingSessionFromStatus({ loggedIn: true, validated: true }, "5.9.9", now);
     expect(legacy.reason).toBe("extension_outdated");
-    const unvalidated = connectionHelpers.billingSessionFromStatus({ loggedIn: true }, "5.9.10", now);
+    const unvalidated = connectionHelpers.billingSessionFromStatus({ loggedIn: true }, "5.9.12", now);
     expect(unvalidated.status).toBe("unknown");
-    const valid = connectionHelpers.billingSessionFromStatus({ loggedIn: true, validated: true }, "5.9.10", now);
+    const valid = connectionHelpers.billingSessionFromStatus({ loggedIn: true, validated: true }, "5.9.12", now);
     expect(connectionHelpers.billingConnectionReady({ ...installed, session: valid })).toBe(true);
     expect(connectionHelpers.billingConnectionReady({ ...installed, session: valid }, now + 45_001)).toBe(false);
-    expect(connectionHelpers.billingSessionFromStatus({ loggedIn: true, validated: true, checkedAt: now - 50_000 }, "5.9.10", now).reason).toBe("stale_session");
-    expect(connectionHelpers.billingExtensionSupported("5.9.10-beta")).toBe(false);
+    expect(connectionHelpers.billingSessionFromStatus({ loggedIn: true, validated: true, checkedAt: now - 50_000 }, "5.9.12", now).reason).toBe("stale_session");
+    expect(connectionHelpers.billingExtensionSupported("5.9.12-beta")).toBe(false);
     expect(connectionHelpers.billingExtensionSupported("5.10.0")).toBe(true);
   });
   it("keeps TOTVS 401/login errors out of application-token setup and uses correct portal", () => {
@@ -224,7 +224,7 @@ const plan: BillingResumePlan = { jobId: "job-1", runId: "run-new", clients: ["C
 describe("real billing UI handlers", () => {
   it("installed/configured without login is not Connected; start and resume cannot run", async () => {
     const h = uiHarness({ ba360_import_jobId: "job-1" }); h.openDetails(); h.selectClients();
-    h.check("5.9.10", { loggedIn: false, validated: false, reason: "login_required" });
+    h.check("5.9.12", { loggedIn: false, validated: false, reason: "login_required" });
     expect(h.text()).not.toContain("Conectada"); expect(h.button("Importar").props.disabled).toBe(true);
     h.click("Importar");
     await h.recovery().props.onRequestResume("job-1", "unfinished"); h.render();
@@ -235,7 +235,7 @@ describe("real billing UI handlers", () => {
   });
   it("old extension cannot claim validation and reports required update", () => {
     const h = uiHarness(); h.selectClients(); h.check("5.9.9");
-    expect(h.text()).toContain("Atualize a extensão para 5.9.10");
+    expect(h.text()).toContain("Atualize a extensão para 5.9.12");
     expect(h.button("Importar").props.disabled).toBe(true);
     h.click("Importar"); expect(h.text()).not.toContain("Conectada");
   });
@@ -248,7 +248,7 @@ describe("real billing UI handlers", () => {
     h.emit({ type: "BA360_TOTVS_SESSION_STATUS", requestId, loggedIn: true, validated: true, checkedAt: Date.now() });
     expect(h.text()).not.toContain("Conectada");
     h.click("Verificar conexão");
-    h.emit({ type: "BA360_EXTENSION_STATUS", installed: true, configured: true, version: "5.9.10" });
+    h.emit({ type: "BA360_EXTENSION_STATUS", installed: true, configured: true, version: "5.9.12" });
     h.emit({ type: "BA360_TOTVS_SESSION_STATUS", requestId, loggedIn: true, validated: true, checkedAt: Date.now() });
     expect(h.text()).not.toContain("Conectada");
     expect(h.listeners.size).toBe(1);

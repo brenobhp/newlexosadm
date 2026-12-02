@@ -1,4 +1,4 @@
-/* ADM Lexos — TOTVS billing runner v5.9.10.
+/* ADM Lexos — TOTVS billing runner v5.9.12.
  * Classic service-worker script. Exposes a dependency-injected runner for MV3 and VM tests.
  */
 (function attachBillingRunner(global) {

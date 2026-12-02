@@ -1473,7 +1473,7 @@ function ImportacaoTab() {
               <a href={BILLING_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="underline font-medium">
                 Abrir Portal de Suporte TOTVS
               </a>
-              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.10.zip" className="underline font-medium">Baixar extensão atualizada</a></>}
+              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.12.zip" className="underline font-medium">Baixar extensão atualizada</a></>}
             </div>
           </div>
         )}
@@ -1725,7 +1725,7 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.10.zip"
+                    download="adm-lexos-extension-v5.9.12.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >

@@ -9,7 +9,8 @@ function response(data: any, status = 200, extra: any = {}) {
   const text = typeof data === 'string' ? data : JSON.stringify(data);
   return { ok: status >= 200 && status < 300, status, type: 'basic', url: '',
     headers: new Headers({ 'content-type': typeof data === 'string' ? 'text/html' : 'application/json' }),
-    text: async () => text, json: async () => JSON.parse(text), ...extra };
+    text: async () => text, json: async () => JSON.parse(text),
+    arrayBuffer: async () => new TextEncoder().encode(text).buffer, ...extra };
 }
 const identity = () => response({ content: { id: 42, login: 'fixture-user', isActive: true }, message: { type: 'INFO' } });
 const manualState = (extra: any = {}) => ({ type: 'faturamento', status: 'paused', requestId: 'old', jobId: 'job-old',
@@ -48,7 +49,7 @@ function harness(options: { stored?: any; fetch?: any; get?: any; download?: any
   }));
   const context: any = vm.createContext({ chrome, fetch, console: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
     setTimeout, clearTimeout, setInterval, clearInterval, AbortController, Blob, Headers, URL, URLSearchParams,
-    Uint32Array, Date, Math, crypto: { getRandomValues: (v: any) => { v[0] = 123; v[1] = 456; return v; } } });
+    TextDecoder, Uint32Array, Date, Math, crypto: { getRandomValues: (v: any) => { v[0] = 123; v[1] = 456; return v; } } });
   context.self = context;
   context.importScripts = (file: string) => vm.runInContext(source(file), context);
   vm.runInContext(source('background.js'), context);
@@ -108,11 +109,11 @@ describe('Worker billing authenticated connection', () => {
 
   it.each(['headers', 'body'])('validation bounds %s to 8 seconds, even transport ignoring signal', async stage => {
     const pending = deferred();
-    const h = harness({ fetch: vi.fn(async () => stage === 'headers' ? pending.promise : response({}, 200, { text: () => pending.promise })) });
+    const h = harness({ fetch: vi.fn(async () => stage === 'headers' ? pending.promise : response({}, 200, { arrayBuffer: () => pending.promise })) });
     const check = h.message({ type: 'CHECK_TOTVS_SESSION' });
     await vi.advanceTimersByTimeAsync(8000);
     expect(await check).toMatchObject({ loggedIn: false, validated: false, reason: 'validation_timeout' });
-    pending.resolve(stage === 'headers' ? identity() : JSON.stringify({ content: { id: 42, login: 'fixture' } }));
+    pending.resolve(stage === 'headers' ? identity() : new TextEncoder().encode(JSON.stringify({ content: { id: 42, login: 'fixture' } })).buffer);
     await flush();
   });
 

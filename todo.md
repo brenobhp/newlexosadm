@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Extensão TOTVS — instalar pacote fornecido v5.9.12
+- [x] Substituir pelos 11 arquivos do ZIP enviado pelo usuário, exatamente como estão, incluindo ícones e LEIA-ME
+- [x] Publicar o ZIP original no storage e apontar `/api/totvs-extension/download` para v5.9.12, sem reempacotar
+- [x] Atualizar nomes dos cinco links de download e versão mínima dos avisos para 5.9.12, sem alterar handlers
+- [x] Adaptar somente fixtures de versão e mocks binários dos testes existentes; preservar testes de versão legada
+- [x] Finalizar suíte completa/TypeScript/build e conferir escopo para checkpoint
+- [ ] Confirmar publicação de produção via UI/configuração WebDev
+- Usuário informou que já corrigiu e testou a extensão. Não investigar novamente a falha nem solicitar ficha manual do TFDVI7. Nenhuma lógica do pacote reescrita; nenhum ajuste adicional de faturamento, regras financeiras, autenticação, schema, competências ou dados.
+- Pacote original: 53.258 bytes, 11 arquivos, SHA-256 `fd090028e03662846ef9ec6427b61df7b6190d497a9fb837c45eae65152ea373`. Storage `adm-lexos-extension-v5.9.12_7407b281.zip`; upload e download conferidos byte a byte. Endpoint local retornou HTTP 200, `application/zip`, nome `adm-lexos-extension-v5.9.12.zip` e exatamente os mesmos bytes.
+- Fontes do projeto continuam idênticas a cada arquivo do ZIP. Sintaxe JS, build, TypeScript final, diff e 118/118 testes focados aprovados; suíte completa final 651/651 em 43 arquivos. Testes da extensão usam rede/Chrome simulados, sem login pessoal ou importação real. Publicação de produção ainda não confirmada; ferramenta direta de deploy indisponível nesta sessão, publicação segue UI/configuração WebDev após checkpoint.
+
 ## Faturamento — detalhes antigos carregando ao abrir a tela
 - [x] Não montar painel de detalhes para seleção persistida inativa; abrir por Ver detalhes ou execução em acompanhamento
 - [x] Parar polling de histórico concluído/pausado/erro e desativar retries automáticos de importOverview
