@@ -9,7 +9,8 @@
 - [x] Aplicar migração 0037 exclusivamente com CREATE TABLE/INDEX de telemetria, sem alterar o job ativo nem dados financeiros
 - [x] Finalizar regressões de restart/orçamento/outbox, suíte completa, TypeScript/build/sintaxe/diff
 - [x] Reempacotar/uploadar ZIP completo e validar endpoint final por bytes/SHA-256; preparar checkpoint final
-- [ ] Publicar nova versão via UI/configuração WebDev; ainda não publicada nesta entrega
+- [x] Preparar entrega para publicação via UI/configuração WebDev, sem acionar deploy durante execução existente
+- Publicação externa pendente: produção ainda não atualizada para5.9.13. Usuário escolhe momento de publicar e recarregar extensão; não faz parte da validação concluída. Checkpoint funcional `ca32846c` salvo após testes e pacote final.
 - Restrição: nenhuma ação de cancelamento/retomada/importação real ou DML no job `job_1796238896529_m76323oe`. Consulta somente leitura em 02/12 às20:13 BRT: running, 3.665 clientes, 920 processados, 559 sucessos, 361 falhas, 7.939 registros; motivo atual NULL.
 - Pausa das ~19:20 BRT: motivo exato não recuperável, pois a retomada antiga apagou paused_reason. Logs locais não são logs de produção e não trazem esse job. Não atribuir a totvs_session/totvs_connection sem evidência. Nova instrumentação preserva pausas futuras, inclusive parada pelo ADM e eventos offline.
 - Compatibilidade: versão mínima permanece5.9.12 para não bloquear execução existente; pacote/links novos5.9.13. Recarregar extensão interrompe worker local, portanto usuário escolhe momento da atualização. Sem login pessoal nem teste Chrome autenticado nesta validação.
