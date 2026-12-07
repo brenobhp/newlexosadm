@@ -386,7 +386,35 @@ describe('Worker billing cancellation and durable restart', () => {
   });
 });
 
-describe('Worker v5.9.13 download diagnostics and invariants', () => {
+describe('Worker v5.9.14 download diagnostics and invariants', () => {
+  it('matrix path is unique even for same client, attempt and timestamp; code cannot inject a path', () => {
+    vi.setSystemTime(new Date('2026-12-07T14:00:00Z'));
+    const h = harness();
+    const paths = Array.from({ length: 5 }, () => h.evaluate("billingDownloadPath('T1', 1)"));
+    expect(new Set(paths).size).toBe(5);
+    expect(paths.every(path => /^\/customer-portal-wdgt-self-service-business\/api\/rest\/cst\/generateBillingReportPlatDig;r=T1-1-[a-z0-9]+$/.test(path))).toBe(true);
+    h.context.unsafeCode = '../T1;evil=?token=SECRET';
+    const safe = h.evaluate('billingDownloadPath(unsafeCode, 2)');
+    expect(safe).not.toContain('..');
+    expect(safe).not.toContain('?');
+    expect(safe.match(/;r=/g)).toHaveLength(1);
+  });
+
+  it('download GET uses matrix path while period, headers and byte-first parsing remain unchanged', async () => {
+    const h = harness({ download: null });
+    const pending = h.evaluate("downloadForClient('T1','20261101','20261130',3)");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await pending).toMatchObject({ success: true, rows: [] });
+    const [rawUrl, options]: any = h.fetch.mock.calls.find(([url]: any) => url.includes('generateBillingReport'))!;
+    const url = new URL(rawUrl);
+    expect(url.pathname).toMatch(/generateBillingReportPlatDig;r=T1-1-[a-z0-9]+$/);
+    expect(url.searchParams.get('ini')).toBe('20261101');
+    expect(url.searchParams.get('end')).toBe('20261130');
+    expect([...url.searchParams.keys()]).toEqual(['ini', 'end']);
+    expect(options).toMatchObject({ method: 'GET', credentials: 'include', redirect: 'manual',
+      headers: { Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' } });
+  });
+
   it('defers rejected download immediately, preserving original name/message and timing', async () => {
     const h = harness({ download: null, fetch: vi.fn(async (url: string) => {
       if (url.includes('createCustomerSession')) return response({ content: 'SUCCESS' });
@@ -427,18 +455,19 @@ describe('Worker v5.9.13 download diagnostics and invariants', () => {
     expect(h.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps no-report HTTP500/400 at one short retry and not a network defer', async () => {
+  it('returns permanent no-report HTTP500/400 on first call without network defer or retry', async () => {
     const h = harness({ download: null, fetch: vi.fn(async (url: string) => url.includes('createCustomerSession')
       ? response({ content: 'SUCCESS' })
       : response('Erro ao processar o download: HTTP Status Code (400)', 500, { headers: new Headers({ 'content-type': 'text/plain' }) })) });
     const pending = h.evaluate("downloadForClient('T1','20261101','20261130',3)");
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(500);
     const result = await pending;
-    expect(result).toMatchObject({ success: false, retryable: false,
+    expect(result).toMatchObject({ success: false, retryable: false, errorKind: 'permanent',
       error: 'TOTVS não gerou ficha para o período (sem faturamento no período ou período recusado pelo portal).' });
-    expect(result.errorKind).toBeUndefined();
+    expect(result.expired).toBeUndefined();
+    expect(result.sessionFailed).toBeUndefined();
     await vi.advanceTimersByTimeAsync(20000);
-    expect(h.fetch).toHaveBeenCalledTimes(4);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
   });
 
   it('keeps HTTP500 Cliente não localizado individual after positive getCurrent', async () => {

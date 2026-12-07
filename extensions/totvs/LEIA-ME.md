@@ -1,6 +1,12 @@
-# ADM Lexos — extensão TOTVS v5.9.13
+# ADM Lexos — extensão TOTVS v5.9.14
 
-## Extensão
+## Extensão — v5.9.14
+
+- "Falha de rede no download TOTVS." em rajadas: o Chrome limita pedidos de extensões a um endereço que responde HTTP 5xx repetidamente (`net::ERR_TEMPORARILY_THROTTLED`, espera de até 15 minutos, contada por URL sem a query). O portal responde HTTP 500 para todo cliente sem ficha no período, então o download de todos os clientes seguintes era rejeitado na hora, sem chegar ao portal. O download passa a usar um parâmetro de matriz único por pedido no caminho (`;r=...`), que o portal ignora. 
+- Período sem ficha (HTTP 500 "(400)") é resposta normal e definitiva do portal: uma única chamada, sem nova tentativa, sem contar como falha de rede e sem pausar a importação.
+- Nenhuma outra regra mudou em relação à v5.9.13.
+
+## Extensão — v5.9.13
 
 - Retomada prioriza clientes pendentes; depois falhas de rede/timeout e demais erros repetíveis; erros definitivos ficam por último. Uma ficha já baixada aguardando ACK continua protegida.
 - Falha de transporte no download registra nome, mensagem, etapa, tentativa, duração em ms e, quando disponíveis, etapa de transporte e status HTTP. URLs e credenciais são removidas.
@@ -19,7 +25,7 @@ Extensão v5.9.12 continua compatível durante execução existente, mas não fo
 
 ## Preservado da v5.9.12
 
-Parser XLSX/OOXML e SpreadsheetML, campos financeiros e líquido = bruto × 0,9165 permanecem idênticos. Quando a ficha possui líquido, vale o valor da ficha. "Cliente não localizado" continua falha individual após revalidação; período sem ficha HTTP500/400 mantém uma única tentativa curta adicional. Fallback segue a opção escolhida no ADM.
+Parser XLSX/OOXML e SpreadsheetML, campos financeiros e líquido = bruto × 0,9165 permanecem idênticos. Quando a ficha possui líquido, vale o valor da ficha. "Cliente não localizado" continua falha individual após revalidação; período sem ficha HTTP500/400 continua erro só daquele cliente (na v5.9.14, sem tentativa adicional). Fallback segue a opção escolhida no ADM.
 
 ## Atualização
 

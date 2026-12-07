@@ -13,8 +13,8 @@ import { storageGetSignedUrl } from "../storage";
 import { bindRequestIntegrationJob, createIntegrationAuthMiddleware, type IntegrationAuthenticatedRequest } from "../integrationApiAuth";
 import { sanitizeBillingFinishOptions, sanitizeBillingHeartbeatOptions, sanitizeBillingId, sanitizeBillingResultMetadata } from "../billingTelemetry";
 
-const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.13_0aea2862.zip";
-const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.13.zip";
+const EXTENSION_STORAGE_KEY = "adm-lexos-extension-v5.9.14_c05c0ce3.zip";
+const EXTENSION_DOWNLOAD_NAME = "adm-lexos-extension-v5.9.14.zip";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {

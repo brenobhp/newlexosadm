@@ -1488,7 +1488,7 @@ function ImportacaoTab() {
               <a href={BILLING_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="underline font-medium">
                 Abrir Portal de Suporte TOTVS
               </a>
-              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.13.zip" className="underline font-medium">Baixar extensão v5.9.13</a></>}
+              {extensionInstalled && !extensionSupported && <> · <a href="/api/totvs-extension/download" download="adm-lexos-extension-v5.9.14.zip" className="underline font-medium">Baixar extensão v5.9.14</a></>}
             </div>
           </div>
         )}
@@ -1740,11 +1740,11 @@ function ImportacaoTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.13.zip"
+                    download="adm-lexos-extension-v5.9.14.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Recarregar a extensão interrompe o worker local; escolha o momento da atualização se houver importação em execução.")}
                   >
-                    Baixar extensão v5.9.13 (.zip)
+                    Baixar extensão v5.9.14 (.zip)
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
                     Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)

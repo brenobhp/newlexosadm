@@ -1148,11 +1148,11 @@ function ImportacaoContratosTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.13.zip"
+                    download="adm-lexos-extension-v5.9.14.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
-                    Baixar extensão v5.9.13 (.zip)
+                    Baixar extensão v5.9.14 (.zip)
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
                     Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)
@@ -1682,11 +1682,11 @@ function ImportacaoClientesTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.13.zip"
+                    download="adm-lexos-extension-v5.9.14.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
-                    Baixar extensão v5.9.13 (.zip)
+                    Baixar extensão v5.9.14 (.zip)
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
                     Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)
@@ -2190,11 +2190,11 @@ function ImportacaoContatosEmpoderaTab() {
                 <div className="ml-8">
                   <a
                     href="/api/totvs-extension/download"
-                    download="adm-lexos-extension-v5.9.13.zip"
+                    download="adm-lexos-extension-v5.9.14.zip"
                     className="text-xs text-primary underline hover:no-underline"
                     onClick={() => toast.info("Download iniciado. Descompacte e instale em chrome://extensions com Modo Desenvolvedor.")}
                   >
-                    Baixar extensão v5.9.13 (.zip)
+                    Baixar extensão v5.9.14 (.zip)
                   </a>
                   <p className="text-xs text-muted-foreground mt-1">
                     Descompacte e instale em <code className="px-1 py-0.5 bg-muted rounded">chrome://extensions</code> (Modo Desenvolvedor)

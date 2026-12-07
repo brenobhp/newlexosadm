@@ -1,5 +1,15 @@
 /**
- * ADM Lexos — TOTVS Extension Background (v5.9.13)
+ * ADM Lexos — TOTVS Extension Background (v5.9.14)
+ *
+ * v5.9.14 CHANGES:
+ * - "Falha de rede no download TOTVS." em rajadas: o Chrome limita pedidos de extensões a um endereço
+ *   que devolve HTTP 5xx repetidamente (net::ERR_TEMPORARILY_THROTTLED, backoff de até 15 min, chave =
+ *   URL sem a query). O portal responde HTTP 500 para todo cliente sem ficha no período, então poucas
+ *   dezenas desses clientes bastavam para o Chrome rejeitar na hora o download de todos os seguintes.
+ *   O download agora usa um parâmetro de matriz único por pedido no caminho (";r=..."), ignorado pelo
+ *   portal, de modo que a resposta de um cliente não bloqueia o download dos demais.
+ * - Período sem ficha (HTTP 500 "(400)"): resposta normal e definitiva; não há mais nova tentativa.
+ *   Não conta como falha de rede e nunca pausa a importação.
  *
  * v5.9.13 CHANGES:
  * - Retomada prioriza pendentes; rede/timeout voltam ao fim da fila com orçamento durável.
@@ -654,7 +664,7 @@ async function recoverEmpoderaAuth() {
     return { hasAuth, hasAuthorization, hasToken, hasTab: true,
       authSource: empoderaAuthState.authSource, version: response?.version || null,
       headersCount: Number(response?.headersCount || 0),
-      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.13, recarregue o Empodera e verifique a conexão.' };
+      error: hasAuth ? null : 'Sessão Empodera não detectada. Atualize a extensão para v5.9.14, recarregue o Empodera e verifique a conexão.' };
   })();
   try { return await empoderaRecovery; } finally { empoderaRecovery = null; }
 }
@@ -993,7 +1003,7 @@ async function fetchContratosCliente(code) {
   return rows;
 }
 
-// ========== FATURAMENTO JOB (ledger v5.9.13) ==========
+// ========== FATURAMENTO JOB (ledger v5.9.14) ==========
 function getFaturamentoRunner() {
   if (faturamentoRunner) return faturamentoRunner;
   if (!self.BA360BillingRunner || typeof self.BA360BillingRunner.create !== 'function') {
@@ -2366,6 +2376,16 @@ function billingTransportDiagnostic(error, stage, attempt, startedAt) {
   };
 }
 
+// v5.9.14: Chrome throttles extension requests per URL (query ignored) after repeated HTTP 5xx answers, and the
+// portal answers HTTP 500 for every client without a report in the period. A matrix parameter, ignored by the
+// portal (JAX-RS), gives each request its own path so one client's answer cannot block the next downloads.
+let billingDownloadSeq = 0;
+function billingDownloadPath(clientCode, attempt) {
+  const code = String(clientCode || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 24) || 'x';
+  billingDownloadSeq = (billingDownloadSeq + 1) % 1679616;
+  return `${DOWNLOAD_PATH};r=${code}-${Number(attempt) || 1}-${Date.now().toString(36)}${billingDownloadSeq.toString(36)}`;
+}
+
 async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, signal) {
   const retries = Math.max(1, Math.min(3, Number(maxRetries) || 2));
   let stage = 'session';
@@ -2415,7 +2435,7 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
       }
       await billingSleep(500, signal);
       stage = 'download';
-      const dlRes = await fetchWithTimeout(`${API_BASE}${DOWNLOAD_PATH}?ini=${encodeURIComponent(dateFrom)}&end=${encodeURIComponent(dateTo)}`, {
+      const dlRes = await fetchWithTimeout(`${API_BASE}${billingDownloadPath(clientCode, attempt)}?ini=${encodeURIComponent(dateFrom)}&end=${encodeURIComponent(dateTo)}`, {
         method: 'GET', credentials: 'include', redirect: 'manual', signal,
         headers: { Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' }
       });
@@ -2441,10 +2461,10 @@ async function downloadForClient(clientCode, dateFrom, dateTo, maxRetries = 2, s
         return { success: true, rows, rowCount: rows.length };
       }
       // v5.9.12: when there is no report for the period the portal answers HTTP 500 with the text
-      // "Erro ao processar o download: HTTP Status Code (400)". It is deterministic: one short retry, no 5s/15s backoff.
+      // "Erro ao processar o download: HTTP Status Code (400)".
+      // v5.9.14: it is a normal, deterministic answer (many clients have no report): no retry at all.
       if (!dlRes.ok && /HTTP Status Code \(400\)/i.test(text)) {
-        if (attempt === 1 && retries > 1) { await billingSleep(1500, signal); continue; }
-        return { success: false, retryable: false,
+        return { success: false, retryable: false, errorKind: 'permanent',
           error: 'TOTVS não gerou ficha para o período (sem faturamento no período ou período recusado pelo portal).' };
       }
       if (dlRes.status === 429 || dlRes.status >= 500) {

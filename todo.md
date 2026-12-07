@@ -1,5 +1,19 @@
 # Base Ativa 360 — TODO
 
+## Extensão TOTVS — incorporar pacote fornecido v5.9.14
+- [x] Incorporar exatamente os11 arquivos do ZIP enviado, incluindo README/ícones, sem reescrever lógica
+- [x] Publicar ZIP original no storage, sem reempacotar; chave `adm-lexos-extension-v5.9.14_c05c0ce3.zip`,61.367 bytes,SHA256 `3289ce10b28f76c057d382f63ccd84cccb66bf7de0b12110a61e52b40da4d237`
+- [x] Atualizar somente chave/nome do endpoint e cinco links/nomes de download para5.9.14; mínimo compatível5.9.12 preservado
+- [x] Adaptar fixtures/teste de sem ficha para resposta definitiva imediata e adicionar testes de caminho único/query original, sem alterar fontes do pacote
+- [x] Validar suíte completa, TypeScript/build/sintaxe, byte a byte do endpoint e preparar checkpoint de entrega
+- [x] Avaliar proposta de plataforma antes de implementar; nenhuma alteração nova no servidor/UI de diagnóstico, contratos, telemetria ou regras financeiras
+- Restrição: job `job_1796238896529_m76323oe` e368 erros existentes intocados; nenhuma consulta operacional, DML, migração, cancelamento, retomada ou coleta real nesta demanda. Testes existentes de leitura usam suas fixtures/consultas anteriores. Reprocessamento continua conforme execução já instalada pelo usuário.
+- Pacote fornecido altera comportamento somente em background.js (caminho matriz único e sem ficha definitivo na primeira chamada); runner/demais JS só versão, README atualizado. Três hashes financeiros/parser/cliente não localizado da5.9.12 continuam fixos; retry sem ficha anterior expressamente revogado pelo pedido atual.
+- ZIP/arquivos idênticos ao anexo. Whitespace final em LEIA-ME.md:5 pertence ao original e será preservado; diff de arquivos fora do pacote deve permanecer sem erros.
+- Proposta (não implementada): derivar indicação por diagnóstico sanitizado de TypeError/Failed to fetch, etapa download+headers,0≤elapsedMs<20 e sem statusHTTP. Exibir "Possível bloqueio local do Chrome", preservando erro/status/contagens/pausa/retomada. Sem nova coluna, enum, protocolo, migração ou DML; não usar diagnóstico antigo como causa atual. Duração isolada não prova causa; testes de0/19/20ms,body/HTTPstatus/camposausentes/diagnósticoantigocomêxito devem cobrir falsos positivos. Fontes públicas primárias Chromium confirmam mecanismo, não cada falha individual.
+- Validação final07/12/2026:734/734 testes em46 arquivos, TypeScript/build/sintaxe JS OK. Diff fora do pacote sem whitespace inválido; única ocorrência dentro do pacote é a linha5 original do LEIA-ME, mantida para igualdade exata. Download preview HTTP200/application/zip/nome5.9.14/CRC/61.367bytes/SHA256 iguais ao ZIP original; todos11 arquivos da pasta também idênticos.
+- Publicação externa pendente: consulta pública ao endpoint de download de produção em07/12 às11:12BRT confirmou5.9.13. Nesta sessão não existe ferramenta direta de deploy; distribuição5.9.14 está preparada no projeto/storage e seguirá publicação pela UI/configuração WebDev após checkpoint. Não atribuir notificação anterior ao novo pacote.
+
 ## Faturamento — retomada prioritária e telemetria v5.9.13
 - [x] Priorizar pendentes, depois falhas de rede/timeout/desconhecidas e erros definitivos por último, no plano do servidor e reconcile da extensão
 - [x] Usar ACK autoritativo para contadores, inclusive erro reprocessado como erro; preservar payload aguardando confirmação
