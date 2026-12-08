@@ -216,12 +216,12 @@ describe("pacotes de pedidos: validação do cliente", () => {
       "100000"
     );
     expect(
-      getOrderPackagesImportTextError(Array(501).fill("T1\t\t0").join("\n"))
-    ).toContain("500");
+      getOrderPackagesImportTextError(Array(1001).fill("T1\t\t0").join("\n"))
+    ).toContain("1.000");
     expect(
       getOrderPackagesImportTextError(
         "Código do cliente\tPacote de pedidos\n" +
-          Array(500).fill("T1\t0").join("\n")
+          Array(1000).fill("T1\t0").join("\n")
       )
     ).toBeNull();
   });

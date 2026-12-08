@@ -259,8 +259,8 @@ describe("pacotes: layout colado", () => {
     ));
   it("limita quantidade de linhas", () =>
     expect(() =>
-      parseOrderPackageImport(Array(501).fill("T001\t\t100").join("\n"))
-    ).toThrow(/500/));
+      parseOrderPackageImport(Array(1001).fill("T001\t\t100").join("\n"))
+    ).toThrow(/1\.000/));
   it("limita tamanho", () =>
     expect(() => parseOrderPackageImport("x".repeat(100001))).toThrow(
       /100.000/
@@ -968,28 +968,24 @@ describe("pacotes Coleta/Full: validação tRPC", () => {
     "Full %s é validado antes da transação",
     async fullOrders => {
       await expect(
-        orderPackagesRouter
-          .createCaller(context("admin"))
-          .append({
-            organizacaoId: "ORG3",
-            orders: 100,
-            fullOrders,
-            expectedRevisionId: null,
-          })
+        orderPackagesRouter.createCaller(context("admin")).append({
+          organizacaoId: "ORG3",
+          orders: 100,
+          fullOrders,
+          expectedRevisionId: null,
+        })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
       expect(repositoryCalls.transaction).not.toHaveBeenCalled();
     }
   );
   it("par explicitamente vazio é recusado antes da transação", async () => {
     await expect(
-      orderPackagesRouter
-        .createCaller(context("admin"))
-        .append({
-          organizacaoId: "ORG3",
-          orders: null,
-          fullOrders: null,
-          expectedRevisionId: null,
-        })
+      orderPackagesRouter.createCaller(context("admin")).append({
+        organizacaoId: "ORG3",
+        orders: null,
+        fullOrders: null,
+        expectedRevisionId: null,
+      })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(repositoryCalls.transaction).not.toHaveBeenCalled();
   });
@@ -998,14 +994,12 @@ describe("pacotes Coleta/Full: validação tRPC", () => {
     async role => {
       const { repo, records } = memory();
       repositoryCalls.transaction.mockImplementation(work => work(repo));
-      await orderPackagesRouter
-        .createCaller(context(role))
-        .append({
-          organizacaoId: "ORG3",
-          orders: null,
-          fullOrders: 0,
-          expectedRevisionId: null,
-        });
+      await orderPackagesRouter.createCaller(context(role)).append({
+        organizacaoId: "ORG3",
+        orders: null,
+        fullOrders: 0,
+        expectedRevisionId: null,
+      });
       expect(records[0]).toMatchObject({
         orders: null,
         fullOrders: 0,
@@ -1017,14 +1011,12 @@ describe("pacotes Coleta/Full: validação tRPC", () => {
     "%s continua sem permissão para Full",
     async role => {
       await expect(
-        orderPackagesRouter
-          .createCaller(context(role))
-          .append({
-            organizacaoId: "ORG3",
-            orders: null,
-            fullOrders: 500,
-            expectedRevisionId: null,
-          })
+        orderPackagesRouter.createCaller(context(role)).append({
+          organizacaoId: "ORG3",
+          orders: null,
+          fullOrders: 500,
+          expectedRevisionId: null,
+        })
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       expect(repositoryCalls.transaction).not.toHaveBeenCalled();
     }

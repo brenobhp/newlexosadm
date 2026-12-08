@@ -1,5 +1,21 @@
 # Base Ativa 360 — TODO
 
+## Importação de pacotes — cabeçalhos COD TOTVS / Limite Full / Limite Coleta — 08/12/2026
+- [x] Reproduzir causa: cabeçalhos não reconhecidos faziam Full ser lido como Organização ID no layout legado; TDCLMI virava ID 7000, TDCL1C virava ID 1000, embora os vínculos existam
+- [x] Reconhecer COD TOTVS/Código TOTVS, Limite Coleta e Limite Full/Fulfillment, mantendo reordenação, layout legado, zeros e ausência distinta de zero; nenhum ajuste em resolução de vínculos ou concorrência
+- [x] Elevar limite compartilhado de 500 para 1.000 linhas de dados, sem aumentar 100.000 caracteres; helper da UI mostra limite e layout real de três colunas, sem exigir Organização ID
+- [x] Prévia do arquivo completo somente leitura: 506 dados, 485 prontos, 5 duplicados idênticos, 16 linhas bloqueadas; nenhuma quantidade real importada
+- [x] Confirmar TDCLMI como Full 7000/Coleta 3000 e TDCL1C como Full 1000/Coleta 500, com suas organizações corretas; nenhum Código T do arquivo ficou sem vínculo
+- [x] Manter bloqueio de 10 linhas com pares conflitantes: TEZOOM, TDCLKB, TFEEBI, TFEORX e TFEGF7; não escolher último valor automaticamente
+- [x] Manter bloqueio de 6 códigos com múltiplas organizações: TDCLL8, TDCLO7, TFEOR7, TFEOPJ, TDCLXY e TFEFLM; precisam de Organização ID explícito, sem alteração cadastral
+- [x] Testes focados iniciais 198/198 em 7 arquivos, incluindo arquivo real e regressões de cabeçalho/quantidades/limite; acrescentar interação real da UI preservando snapshot e revisões
+- [x] Revisão independente: sem bloqueador no layout exato; endurecer recusa de cabeçalhos Limite desconhecidos para não descartar coluna de quantidade silenciosamente, mantendo colunas extras de observação
+- [x] Tornar regressões versionadas independentes do upload privado; fixtures sintéticas cobrem aliases/duplicidades, BOM/CRLF, linhas vazias físicas e tabs finais; arquivo real validado separadamente por diagnóstico de leitura
+- [x] Validação final: 207/207 testes focados em 7 arquivos e 840/840 na regressão em 52 arquivos; TypeScript/build/diff OK. `server/routers.test.ts` expressamente excluído porque contém DML de teste real; não declarar suíte integral
+- [x] Confirmar HTTP401 sem sessão; reconciliação determinística de 506/506 pares e linhas físicas do anexo, sem converter vazio em zero ou inverter pacotes; preparar checkpoint de entrega
+- Sem migração, INSERT de pacote, promoção de usuário ou alterações em financeiro, competências, extensão v5.9.14, API de integração, job ativo ou 368 erros. Prévia usa serviço/repositório existente somente leitura, sem credenciais pessoais ou login interativo.
+- Publicação desta correção segue UI/configuração WebDev após checkpoint. Notificação de deploy anterior recebida antes do patch não é desta correção.
+
 ## Pacotes separados Coleta / Fulfillment (Full) — 08/12/2026
 - [x] Manter `orders` e `previous_orders` como Coleta, incluindo valores e auditoria das versões antigas; acrescentar Full e Full anterior sem reescrever histórico
 - [x] Permitir Coleta-only, ambos e Full-only; cada campo nullable, zero válido e distinto de ausência; exigir ao menos um pacote para registrar versão

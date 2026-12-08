@@ -1,7 +1,7 @@
 import { normalizeClientCode } from "./clientCode";
 
 export const MAX_PACKAGE_ORDERS = 2_147_483_647;
-export const MAX_PACKAGE_IMPORT_ROWS = 500;
+export const MAX_PACKAGE_IMPORT_ROWS = 1_000;
 export const MAX_PACKAGE_IMPORT_CHARS = 100_000;
 
 export function canManageOrderPackages(
@@ -86,6 +86,8 @@ const CODE_HEADERS = new Set([
   "codigocliente",
   "codigodocliente",
   "codigodocadastrodocliente",
+  "codtotvs",
+  "codigototvs",
 ]);
 const ORG_HEADERS = new Set([
   "organizacaoid",
@@ -110,6 +112,8 @@ const ORDER_HEADERS = new Set([
   "pedidosinclusoscoleta",
   "coletaorders",
   "orderscoleta",
+  "limitecoleta",
+  "limitepedidoscoleta",
 ]);
 const FULL_HEADERS = new Set([
   "full",
@@ -126,6 +130,9 @@ const FULL_HEADERS = new Set([
   "pedidosinclusosfulfillment",
   "fullorders",
   "ordersfull",
+  "limitefull",
+  "limitefulfillment",
+  "limitepedidosfull",
 ]);
 
 /** Integers only; pt-BR thousands separators accepted, decimals never truncated. */
@@ -178,6 +185,12 @@ export function parseOrderPackageImport(text: string): OrderPackageImportRow[] {
       orgs.length > 1 ||
       orders.length > 1 ||
       full.length > 1 ||
+      headerKeys.some(
+        cell =>
+          cell.startsWith("limite") &&
+          !ORDER_HEADERS.has(cell) &&
+          !FULL_HEADERS.has(cell)
+      ) ||
       (!orders.length && !full.length) ||
       (!codes.length && !orgs.length)
     ) {
@@ -195,7 +208,9 @@ export function parseOrderPackageImport(text: string): OrderPackageImportRow[] {
   if (!lines.length)
     throw new OrderPackageInputError("O cabeçalho não contém linhas de dados.");
   if (lines.length > MAX_PACKAGE_IMPORT_ROWS)
-    throw new OrderPackageInputError("Importe no máximo 500 linhas por vez.");
+    throw new OrderPackageInputError(
+      `Importe no máximo ${MAX_PACKAGE_IMPORT_ROWS.toLocaleString("pt-BR")} linhas por vez.`
+    );
   return lines.map(({ raw, line }) => {
     const cells = raw.split("\t").map(cell => cell.trim());
     const rawCode = codeIndex < 0 ? "" : (cells[codeIndex] ?? "");

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { MAX_PACKAGE_IMPORT_ROWS } from "@shared/orderPackages";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import {
@@ -177,6 +178,10 @@ export default function OrderPackagesImportTab() {
           continua aceito, com Pacote de pedidos representando Coleta.
         </p>
         <p className="text-muted-foreground">
+          Também aceito com cabeçalho: COD TOTVS / Limite Full / Limite Coleta,
+          nessa ordem. Não é necessário incluir Organização ID nesse layout.
+        </p>
+        <p className="text-muted-foreground">
           Coluna de pacote omitida preserva o valor atual; célula vazia em
           coluna presente indica sem pacote.
         </p>
@@ -188,8 +193,9 @@ export default function OrderPackagesImportTab() {
         </p>
         <p className="text-muted-foreground">
           Inteiros de 0 a 2147483647. Milhar como 1.000 é aceito; decimais não.
-          Zero é válido; vazio não é zero. Informe ao menos um pacote. Limite:
-          500 linhas de dados e 100000 caracteres por importação.
+          Zero é válido; vazio não é zero. Informe ao menos um pacote. Limite:{" "}
+          {MAX_PACKAGE_IMPORT_ROWS.toLocaleString("pt-BR")} linhas de dados e
+          100000 caracteres por importação.
         </p>
         <p className="text-muted-foreground">
           A prévia resolve nome e ID no servidor. Vínculos ambíguos são erros:

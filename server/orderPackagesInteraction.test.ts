@@ -4,6 +4,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import {
   buildOrderPackagePreview,
+  MAX_PACKAGE_IMPORT_ROWS,
   parseOrderPackageImport,
   type OrderPackagePreview,
   type OrderPackageRecord,
@@ -277,6 +278,7 @@ function harness(
       definition.imports.map(imported => [imported, imported])
     ),
     ...packageHelpers,
+    MAX_PACKAGE_IMPORT_ROWS,
     exports: {},
     useState,
     useRef,
@@ -754,6 +756,36 @@ describe("order packages: real component interaction with isolated VM hooks", ()
       false
     );
     expect(h.preview.mutateAsync).toHaveBeenLastCalledWith({ text: nextText });
+  });
+
+  it("COD TOTVS layout shows Full and Coleta in their correct columns and keeps the original snapshot", async () => {
+    const h = harness("OrderPackagesImportTab");
+    const input =
+      "COD TOTVS\tLimite Full\tLimite Coleta\nT1\t1000\t500\nT2\t7000\t3000";
+    expect(h.text()).toContain("COD TOTVS / Limite Full / Limite Coleta");
+    expect(h.text()).toContain("1.000 linhas de dados");
+    await loadPreview(h, input);
+    expect(h.preview.mutateAsync).toHaveBeenCalledWith({ text: input });
+    expect(h.text()).toContain("1.000 → 500");
+    expect(h.text()).toContain("800 → 1.000");
+    expect(h.text()).toContain("Não cadastrado → 3.000");
+    expect(h.text()).toContain("Não cadastrado → 7.000");
+    h.commit.response.mockResolvedValueOnce({
+      inserted: 2,
+      unchanged: 0,
+      duplicates: 0,
+      errors: [],
+      total: 2,
+    });
+    h.click(confirmation);
+    await h.flush();
+    expect(h.commit.mutateAsync).toHaveBeenCalledWith({
+      text: input,
+      expectedRevisions: [
+        { organizacaoId: "org-1", revisionId: 9 },
+        { organizacaoId: "org-new", revisionId: null },
+      ],
+    });
   });
 
   it("four-column preview shows independent quantities and valid nulls, then commits the same snapshot", async () => {
