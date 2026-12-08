@@ -4,6 +4,7 @@ import { useCanExport } from "@/hooks/useCanExport";
 import OrganizationOrderPackages from "@/components/OrganizationOrderPackages";
 import { isOrganizacaoEmUsoHub } from "@shared/organizacoesHubUsage";
 import { formatOrganizationExternalContacts } from "@shared/organizationContactExport";
+import { MAX_PACKAGE_EXPORT_BATCH_ROWS } from "@shared/orderPackages";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -389,11 +390,21 @@ export default function OrganizacoesHub() {
     setIsCopying(true);
     try {
       const contactsMap = await trpcUtils.contatos_crud.externalContactsMap.fetch();
+      const organizacaoIds = Array.from(new Set(
+        filtered.map((org: any) => String(org.organizacao_id ?? '').trim().toLowerCase()).filter(Boolean),
+      ));
+      const packagesMap: Record<string, { orders: number | null; fullOrders: number | null }> = {};
+      for (let start = 0; start < organizacaoIds.length; start += MAX_PACKAGE_EXPORT_BATCH_ROWS) {
+        const batch = organizacaoIds.slice(start, start + MAX_PACKAGE_EXPORT_BATCH_ROWS);
+        const currentPackages = await trpcUtils.orderPackages.currentForExport.fetch({ organizacaoIds: batch }, { staleTime: 0 });
+        Object.assign(packagesMap, currentPackages);
+      }
 
-      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Categoria principal', 'Plano', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'Contatos do cliente', 'Última Atividade', 'Inconsistências'];
+      const headers = ['Organização ID', 'Tenant ID', 'Organização', 'Categoria principal', 'Plano', 'Limite de pedidos Coleta', 'Limite de pedidos Full', 'Contrato Lexos', `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`, ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []), 'Clientes', 'Códigos Clientes', 'Contatos do cliente', 'Última Atividade', 'Inconsistências'];
       const lines = [headers.join('\t')];
       for (const org of filtered as any[]) {
         const externalContacts = contactsMap[org.organizacao_id] || [];
+        const orderPackage = packagesMap[String(org.organizacao_id ?? '').trim().toLowerCase()];
         const tags: string[] = [];
         const scenario = getFatScenario(org);
         const scenarioLabel = scenario === 'nenhum' ? '(nenhum)' : scenario === 'sem_lexos' ? '(s/ Lexos)' : '';
@@ -417,6 +428,8 @@ export default function OrganizacoesHub() {
           org.nome || '',
           String(org.categoria_principal ?? '').replace(/[\t\r\n]+/g, ' ').trim(),
           org.plano || '',
+          orderPackage?.orders == null ? '' : String(orderPackage.orders),
+          orderPackage?.fullOrders == null ? '' : String(orderPackage.fullOrders),
           org.mrr ? String(Number(org.mrr).toFixed(2)).replace('.', ',') : '0',
           org.ultimo_gmv ? String(Number(org.ultimo_gmv).toFixed(2)).replace('.', ',') : '0',
           org.faturamento ? String(Number(org.faturamento).toFixed(2)).replace('.', ',') : '0',

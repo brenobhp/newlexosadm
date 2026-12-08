@@ -71,10 +71,19 @@ async function run(options: RequestOptions = {}, overrides: Parameters<typeof de
 }
 
 describe("integration route policy", () => {
-  it.each(["current", "history", "append", "previewImport", "commitImport"])("nega credenciais de integração no novo endpoint de pacotes %s", async (operation) => {
+  it.each(["current", "currentForExport", "history", "append", "previewImport", "commitImport"])("nega credenciais de integração no novo endpoint de pacotes %s", async (operation) => {
     const path = `/api/trpc/orderPackages.${operation}`;
     expect(getIntegrationRoutePolicy("POST", path)).toBeUndefined();
     const { res, next, deps } = await run({ path });
+    expect(res.statusCode).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+    expect(deps.touchIntegrationKey).not.toHaveBeenCalled();
+  });
+
+  it("nega export de pacotes por GET com credencial de integração", async () => {
+    const path = "/api/trpc/orderPackages.currentForExport";
+    expect(getIntegrationRoutePolicy("GET", path)).toBeUndefined();
+    const { res, next, deps } = await run({ method: "GET", path });
     expect(res.statusCode).toBe(403);
     expect(next).not.toHaveBeenCalled();
     expect(deps.touchIntegrationKey).not.toHaveBeenCalled();

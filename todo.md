@@ -1,5 +1,16 @@
 # Base Ativa 360 — TODO
 
+## Organizações HUB — limites Coleta / Full no Copiar tudo — 08/12/2026
+- [x] Incluir colunas Limite de pedidos Coleta e Limite de pedidos Full após Plano, usando pacotes atuais por Organização ID; sem copiar Coleta para Full ou somar franquias
+- [x] Copiar inteiros sem separador de milhar, preservar zero como 0 e ausência como célula vazia; manter todas as colunas antigas, contatos externos, categoria e receita opcional
+- [x] Implementar leitura em lote de até 1.000 IDs por consulta, reutilizando maior revisão do repositório; devolver somente duas quantidades, sem autoria/histórico; IDs normalizados/deduplicados
+- [x] Proteger novo endpoint de exportação no backend: viewer negado, sessão obrigatória e API de integração continua sem acesso; nenhum INSERT, UPDATE ou DELETE
+- [x] Garantir todas as organizações filtradas e ordenadas, não só página visível, dados atuais ao clicar com staleTime zero e nenhuma cópia parcial se consulta falhar
+- [x] Testes focados: 41/41 do handler real AST/VM e 253/253 de pacotes/permissões em 9 arquivos, incluindo 13 da leitura para exportação e bloqueios GET/POST da integração; sem banco nos novos testes
+- [x] Consulta exclusiva de metadados confirmou collation utf8mb4_unicode_ci dos IDs em vínculos/histórico, compatível com normalização lower; nenhum dado real alterado
+- [x] Validação final: 885/885 testes em 53 arquivos, TypeScript/build/diff OK; routers.test.ts legado expressamente excluído por conter DML real, sem declarar suíte integral; endpoint novo HTTP401 sem sessão
+- Sem migração, importações reais, credenciais pessoais, alterações financeiras, competências, extensão v5.9.14, histórico de pacotes, job ativo ou 368 erros. Publicação desta alteração segue UI/configuração WebDev após checkpoint; notificação anterior não é desta demanda.
+
 ## Importação de pacotes — cabeçalhos COD TOTVS / Limite Full / Limite Coleta — 08/12/2026
 - [x] Reproduzir causa: cabeçalhos não reconhecidos faziam Full ser lido como Organização ID no layout legado; TDCLMI virava ID 7000, TDCL1C virava ID 1000, embora os vínculos existam
 - [x] Reconhecer COD TOTVS/Código TOTVS, Limite Coleta e Limite Full/Fulfillment, mantendo reordenação, layout legado, zeros e ausência distinta de zero; nenhum ajuste em resolução de vínculos ou concorrência

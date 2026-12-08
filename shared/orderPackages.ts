@@ -3,6 +3,7 @@ import { normalizeClientCode } from "./clientCode";
 export const MAX_PACKAGE_ORDERS = 2_147_483_647;
 export const MAX_PACKAGE_IMPORT_ROWS = 1_000;
 export const MAX_PACKAGE_IMPORT_CHARS = 100_000;
+export const MAX_PACKAGE_EXPORT_BATCH_ROWS = 1_000;
 
 export function canManageOrderPackages(
   role: string | undefined | null

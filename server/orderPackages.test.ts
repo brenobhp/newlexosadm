@@ -613,6 +613,7 @@ describe("pacotes: autorização no servidor", () => {
   it("API não oferece update/delete de versões", () => {
     expect(Object.keys(orderPackagesRouter._def.procedures)).toEqual([
       "current",
+      "currentForExport",
       "history",
       "append",
       "previewImport",

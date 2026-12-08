@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
   canManageOrderPackages,
+  MAX_PACKAGE_EXPORT_BATCH_ROWS,
   MAX_PACKAGE_IMPORT_CHARS,
   MAX_PACKAGE_IMPORT_ROWS,
   MAX_PACKAGE_ORDERS,
@@ -24,6 +25,15 @@ const manageProcedure = protectedProcedure.use(({ ctx, next }) => {
       code: "FORBIDDEN",
       message:
         "Somente Administrador de Contratos ou Administrador pode alterar pacotes de pedidos.",
+    });
+  }
+  return next({ ctx });
+});
+const exportProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (ctx.user.role === "viewer") {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Seu perfil não permite copiar ou exportar dados",
     });
   }
   return next({ ctx });
@@ -60,6 +70,35 @@ export const orderPackagesRouter = router({
           ) ?? null
       )
     ),
+  currentForExport: exportProcedure
+    .input(
+      z.object({
+        organizacaoIds: z
+          .array(organizationId)
+          .max(MAX_PACKAGE_EXPORT_BATCH_ROWS),
+      })
+    )
+    .query(({ input }) => {
+      const ids = [
+        ...new Set(input.organizacaoIds.map(id => id.toLowerCase())),
+      ];
+      if (!ids.length) return {};
+      return withOrderPackageRepository(async repo => {
+        const latest = await repo.latest(ids);
+        return Object.fromEntries(
+          ids.map(id => {
+            const current = latest.get(id);
+            return [
+              id,
+              {
+                orders: current?.orders ?? null,
+                fullOrders: current?.fullOrders ?? null,
+              },
+            ];
+          })
+        );
+      });
+    }),
   history: protectedProcedure
     .input(
       z.object({
