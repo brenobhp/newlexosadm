@@ -22,10 +22,17 @@ function fixture(replies: unknown[][] = []) {
     driver,
   };
 }
-const columns = (id: number, orgId: string, orders: number) => [
+const columns = (
+  id: number,
+  orgId: string,
+  orders: number | null,
+  fullOrders: number | null = null
+) => [
   id,
   orgId,
   orders,
+  null,
+  fullOrders,
   null,
   7,
   "Autor preservado",
@@ -70,6 +77,32 @@ describe("pacotes: SQL de histórico sem banco real", () => {
     expect(queries[0].sql).not.toContain("`organizacoes`");
     expect(queries[0].sql).not.toContain("`users`");
   });
+  it("latest bloqueado faz current read direto e escolhe maior revisão por org", async () => {
+    const { repo, queries } = fixture([
+      [
+        columns(9, "ORG1", null, 600),
+        columns(8, "ORG2", 0, null),
+        columns(7, "ORG1", 100, 500),
+      ],
+    ]);
+    const result = await repo.latest(["ORG1", "ORG2"], true);
+    expect(result.get("org1")).toMatchObject({
+      id: 9,
+      orders: null,
+      fullOrders: 600,
+    });
+    expect(result.get("org2")).toMatchObject({
+      id: 8,
+      orders: 0,
+      fullOrders: null,
+    });
+    expect(queries[0].sql).toContain("for update");
+    expect(queries[0].sql).toContain(
+      "order by `organization_order_package_history`.`id` desc"
+    );
+    expect(queries[0].sql).not.toMatch(/MAX\(|join|`organizacoes`|`users`/i);
+    expect(queries[0].params).toEqual(["ORG1", "ORG2"]);
+  });
   it("histórico ordena versões recentes e pagina por cursor sem perder registros", async () => {
     const { repo, queries } = fixture([
       [
@@ -102,6 +135,8 @@ describe("pacotes: SQL de histórico sem banco real", () => {
         organizacaoId: "ORG1",
         orders: 0,
         previousOrders: 1000,
+        fullOrders: null,
+        previousFullOrders: 500,
         actorUserId: 7,
         actorName: "Autor",
         actorEmail: null,
@@ -118,12 +153,57 @@ describe("pacotes: SQL de histórico sem banco real", () => {
       "ORG1",
       0,
       1000,
+      null,
+      500,
       7,
       "Autor",
       null,
       "import",
       1796730000000,
     ]);
+  });
+  it("latest mapeia Full-only e zero sem coagir null ou duplicar Coleta", async () => {
+    const { repo, queries } = fixture([[columns(9, "ORG1", null, 0)]]);
+    expect((await repo.latest(["ORG1"])).get("org1")).toMatchObject({
+      id: 9,
+      orders: null,
+      fullOrders: 0,
+      previousFullOrders: null,
+      actorName: "Autor preservado",
+      createdAt: 1796730000000,
+    });
+    expect(queries[0].sql).toContain("`full_orders`");
+    expect(queries[0].sql).toContain("`previous_full_orders`");
+  });
+  it("INSERT Full-only grava Coleta SQL NULL, não zero nem quantidade de Full", async () => {
+    const { repo, queries } = fixture();
+    await repo.insert([
+      {
+        organizacaoId: "ORG1",
+        orders: null,
+        previousOrders: 100,
+        fullOrders: 500,
+        previousFullOrders: null,
+        actorUserId: 7,
+        actorName: "Autor",
+        actorEmail: null,
+        source: "manual",
+        createdAt: 1796730000000,
+      },
+    ]);
+    expect(queries[0].params).toEqual([
+      "ORG1",
+      null,
+      100,
+      500,
+      null,
+      7,
+      "Autor",
+      null,
+      "manual",
+      1796730000000,
+    ]);
+    expect(queries[0].sql).not.toMatch(/on duplicate|update|delete/i);
   });
   it("falha propaga pelo wrapper transacional, sem reportar sucesso", async () => {
     const transaction = vi.fn(async work => {

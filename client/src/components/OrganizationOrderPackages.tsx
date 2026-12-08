@@ -4,7 +4,8 @@ import { trpc } from "@/lib/trpc";
 import {
   canManageOrderPackages,
   formatOrderPackageOrders,
-  parseOrderPackageOrders,
+  getOrderPackageCoverage,
+  parseOptionalOrderPackageOrders,
 } from "@/lib/orderPackages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,7 @@ export default function OrganizationOrderPackages({
   >([]);
   const [editing, setEditing] = useState<{
     text: string;
+    fullText: string;
     expectedRevisionId: number | null;
   } | null>(null);
   const currentInput = useMemo(() => ({ organizacaoId }), [organizacaoId]);
@@ -81,7 +83,18 @@ export default function OrganizationOrderPackages({
       void utils.orderPackages.history.invalidate({ organizacaoId });
     },
   });
-  const parsed = parseOrderPackageOrders(editing?.text ?? "");
+  const parsed = parseOptionalOrderPackageOrders(editing?.text ?? "");
+  const parsedFull = parseOptionalOrderPackageOrders(editing?.fullText ?? "");
+  const validationMessage = !parsed.valid
+    ? `Coleta: ${parsed.message}`
+    : !parsedFull.valid
+      ? `Full: ${parsedFull.message}`
+      : parsed.orders === null && parsedFull.orders === null
+        ? "Informe ao menos um pacote: Coleta ou Full. Zero é um valor válido."
+        : null;
+  const currentOrders = current.data?.orders ?? null;
+  const currentFullOrders = current.data?.fullOrders ?? null;
+  const helpId = `order-package-help-${organizacaoId}`;
 
   function changeOpen(next: boolean) {
     if (append.isPending) return;
@@ -94,7 +107,8 @@ export default function OrganizationOrderPackages({
   function startEditing() {
     if (!canManage || current.isPending || current.isError) return;
     setEditing({
-      text: current.data ? String(current.data.orders) : "",
+      text: currentOrders === null ? "" : String(currentOrders),
+      fullText: currentFullOrders === null ? "" : String(currentFullOrders),
       expectedRevisionId: current.data?.id ?? null,
     });
     append.reset();
@@ -126,19 +140,35 @@ export default function OrganizationOrderPackages({
           </Button>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => changeOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium tabular-nums text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Ver histórico de pacotes de pedidos"
-        >
-          {formatOrderPackageOrders(current.data?.orders ?? null)}
-          <History className="h-3 w-3" />
-        </button>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button
+              type="button"
+              onClick={() => changeOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium tabular-nums text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Ver histórico de pacotes de pedidos"
+            >
+              Coleta: {formatOrderPackageOrders(currentOrders)}
+              <History className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => changeOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium tabular-nums text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Ver histórico de pacotes de pedidos Full"
+            >
+              Full: {formatOrderPackageOrders(currentFullOrders)}
+              <History className="h-3 w-3" />
+            </button>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            {getOrderPackageCoverage(currentOrders, currentFullOrders)}
+          </p>
+        </div>
       )}
 
       <Dialog open={open} onOpenChange={changeOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Pacotes de pedidos</DialogTitle>
             <DialogDescription>
@@ -152,10 +182,19 @@ export default function OrganizationOrderPackages({
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 p-3">
             <div className="text-sm">
-              Pacote atual:{" "}
-              <strong className="tabular-nums">
-                {formatOrderPackageOrders(current.data?.orders ?? null)}
-              </strong>
+              <p>
+                Coleta:{" "}
+                <strong className="tabular-nums">
+                  {formatOrderPackageOrders(currentOrders)}
+                </strong>
+                {" · "}Full:{" "}
+                <strong className="tabular-nums">
+                  {formatOrderPackageOrders(currentFullOrders)}
+                </strong>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {getOrderPackageCoverage(currentOrders, currentFullOrders)}
+              </p>
             </div>
             {canManage && !editing && (
               <Button
@@ -196,40 +235,78 @@ export default function OrganizationOrderPackages({
               className="space-y-2 rounded-md border p-3"
               onSubmit={event => {
                 event.preventDefault();
-                if (!parsed.valid || append.isPending || append.isError) return;
+                if (
+                  !canManage ||
+                  !parsed.valid ||
+                  !parsedFull.valid ||
+                  validationMessage ||
+                  append.isPending ||
+                  append.isError
+                )
+                  return;
                 append.mutate({
                   organizacaoId,
                   orders: parsed.orders,
+                  fullOrders: parsedFull.orders,
                   expectedRevisionId: editing.expectedRevisionId,
                 });
               }}
             >
-              <Label
-                htmlFor={`order-package-${organizacaoId}`}
-                className="text-xs"
-              >
-                Novo pacote de pedidos
-              </Label>
               <div className="flex flex-wrap items-start gap-2">
-                <Input
-                  id={`order-package-${organizacaoId}`}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={editing.text}
-                  onChange={event =>
-                    setEditing({ ...editing, text: event.target.value })
-                  }
-                  className="h-8 w-44 text-xs"
-                  placeholder="Ex.: 1000 ou 0"
-                  disabled={append.isPending}
-                  aria-invalid={!parsed.valid}
-                  aria-describedby="order-package-help"
-                />
+                <div className="space-y-1">
+                  <Label
+                    htmlFor={`order-package-${organizacaoId}`}
+                    className="text-xs"
+                  >
+                    Pacote de pedidos Coleta
+                  </Label>
+                  <Input
+                    id={`order-package-${organizacaoId}`}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={editing.text}
+                    onChange={event =>
+                      setEditing({ ...editing, text: event.target.value })
+                    }
+                    className="h-8 w-44 text-xs"
+                    placeholder="Vazio = sem pacote"
+                    disabled={append.isPending}
+                    aria-invalid={!parsed.valid}
+                    aria-describedby={helpId}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label
+                    htmlFor={`order-package-full-${organizacaoId}`}
+                    className="text-xs"
+                  >
+                    Pacote de pedidos Full
+                  </Label>
+                  <Input
+                    id={`order-package-full-${organizacaoId}`}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={editing.fullText}
+                    onChange={event =>
+                      setEditing({ ...editing, fullText: event.target.value })
+                    }
+                    className="h-8 w-44 text-xs"
+                    placeholder="Vazio = sem pacote"
+                    disabled={append.isPending}
+                    aria-invalid={!parsedFull.valid}
+                    aria-describedby={helpId}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={!parsed.valid || append.isPending || append.isError}
+                  disabled={
+                    !!validationMessage || append.isPending || append.isError
+                  }
                 >
                   {append.isPending && (
                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -250,13 +327,17 @@ export default function OrganizationOrderPackages({
                 </Button>
               </div>
               <p
-                id="order-package-help"
-                className={`text-xs ${parsed.valid ? "text-muted-foreground" : "text-destructive"}`}
+                id={helpId}
+                className={`text-xs ${validationMessage ? "text-destructive" : "text-muted-foreground"}`}
               >
-                {parsed.valid
-                  ? "Inteiro de 0 a 2147483647. Milhar como 1.000 é aceito. Repetir o valor atual não cria histórico."
-                  : parsed.message}
+                {validationMessage ??
+                  "Cada campo aceita vazio ou inteiro de 0 a 2147483647. Milhar como 1.000 é aceito. Informe ao menos um pacote; repetir ambos os valores não cria histórico."}
               </p>
+              {parsed.valid && parsedFull.valid && !validationMessage && (
+                <p className="text-xs text-muted-foreground">
+                  {getOrderPackageCoverage(parsed.orders, parsedFull.orders)}
+                </p>
+              )}
               {append.isError && (
                 <div className="space-y-2 text-xs" role="alert">
                   <p className="text-destructive">
@@ -330,7 +411,12 @@ export default function OrganizationOrderPackages({
                         Data e hora (local)
                       </TableHead>
                       <TableHead className="text-xs">Usuário</TableHead>
-                      <TableHead className="text-xs">Antes → depois</TableHead>
+                      <TableHead className="text-xs">
+                        Coleta: antes → depois
+                      </TableHead>
+                      <TableHead className="text-xs">
+                        Full: antes → depois
+                      </TableHead>
                       <TableHead className="text-xs">Origem</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -355,6 +441,13 @@ export default function OrganizationOrderPackages({
                           {formatOrderPackageOrders(record.previousOrders)} →{" "}
                           <strong>
                             {formatOrderPackageOrders(record.orders)}
+                          </strong>
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {formatOrderPackageOrders(record.previousFullOrders)}{" "}
+                          →{" "}
+                          <strong>
+                            {formatOrderPackageOrders(record.fullOrders)}
                           </strong>
                         </TableCell>
                         <TableCell>

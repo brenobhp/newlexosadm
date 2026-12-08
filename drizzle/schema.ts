@@ -177,8 +177,11 @@ export const organizationOrderPackageHistory = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     organizacaoId: varchar("organizacao_id", { length: 36 }).notNull(),
-    orders: int("orders").notNull(),
+    // Existing orders/previous_orders remain Coleta; no historical values are rewritten.
+    orders: int("orders"),
     previousOrders: int("previous_orders"),
+    fullOrders: int("full_orders"),
+    previousFullOrders: int("previous_full_orders"),
     actorUserId: int("actor_user_id").notNull(),
     actorName: text("actor_name").notNull(),
     actorEmail: varchar("actor_email", { length: 320 }),

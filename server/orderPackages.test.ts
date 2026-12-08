@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildOrderPackagePreview,
   canManageOrderPackages,
+  getOrderPackageCoverage,
   MAX_PACKAGE_ORDERS,
   parseOrderPackageImport,
   parsePackageOrders,
@@ -59,14 +60,17 @@ const links: OrderPackageOrganizationLink[] = [
 ];
 const actor = { id: 7, name: "Ana Contratos", email: "ana@example.test" };
 const record = (
-  orders = 100,
+  orders: number | null = 100,
   id = 1,
-  organizacaoId = "ORG1"
+  organizacaoId = "ORG1",
+  fullOrders: number | null = null
 ): OrderPackageRecord => ({
   id,
   organizacaoId,
   orders,
   previousOrders: null,
+  fullOrders,
+  previousFullOrders: null,
   actorUserId: 1,
   actorName: "Autor original",
   actorEmail: null,
@@ -181,12 +185,24 @@ describe("pacotes: layout colado", () => {
       "\uFEFFCódigo do cliente\tOrganização ID\tPacote de pedidos\r\n\tORG3\t0\r\n\r\n t001 \t\t1.000\r\n"
     );
     expect(parsed).toEqual([
-      { line: 2, codigoT: null, organizacaoId: "ORG3", orders: 0, error: null },
+      {
+        line: 2,
+        codigoT: null,
+        organizacaoId: "ORG3",
+        orders: 0,
+        fullOrders: null,
+        ordersProvided: true,
+        fullOrdersProvided: false,
+        error: null,
+      },
       {
         line: 4,
         codigoT: "T001",
         organizacaoId: null,
         orders: 1000,
+        fullOrders: null,
+        ordersProvided: true,
+        fullOrdersProvided: false,
         error: null,
       },
     ]);
@@ -568,17 +584,15 @@ describe("pacotes: autorização no servidor", () => {
   it("não aceita ator/origem forjados pelo cliente", async () => {
     const { repo, records } = memory();
     repositoryCalls.transaction.mockImplementation(work => work(repo));
-    await orderPackagesRouter
-      .createCaller(context("contract_admin"))
-      .append({
-        organizacaoId: "ORG1",
-        orders: 10,
-        expectedRevisionId: null,
-        actorUserId: 999,
-        actorName: "Forjado",
-        source: "import",
-        createdAt: 0,
-      } as any);
+    await orderPackagesRouter.createCaller(context("contract_admin")).append({
+      organizacaoId: "ORG1",
+      orders: 10,
+      expectedRevisionId: null,
+      actorUserId: 999,
+      actorName: "Forjado",
+      source: "import",
+      createdAt: 0,
+    } as any);
     expect(records[0]).toMatchObject({
       actorUserId: actor.id,
       actorName: actor.name,
@@ -605,4 +619,414 @@ describe("pacotes: autorização no servidor", () => {
       "commitImport",
     ]);
   });
+});
+
+const splitHeader =
+  "Código do cliente\tOrganização ID\tPacote de pedidos Coleta\tPacote de pedidos Full\n";
+
+describe("pacotes Coleta/Full: layout e cobertura", () => {
+  it.each([
+    { text: "T001\t\t1000\t", orders: 1000, fullOrders: null },
+    { text: "T001\t\t\t500", orders: null, fullOrders: 500 },
+    { text: "T001\t\t1000\t500", orders: 1000, fullOrders: 500 },
+    { text: "\tORG3\t0\t", orders: 0, fullOrders: null },
+    { text: "\tORG3\t\t0", orders: null, fullOrders: 0 },
+    { text: "T001\tORG1\t0\t0", orders: 0, fullOrders: 0 },
+  ])(
+    "aceita par $orders/$fullOrders com ou sem cabeçalho",
+    ({ text, orders, fullOrders }) => {
+      for (const input of [text, splitHeader + text]) {
+        expect(parseOrderPackageImport(input)[0]).toMatchObject({
+          orders,
+          fullOrders,
+          ordersProvided: true,
+          fullOrdersProvided: true,
+          error: null,
+        });
+        expect(preview(input).readyCount).toBe(1);
+      }
+    }
+  );
+  it("preserva Full vazio final, BOM e números de linha físicos", () => {
+    const parsed = parseOrderPackageImport(
+      "\uFEFF" + splitHeader + "T001\t\t1.000\t\r\n\r\n\tORG3\t\t2.000\r\n"
+    );
+    expect(parsed).toMatchObject([
+      { line: 2, orders: 1000, fullOrders: null, error: null },
+      { line: 4, orders: null, fullOrders: 2000, error: null },
+    ]);
+  });
+  it("cabeçalho reordenado identifica Fulfillment e Coleta", () => {
+    expect(
+      parseOrderPackageImport(
+        "Fulfillment\tOrganização ID\tColeta\n900\tORG3\t"
+      )[0]
+    ).toMatchObject({
+      orders: null,
+      fullOrders: 900,
+      organizacaoId: "ORG3",
+      error: null,
+    });
+  });
+  it("Full omitido em formato antigo não é célula Full vazia", () => {
+    expect(parseOrderPackageImport("T001\t\t100")[0]).toMatchObject({
+      fullOrdersProvided: false,
+    });
+    expect(parseOrderPackageImport("T001\t\t100\t")[0]).toMatchObject({
+      fullOrdersProvided: true,
+    });
+  });
+  it("cabeçalho com Full exige a célula final mesmo vazia, sem inferir exclusão", () => {
+    expect(
+      parseOrderPackageImport(splitHeader + "T001\t\t100")[0].error
+    ).toMatch(/colunas/);
+  });
+  it.each(["-1", "1,5", "1.5", "NaN", "Infinity", "2147483648"])(
+    "rejeita Full inválido %s sem aceitar como ausente",
+    full => {
+      expect(parseOrderPackageImport(`T001\t\t100\t${full}`)[0].error).toMatch(
+        /Full.*inteiro/
+      );
+    }
+  );
+  it("Coleta inválida não é ausência mesmo quando Full está preenchido", () => {
+    expect(parseOrderPackageImport("T001\t\t-1\t500")[0].error).toMatch(
+      /Coleta.*inteiro/
+    );
+  });
+  it("ambos vazios são rejeitados, não convertidos para zero", () => {
+    expect(preview("T001\t\t\t")).toMatchObject({
+      errorCount: 1,
+      readyCount: 0,
+    });
+  });
+  it("cabeçalhos duplicados Full ou Coleta são rejeitados", () => {
+    expect(() =>
+      parseOrderPackageImport("Código\tFull\tFulfillment\nT001\t1\t2")
+    ).toThrow(/repetidas/);
+    expect(() =>
+      parseOrderPackageImport("Código\tPacote\tColeta\nT001\t1\t2")
+    ).toThrow(/repetidas/);
+  });
+  it.each([
+    {
+      orders: 100,
+      full: null,
+      coverage: "Pacote compartilhado entre Coleta e Full.",
+    },
+    {
+      orders: 0,
+      full: null,
+      coverage: "Pacote compartilhado entre Coleta e Full.",
+    },
+    { orders: null, full: 0, coverage: "Somente Full; sem pacote de Coleta." },
+    {
+      orders: 100,
+      full: 50,
+      coverage: "Pacotes separados para Coleta e Full.",
+    },
+    { orders: 0, full: 0, coverage: "Pacotes separados para Coleta e Full." },
+    { orders: null, full: null, coverage: "Pacotes não cadastrados." },
+  ])(
+    "cobertura $orders/$full sem duplicar quantidades",
+    ({ orders, full, coverage }) => {
+      expect(getOrderPackageCoverage(orders, full)).toBe(coverage);
+    }
+  );
+});
+
+describe("pacotes Coleta/Full: preview e histórico seguros", () => {
+  it("layout antigo preserva Full atual e apresenta o par efetivo", () => {
+    const result = preview(
+      "T001\t\t200",
+      new Map([["org1", record(100, 1, "ORG1", 500)]])
+    );
+    expect(result.rows[0]).toMatchObject({
+      orders: 200,
+      fullOrders: 500,
+      previousOrders: 100,
+      previousFullOrders: 500,
+      status: "ready",
+      message: expect.stringContaining("Full omitida"),
+    });
+  });
+  it("cabeçalho somente Full preserva Coleta omitida", () => {
+    const result = preview(
+      "Código\tFull\nT001\t600",
+      new Map([["org1", record(100, 1, "ORG1", 500)]])
+    );
+    expect(result.rows[0]).toMatchObject({
+      orders: 100,
+      fullOrders: 600,
+      ordersProvided: false,
+      status: "ready",
+    });
+  });
+  it("Full explicitamente vazio cria snapshot sem Full, preservando versão anterior", async () => {
+    const original = record(100, 1, "ORG1", 500);
+    const { repo, records } = memory([original]);
+    const result = await commitOrderPackageImport(
+      repo,
+      {
+        text: "T001\t\t100\t",
+        expectedRevisions: [{ organizacaoId: "ORG1", revisionId: 1 }],
+      },
+      actor
+    );
+    expect(result.inserted).toBe(1);
+    expect(records[0]).toEqual(original);
+    expect(records[1]).toMatchObject({
+      orders: 100,
+      fullOrders: null,
+      previousOrders: 100,
+      previousFullOrders: 500,
+    });
+  });
+  it("diferença somente em Full é conflito entre linhas da mesma organização", () => {
+    expect(preview("T001\t\t100\t500\nT002\t\t100\t600")).toMatchObject({
+      readyCount: 0,
+      errorCount: 2,
+    });
+  });
+  it("null e zero em Full conflitam entre linhas, não deduplicam", () => {
+    expect(preview("T001\t\t100\t\nT002\t\t100\t0")).toMatchObject({
+      readyCount: 0,
+      errorCount: 2,
+    });
+  });
+  it("deduplica Full-only igual para diferentes códigos da mesma organização", () => {
+    expect(preview("T001\t\t\t500\nT002\t\t\t500")).toMatchObject({
+      readyCount: 1,
+      duplicateCount: 1,
+    });
+  });
+  it("par igual com Full não produz nova versão", () => {
+    expect(
+      preview(
+        "T001\t\t100\t500",
+        new Map([["org1", record(100, 1, "ORG1", 500)]])
+      )
+    ).toMatchObject({ readyCount: 0, unchangedCount: 1 });
+  });
+  it("importação antiga igual não remove Full nem cria versão", () => {
+    expect(
+      preview("T001\t\t100", new Map([["org1", record(100, 1, "ORG1", 500)]]))
+    ).toMatchObject({ readyCount: 0, unchangedCount: 1 });
+  });
+  it("mudança manual somente Full registra antes/depois e ator", async () => {
+    const original = record(100, 1, "ORG1", 500);
+    const { repo, records } = memory([original]);
+    await appendOrderPackage(
+      repo,
+      {
+        organizacaoId: "ORG1",
+        orders: 100,
+        fullOrders: 600,
+        expectedRevisionId: 1,
+      },
+      actor
+    );
+    expect(records[0]).toEqual(original);
+    expect(records[1]).toMatchObject({
+      orders: 100,
+      previousOrders: 100,
+      fullOrders: 600,
+      previousFullOrders: 500,
+      actorUserId: actor.id,
+      source: "manual",
+    });
+  });
+  it.each([
+    { orders: null, fullOrders: 500 },
+    { orders: 100, fullOrders: null },
+    { orders: 100, fullOrders: 500 },
+    { orders: null, fullOrders: 0 },
+  ])(
+    "append aceita par $orders/$fullOrders sem copiar Coleta em Full",
+    async values => {
+      const { repo, records } = memory();
+      await appendOrderPackage(
+        repo,
+        { organizacaoId: "ORG3", ...values, expectedRevisionId: null },
+        actor
+      );
+      expect(records[0]).toMatchObject({
+        ...values,
+        previousOrders: null,
+        previousFullOrders: null,
+      });
+    }
+  );
+  it("chamada antiga de append preserva Full atual", async () => {
+    const { repo, records } = memory([record(100, 1, "ORG1", 500)]);
+    await appendOrderPackage(
+      repo,
+      { organizacaoId: "ORG1", orders: 200, expectedRevisionId: 1 },
+      actor
+    );
+    expect(records[1]).toMatchObject({
+      orders: 200,
+      fullOrders: 500,
+      previousFullOrders: 500,
+    });
+  });
+  it("par igual em retry stale é idempotente", async () => {
+    const { repo, records } = memory([record(null, 1, "ORG1", 500)]);
+    expect(
+      await appendOrderPackage(
+        repo,
+        {
+          organizacaoId: "ORG1",
+          orders: null,
+          fullOrders: 500,
+          expectedRevisionId: null,
+        },
+        actor
+      )
+    ).toMatchObject({ changed: false });
+    expect(records).toHaveLength(1);
+    expect(repo.insert).not.toHaveBeenCalled();
+  });
+  it("edição stale apenas Full é recusada sem alterar histórico", async () => {
+    const { repo, records } = memory([record(100, 1, "ORG1", 500)]);
+    await expect(
+      appendOrderPackage(
+        repo,
+        {
+          organizacaoId: "ORG1",
+          orders: 100,
+          fullOrders: 600,
+          expectedRevisionId: null,
+        },
+        actor
+      )
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(records).toHaveLength(1);
+    expect(repo.insert).not.toHaveBeenCalled();
+  });
+  it("importação Full-only registra Coleta ausente e reimportação é idempotente", async () => {
+    const { repo, records } = memory([record(100, 1, "ORG1", 500)]);
+    const input = {
+      text: "T001\t\t\t700",
+      expectedRevisions: [{ organizacaoId: "ORG1", revisionId: 1 }],
+    };
+    expect(await commitOrderPackageImport(repo, input, actor)).toMatchObject({
+      inserted: 1,
+    });
+    expect(records[1]).toMatchObject({
+      orders: null,
+      fullOrders: 700,
+      previousOrders: 100,
+      previousFullOrders: 500,
+      source: "import",
+    });
+    expect(await commitOrderPackageImport(repo, input, actor)).toMatchObject({
+      inserted: 0,
+      unchanged: 1,
+    });
+    expect(records).toHaveLength(2);
+  });
+  it("mudança concorrente em Full invalida lote inclusive com outras organizações prontas", async () => {
+    const { repo, records } = memory([record(100, 2, "ORG1", 600)]);
+    await expect(
+      commitOrderPackageImport(
+        repo,
+        {
+          text: "T003\t\t\t300\nT001\t\t100\t500",
+          expectedRevisions: [
+            { organizacaoId: "ORG2", revisionId: null },
+            { organizacaoId: "ORG1", revisionId: 1 },
+          ],
+        },
+        actor
+      )
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(records).toHaveLength(1);
+    expect(repo.insert).not.toHaveBeenCalled();
+  });
+  it("both-null no serviço não cria versão", async () => {
+    const { repo, records } = memory();
+    await expect(
+      appendOrderPackage(
+        repo,
+        {
+          organizacaoId: "ORG3",
+          orders: null,
+          fullOrders: null,
+          expectedRevisionId: null,
+        },
+        actor
+      )
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(records).toHaveLength(0);
+    expect(repo.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe("pacotes Coleta/Full: validação tRPC", () => {
+  it.each([-1, 0.5, MAX_PACKAGE_ORDERS + 1, NaN, Infinity])(
+    "Full %s é validado antes da transação",
+    async fullOrders => {
+      await expect(
+        orderPackagesRouter
+          .createCaller(context("admin"))
+          .append({
+            organizacaoId: "ORG3",
+            orders: 100,
+            fullOrders,
+            expectedRevisionId: null,
+          })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(repositoryCalls.transaction).not.toHaveBeenCalled();
+    }
+  );
+  it("par explicitamente vazio é recusado antes da transação", async () => {
+    await expect(
+      orderPackagesRouter
+        .createCaller(context("admin"))
+        .append({
+          organizacaoId: "ORG3",
+          orders: null,
+          fullOrders: null,
+          expectedRevisionId: null,
+        })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(repositoryCalls.transaction).not.toHaveBeenCalled();
+  });
+  it.each(["admin", "contract_admin"] as const)(
+    "%s pode gravar Full-only sem Coleta",
+    async role => {
+      const { repo, records } = memory();
+      repositoryCalls.transaction.mockImplementation(work => work(repo));
+      await orderPackagesRouter
+        .createCaller(context(role))
+        .append({
+          organizacaoId: "ORG3",
+          orders: null,
+          fullOrders: 0,
+          expectedRevisionId: null,
+        });
+      expect(records[0]).toMatchObject({
+        orders: null,
+        fullOrders: 0,
+        actorUserId: actor.id,
+      });
+    }
+  );
+  it.each(["user", "viewer"] as const)(
+    "%s continua sem permissão para Full",
+    async role => {
+      await expect(
+        orderPackagesRouter
+          .createCaller(context(role))
+          .append({
+            organizacaoId: "ORG3",
+            orders: null,
+            fullOrders: 500,
+            expectedRevisionId: null,
+          })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(repositoryCalls.transaction).not.toHaveBeenCalled();
+    }
+  );
 });

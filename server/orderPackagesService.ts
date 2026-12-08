@@ -38,20 +38,33 @@ async function previewParsed(
   lock = false
 ): Promise<OrderPackagePreview> {
   const valid = rows.filter(row => !row.error);
-  const links = await repo.findLinks(
-    [
-      ...new Set(
-        valid.flatMap(row => (row.organizacaoId ? [row.organizacaoId] : []))
-      ),
-    ].sort(),
-    [
-      ...new Set(valid.flatMap(row => (row.codigoT ? [row.codigoT] : []))),
-    ].sort(),
+  const orgIds = [
+    ...new Set(
+      valid.flatMap(row => (row.organizacaoId ? [row.organizacaoId] : []))
+    ),
+  ].sort();
+  const codes = [
+    ...new Set(valid.flatMap(row => (row.codigoT ? [row.codigoT] : []))),
+  ].sort();
+  let links = await repo.findLinks(orgIds, codes, false);
+  if (lock) {
+    // Different client codes can resolve to different link rows for the SAME org.
+    // Lock all its links by logical orgId, never only the submitted client code.
+    const canonicalIds = [
+      ...new Set(links.map(link => link.organizacaoId)),
+    ].sort();
+    await repo.findLinks(canonicalIds, [], true);
+    // Re-read submitted identifiers too: a code may have gained another org since
+    // resolution. Never silently narrow ambiguity to only the initially found orgs.
+    links = await repo.findLinks(orgIds, codes, true);
+    const known = new Set(canonicalIds.map(id => id.toLowerCase()));
+    if (links.some(link => !known.has(link.organizacaoId.toLowerCase())))
+      throw conflict();
+  }
+  const latest = await repo.latest(
+    [...new Set(links.map(link => link.organizacaoId))],
     lock
   );
-  const latest = await repo.latest([
-    ...new Set(links.map(link => link.organizacaoId)),
-  ]);
   return buildOrderPackagePreview(rows, links, latest);
 }
 
@@ -67,7 +80,8 @@ export async function appendOrderPackage(
   repo: OrderPackageRepository,
   input: {
     organizacaoId: string;
-    orders: number;
+    orders: number | null;
+    fullOrders?: number | null;
     expectedRevisionId: number | null;
   },
   actor: OrderPackageActor
@@ -80,16 +94,34 @@ export async function appendOrderPackage(
     });
   const organizacaoId = links[0].organizacaoId;
   const current =
-    (await repo.latest([organizacaoId])).get(organizacaoId.toLowerCase()) ??
-    null;
+    (await repo.latest([organizacaoId], true)).get(
+      organizacaoId.toLowerCase()
+    ) ?? null;
+  // Legacy callers that do not send Full must never erase an existing allowance.
+  const fullOrders =
+    input.fullOrders === undefined
+      ? (current?.fullOrders ?? null)
+      : input.fullOrders;
+  if (input.orders === null && fullOrders === null)
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Informe ao menos um pacote: Coleta ou Full.",
+    });
   // Idempotent repeated save: no duplicate version and no forged audit event.
-  if (current?.orders === input.orders) return { changed: false, current };
+  if (
+    current &&
+    current.orders === input.orders &&
+    current.fullOrders === fullOrders
+  )
+    return { changed: false, current };
   if ((current?.id ?? null) !== input.expectedRevisionId) throw conflict();
   await repo.insert([
     {
       organizacaoId,
       orders: input.orders,
       previousOrders: current?.orders ?? null,
+      fullOrders,
+      previousFullOrders: current?.fullOrders ?? null,
       ...audit(actor),
       source: "manual",
       createdAt: Date.now(),
@@ -98,8 +130,9 @@ export async function appendOrderPackage(
   return {
     changed: true,
     current:
-      (await repo.latest([organizacaoId])).get(organizacaoId.toLowerCase()) ??
-      null,
+      (await repo.latest([organizacaoId], true)).get(
+        organizacaoId.toLowerCase()
+      ) ?? null,
   };
 }
 
@@ -134,8 +167,10 @@ export async function commitOrderPackageImport(
       throw conflict();
     additions.push({
       organizacaoId,
-      orders: row.orders!,
+      orders: row.orders,
       previousOrders: row.previousOrders,
+      fullOrders: row.fullOrders,
+      previousFullOrders: row.previousFullOrders,
       ...audit(actor),
       source: "import",
       createdAt: now,

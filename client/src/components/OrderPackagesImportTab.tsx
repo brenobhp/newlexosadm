@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import {
   canManageOrderPackages,
   formatOrderPackageOrders,
+  getOrderPackageCoverage,
   getOrderPackagesImportTextError,
 } from "@/lib/orderPackages";
 import { Button } from "@/components/ui/button";
@@ -165,17 +166,30 @@ export default function OrderPackagesImportTab() {
       <div className="rounded-md border bg-muted/30 p-3 space-y-2 text-xs">
         <p className="font-medium">Layout (colunas separadas por tabulação)</p>
         <pre className="overflow-x-auto font-mono text-[11px]">
-          {"Código do cliente\tOrganização ID\tPacote de pedidos"}
+          {
+            "Código do cliente\tOrganização ID\tPacote de pedidos Coleta\tPacote de pedidos Full"
+          }
         </pre>
         <p className="text-muted-foreground">
           Código do cliente ou Organização ID pode ficar vazio, mas não ambos.
-          Com cabeçalho reconhecível, também são aceitas 2 colunas: código +
-          pacote ou organização ID + pacote. Sem cabeçalho, use as 3 colunas.
+          Com cabeçalho, informe uma ou ambas as colunas de pacotes, Coleta e
+          Full. Sem cabeçalho, use as 4 colunas; o layout antigo de 3 colunas
+          continua aceito, com Pacote de pedidos representando Coleta.
+        </p>
+        <p className="text-muted-foreground">
+          Coluna de pacote omitida preserva o valor atual; célula vazia em
+          coluna presente indica sem pacote.
+        </p>
+        <p className="text-muted-foreground">
+          Coluna Full vazia = sem pacote Full separado. Layout antigo sem coluna
+          Full não altera o pacote Full já registrado. Apenas Coleta cadastrada
+          = pacote compartilhado entre Coleta e Full; ambos cadastrados =
+          pacotes separados. Só Full é permitido, sem criar pacote de Coleta.
         </p>
         <p className="text-muted-foreground">
           Inteiros de 0 a 2147483647. Milhar como 1.000 é aceito; decimais não.
-          Zero é válido; vazio não é zero. Limite: 500 linhas de dados e 100000
-          caracteres por importação.
+          Zero é válido; vazio não é zero. Informe ao menos um pacote. Limite:
+          500 linhas de dados e 100000 caracteres por importação.
         </p>
         <p className="text-muted-foreground">
           A prévia resolve nome e ID no servidor. Vínculos ambíguos são erros:
@@ -193,7 +207,7 @@ export default function OrderPackagesImportTab() {
           disabled={commitMutation.isPending}
           className="min-h-[160px] font-mono text-xs"
           placeholder={
-            "Código do cliente\tOrganização ID\tPacote de pedidos\nT0001\t\t1000\n\tID-da-organização\t0"
+            "Código do cliente\tOrganização ID\tPacote de pedidos Coleta\tPacote de pedidos Full\nCOD-exemplo\t\t1000\t\n\tID-da-organização\t\t0"
           }
           aria-describedby="order-packages-import-limit"
           aria-invalid={!!text.trim() && !!textError}
@@ -294,7 +308,12 @@ export default function OrderPackagesImportTab() {
                   <TableHead className="text-[10px]">
                     Organização resolvida
                   </TableHead>
-                  <TableHead className="text-[10px]">Antes → depois</TableHead>
+                  <TableHead className="text-[10px]">
+                    Coleta: antes → depois
+                  </TableHead>
+                  <TableHead className="text-[10px]">
+                    Full: antes → depois
+                  </TableHead>
                   <TableHead className="text-[10px]">
                     Situação / mensagem
                   </TableHead>
@@ -319,9 +338,33 @@ export default function OrderPackagesImportTab() {
                       </TableCell>
                       <TableCell className="text-xs tabular-nums">
                         {formatOrderPackageOrders(row.previousOrders)} →{" "}
-                        {row.orders === null
-                          ? "Inválido / vazio"
-                          : formatOrderPackageOrders(row.orders)}
+                        {row.status === "error"
+                          ? "Não validado"
+                          : formatOrderPackageOrders(
+                              row.ordersProvided
+                                ? row.orders
+                                : row.previousOrders
+                            )}
+                        {row.status !== "error" && !row.ordersProvided && (
+                          <p className="text-[10px] text-muted-foreground">
+                            Coluna omitida; Coleta preservado.
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs tabular-nums">
+                        {formatOrderPackageOrders(row.previousFullOrders)} →{" "}
+                        {row.status === "error"
+                          ? "Não validado"
+                          : formatOrderPackageOrders(
+                              row.fullOrdersProvided
+                                ? row.fullOrders
+                                : row.previousFullOrders
+                            )}
+                        {row.status !== "error" && !row.fullOrdersProvided && (
+                          <p className="text-[10px] text-muted-foreground">
+                            Coluna omitida; Full preservado.
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell className="text-xs whitespace-normal min-w-48">
                         <p
@@ -336,13 +379,25 @@ export default function OrderPackagesImportTab() {
                         <p className="text-[11px] text-muted-foreground">
                           {row.message}
                         </p>
+                        {row.status !== "error" && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {getOrderPackageCoverage(
+                              row.ordersProvided
+                                ? row.orders
+                                : row.previousOrders,
+                              row.fullOrdersProvided
+                                ? row.fullOrders
+                                : row.previousFullOrders
+                            )}
+                          </p>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
                 {!preview.rows.length && (
                   <TableRow>
                     <TableCell
-                      colSpan={5}
+                      colSpan={6}
                       className="py-6 text-center text-xs text-muted-foreground"
                     >
                       Nenhuma linha de dados encontrada.

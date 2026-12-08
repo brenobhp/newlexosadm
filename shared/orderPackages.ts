@@ -15,8 +15,11 @@ export class OrderPackageInputError extends Error {}
 export type OrderPackageRecord = {
   id: number;
   organizacaoId: string;
-  orders: number;
+  /** Existing orders field is the Coleta package, including historical versions. */
+  orders: number | null;
   previousOrders: number | null;
+  fullOrders: number | null;
+  previousFullOrders: number | null;
   actorUserId: number;
   actorName: string;
   actorEmail: string | null;
@@ -29,12 +32,17 @@ export type OrderPackageImportRow = {
   codigoT: string | null;
   organizacaoId: string | null;
   orders: number | null;
+  fullOrders: number | null;
+  /** Omitted columns preserve the current package; explicit empty cells mean null. */
+  ordersProvided: boolean;
+  fullOrdersProvided: boolean;
   error: string | null;
 };
 
 export type OrderPackagePreviewRow = Omit<OrderPackageImportRow, "error"> & {
   organizationName: string | null;
   previousOrders: number | null;
+  previousFullOrders: number | null;
   expectedRevisionId: number | null;
   status: "ready" | "error" | "unchanged" | "duplicate";
   message: string;
@@ -53,6 +61,18 @@ export type OrderPackageOrganizationLink = {
   codigoT: string | null;
   organizationName: string | null;
 };
+
+/** Coverage is descriptive, never a duplicated or summed allowance. Zero is present. */
+export function getOrderPackageCoverage(
+  orders: number | null,
+  fullOrders: number | null
+): string {
+  if (orders !== null && fullOrders !== null)
+    return "Pacotes separados para Coleta e Full.";
+  if (orders !== null) return "Pacote compartilhado entre Coleta e Full.";
+  if (fullOrders !== null) return "Somente Full; sem pacote de Coleta.";
+  return "Pacotes não cadastrados.";
+}
 
 const key = (value: string) =>
   value
@@ -82,6 +102,30 @@ const ORDER_HEADERS = new Set([
   "numeropedidos",
   "quantidadepedidos",
   "orders",
+  "coleta",
+  "pacotecoleta",
+  "pacotepedidoscoleta",
+  "pacotedepedidoscoleta",
+  "pedidoscoleta",
+  "pedidosinclusoscoleta",
+  "coletaorders",
+  "orderscoleta",
+]);
+const FULL_HEADERS = new Set([
+  "full",
+  "fulfillment",
+  "pacotefull",
+  "pacotefulfillment",
+  "pacotepedidosfull",
+  "pacotedepedidosfull",
+  "pacotepedidosfulfillment",
+  "pacotedepedidosfulfillment",
+  "pedidosfull",
+  "pedidosfulfillment",
+  "pedidosinclusosfull",
+  "pedidosinclusosfulfillment",
+  "fullorders",
+  "ordersfull",
 ]);
 
 /** Integers only; pt-BR thousands separators accepted, decimals never truncated. */
@@ -111,31 +155,40 @@ export function parseOrderPackageImport(text: string): OrderPackageImportRow[] {
   const headerKeys = first.map(key);
   const hasHeader = headerKeys.some(
     cell =>
-      CODE_HEADERS.has(cell) || ORG_HEADERS.has(cell) || ORDER_HEADERS.has(cell)
+      CODE_HEADERS.has(cell) ||
+      ORG_HEADERS.has(cell) ||
+      ORDER_HEADERS.has(cell) ||
+      FULL_HEADERS.has(cell)
   );
   let codeIndex = 0;
   let orgIndex = 1;
   let ordersIndex = 2;
-  let expectedColumns = 3;
+  // Headerless legacy three-column input never clears an existing Full package.
+  let fullIndex = first.length === 4 ? 3 : -1;
+  let expectedColumns = first.length === 4 ? 4 : 3;
   if (hasHeader) {
     const indices = (headers: Set<string>) =>
       headerKeys.flatMap((cell, index) => (headers.has(cell) ? [index] : []));
     const codes = indices(CODE_HEADERS),
       orgs = indices(ORG_HEADERS),
-      orders = indices(ORDER_HEADERS);
+      orders = indices(ORDER_HEADERS),
+      full = indices(FULL_HEADERS);
     if (
       codes.length > 1 ||
       orgs.length > 1 ||
-      orders.length !== 1 ||
+      orders.length > 1 ||
+      full.length > 1 ||
+      (!orders.length && !full.length) ||
       (!codes.length && !orgs.length)
     ) {
       throw new OrderPackageInputError(
-        "Cabeçalho inválido. Informe Código do cliente ou Organização ID e Pacote de pedidos, sem colunas repetidas."
+        "Cabeçalho inválido. Informe Código do cliente ou Organização ID e pacote Coleta ou Full, sem colunas repetidas."
       );
     }
     codeIndex = codes[0] ?? -1;
     orgIndex = orgs[0] ?? -1;
-    ordersIndex = orders[0];
+    ordersIndex = orders[0] ?? -1;
+    fullIndex = full[0] ?? -1;
     expectedColumns = first.length;
     lines.shift();
   }
@@ -147,9 +200,12 @@ export function parseOrderPackageImport(text: string): OrderPackageImportRow[] {
     const cells = raw.split("\t").map(cell => cell.trim());
     const rawCode = codeIndex < 0 ? "" : (cells[codeIndex] ?? "");
     const rawOrg = orgIndex < 0 ? "" : (cells[orgIndex] ?? "");
+    const rawOrders = ordersIndex < 0 ? "" : (cells[ordersIndex] ?? "");
+    const rawFull = fullIndex < 0 ? "" : (cells[fullIndex] ?? "");
     const codigoT = normalizeClientCode(rawCode) || null;
     const organizacaoId = rawOrg || null;
-    const orders = parsePackageOrders(cells[ordersIndex] ?? "");
+    const orders = parsePackageOrders(rawOrders);
+    const fullOrders = parsePackageOrders(rawFull);
     let error: string | null = null;
     if (cells.length !== expectedColumns)
       error = `Número de colunas inválido: esperado ${expectedColumns}, recebido ${cells.length}.`;
@@ -162,14 +218,27 @@ export function parseOrderPackageImport(text: string): OrderPackageImportRow[] {
       error = "Organização ID inválida.";
     else if (!codigoT && !organizacaoId)
       error = "Informe Código do cliente ou Organização ID.";
-    else if (orders === null)
+    else if (rawOrders && orders === null)
+      error = "Pacote Coleta deve ser inteiro entre 0 e 2.147.483.647.";
+    else if (rawFull && fullOrders === null)
+      error = "Pacote Full deve ser inteiro entre 0 e 2.147.483.647.";
+    else if (orders === null && fullOrders === null)
       error =
-        "Pacote deve ser inteiro entre 0 e 2.147.483.647; vazio não equivale a zero.";
-    return { line, codigoT, organizacaoId, orders, error };
+        "Informe ao menos um pacote: Coleta ou Full; vazio não equivale a zero.";
+    return {
+      line,
+      codigoT,
+      organizacaoId,
+      orders,
+      fullOrders,
+      ordersProvided: ordersIndex >= 0,
+      fullOrdersProvided: fullIndex >= 0,
+      error,
+    };
   });
 }
 
-/** Resolve BOTH identifiers when provided, and NEVER pick one ambiguous organization. */
+/** Resolve BOTH identifiers when provided; NEVER pick an ambiguous organization. */
 export function buildOrderPackagePreview(
   parsed: OrderPackageImportRow[],
   links: OrderPackageOrganizationLink[],
@@ -180,6 +249,7 @@ export function buildOrderPackagePreview(
       ...row,
       organizationName: null,
       previousOrders: null,
+      previousFullOrders: null,
       expectedRevisionId: null,
       status: "error",
       message: row.error ?? "",
@@ -230,17 +300,33 @@ export function buildOrderPackagePreview(
       };
     const org = candidates[0];
     const latest = current.get(org.organizacaoId.toLowerCase());
-    const unchanged = latest?.orders === row.orders;
+    const orders = row.ordersProvided ? row.orders : (latest?.orders ?? null);
+    const fullOrders = row.fullOrdersProvided
+      ? row.fullOrders
+      : (latest?.fullOrders ?? null);
+    const unchanged =
+      !!latest && latest.orders === orders && latest.fullOrders === fullOrders;
+    const preserved = [
+      !row.ordersProvided && "Coleta",
+      !row.fullOrdersProvided && "Full",
+    ].filter(Boolean);
     return {
       ...result,
       organizacaoId: org.organizacaoId,
       organizationName: org.organizationName,
+      orders,
+      fullOrders,
       previousOrders: latest?.orders ?? null,
+      previousFullOrders: latest?.fullOrders ?? null,
       expectedRevisionId: latest?.id ?? null,
       status: unchanged ? "unchanged" : "ready",
-      message: unchanged
-        ? "Valor já registrado; sem novo histórico."
-        : "Adicionar ao histórico.",
+      message:
+        (unchanged
+          ? "Valores já registrados; sem novo histórico."
+          : "Adicionar ao histórico.") +
+        (preserved.length
+          ? ` Coluna ${preserved.join("/")} omitida: pacote atual preservado.`
+          : ""),
     };
   });
   const groups = new Map<string, OrderPackagePreviewRow[]>();
@@ -251,7 +337,10 @@ export function buildOrderPackagePreview(
       groups.set(id, [...(groups.get(id) ?? []), row]);
     });
   for (const group of groups.values()) {
-    if (new Set(group.map(row => row.orders)).size > 1) {
+    if (
+      new Set(group.map(row => JSON.stringify([row.orders, row.fullOrders])))
+        .size > 1
+    ) {
       group.forEach(row => {
         row.status = "error";
         row.message =
@@ -261,7 +350,7 @@ export function buildOrderPackagePreview(
       group.slice(1).forEach(row => {
         row.status = "duplicate";
         row.message =
-          "Organização repetida com o mesmo pacote; linha ignorada.";
+          "Organização repetida com os mesmos pacotes; linha ignorada.";
       });
     }
   }

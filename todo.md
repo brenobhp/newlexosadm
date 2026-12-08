@@ -1,5 +1,20 @@
 # Base Ativa 360 — TODO
 
+## Pacotes separados Coleta / Fulfillment (Full) — 08/12/2026
+- [x] Manter `orders` e `previous_orders` como Coleta, incluindo valores e auditoria das versões antigas; acrescentar Full e Full anterior sem reescrever histórico
+- [x] Permitir Coleta-only, ambos e Full-only; cada campo nullable, zero válido e distinto de ausência; exigir ao menos um pacote para registrar versão
+- [x] Sinalizar Coleta-only como pacote compartilhado entre Coleta e Full, sem copiar quantidade para Full ou somar duas franquias; ambos indicam pacotes separados
+- [x] Exibir dois valores clicáveis no detalhe da organização, dois inputs de edição e duas colunas antes/depois no histórico, preservando usuário/data/origem e paginação
+- [x] Ampliar importação para Código do cliente / Organização ID / Pacote de pedidos Coleta / Pacote de pedidos Full; manter uma identidade suficiente, formatos com cabeçalho/reordenados e legado de três colunas
+- [x] Diferenciar célula vazia de coluna omitida: coluna presente vazia remove aquele pacote no novo snapshot; coluna ausente preserva pacote atual, inclusive importação antiga sem Full; prévia mostra par efetivo
+- [x] Comparar/deduplicar/conflitar pelo par Coleta/Full; mudança somente em Full cria versão, mesmo par não cria; manter revisões esperadas, transação e autoria exclusiva do contexto
+- [x] Reforçar serialização por Organização ID lógico: resolver sem lock, bloquear todos os vínculos das organizações canônicas, reler identificadores com lock, rejeitar nova organização surgida entre consultas e usar current read de revisões `FOR UPDATE` (sem subquery de snapshot)
+- [x] Gerar/revisar/aplicar migração `0039_sad_darkstar.sql`: Coleta nullable + duas colunas Full nullable; nenhum UPDATE/DELETE/INSERT de dados reais; tabela permanece com zero versões
+- [x] Validar 190 testes focados em 6 arquivos: 124 parser/service/auth, 10 SQL fake, 8 concorrência/snapshot/vínculos, 16 SSR, 22 interação e 10 perfis; sem banco real nos novos testes
+- [x] Regressão final: 823/823 testes em 51 arquivos, TypeScript/build/diff OK. `server/routers.test.ts` excluído por conter DML real legado; não declarar suíte integral
+- Sem mudanças na extensão v5.9.14, financeiro, competências, API de integração, job `job_1796238896529_m76323oe` ou 368 erros. Nenhuma importação real, promoção de usuário, cancelamento ou retomada.
+- HTTP401 sem sessão confirmado. UI validada isoladamente com mocks; login pessoal e teste administrativo autenticado continuam dispensados. Publicação desta separação segue UI/configuração WebDev após checkpoint; não acionada nesta demanda.
+
 ## Histórico de pacotes de pedidos por organização — 08/12/2026
 - [x] Criar tabela append-only `organization_order_package_history`, vinculada ao Organização ID lógico (não ao Código T ou PK do vínculo); último registro é pacote atual
 - [x] Preservar versões anteriores, quantidade antes/depois, usuário ID/nome/email em snapshot, origem manual/importação e data UTC em milissegundos; nenhuma rota de update/delete de versões

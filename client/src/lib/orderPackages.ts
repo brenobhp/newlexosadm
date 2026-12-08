@@ -1,11 +1,12 @@
 import {
   MAX_PACKAGE_IMPORT_CHARS,
   canManageOrderPackages,
+  getOrderPackageCoverage,
   parseOrderPackageImport,
   parsePackageOrders,
 } from "@shared/orderPackages";
 
-export { canManageOrderPackages };
+export { canManageOrderPackages, getOrderPackageCoverage };
 
 export function parseOrderPackageOrders(
   value: string
@@ -23,6 +24,14 @@ export function parseOrderPackageOrders(
           "Use um inteiro de 0 a 2147483647. Milhar como 1.000 é aceito; decimais não.",
       }
     : { valid: true, orders };
+}
+
+export function parseOptionalOrderPackageOrders(
+  value: string
+): { valid: true; orders: number | null } | { valid: false; message: string } {
+  return value.trim()
+    ? parseOrderPackageOrders(value)
+    : { valid: true, orders: null };
 }
 
 export function getOrderPackagesImportTextError(text: string): string | null {

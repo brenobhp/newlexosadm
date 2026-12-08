@@ -30,6 +30,12 @@ const manageProcedure = protectedProcedure.use(({ ctx, next }) => {
 });
 const organizationId = z.string().trim().min(1).max(36);
 const revisionId = z.number().int().positive().nullable();
+const packageOrders = z
+  .number()
+  .int()
+  .min(0)
+  .max(MAX_PACKAGE_ORDERS)
+  .nullable();
 const textInput = z.object({
   text: z.string().min(1).max(MAX_PACKAGE_IMPORT_CHARS),
 });
@@ -69,11 +75,16 @@ export const orderPackagesRouter = router({
     ),
   append: manageProcedure
     .input(
-      z.object({
-        organizacaoId: organizationId,
-        orders: z.number().int().min(0).max(MAX_PACKAGE_ORDERS),
-        expectedRevisionId: revisionId,
-      })
+      z
+        .object({
+          organizacaoId: organizationId,
+          orders: packageOrders,
+          fullOrders: packageOrders.optional(),
+          expectedRevisionId: revisionId,
+        })
+        .refine(input => input.orders !== null || input.fullOrders !== null, {
+          message: "Informe ao menos um pacote: Coleta ou Full.",
+        })
     )
     .mutation(({ input, ctx }) =>
       withOrderPackageTransaction(repo =>

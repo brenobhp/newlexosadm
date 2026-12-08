@@ -29,7 +29,10 @@ export interface OrderPackageRepository {
     clientCodes: string[],
     lock?: boolean
   ): Promise<OrderPackageOrganizationLink[]>;
-  latest(organizationIds: string[]): Promise<Map<string, OrderPackageRecord>>;
+  latest(
+    organizationIds: string[],
+    lock?: boolean
+  ): Promise<Map<string, OrderPackageRecord>>;
   history(
     organizacaoId: string,
     cursor: number | undefined,
@@ -62,8 +65,24 @@ export function createOrderPackageRepository(
       // This does not update links or financial data; all writes are new history rows.
       return lock ? query.for("update") : query;
     },
-    async latest(organizationIds) {
+    async latest(organizationIds, lock = false) {
       if (!organizationIds.length) return new Map();
+      if (lock) {
+        // Locking reads see the latest committed revision, not an earlier transaction
+        // snapshot opened by identifier resolution. Organization links are locked first.
+        const rows = await db
+          .select()
+          .from(history)
+          .where(inArray(history.organizacaoId, organizationIds))
+          .orderBy(desc(history.id))
+          .for("update");
+        const result = new Map<string, OrderPackageRecord>();
+        for (const row of rows) {
+          const id = row.organizacaoId.toLowerCase();
+          if (!result.has(id)) result.set(id, row);
+        }
+        return result;
+      }
       const latest = db
         .select({ id: sql<number>`MAX(${history.id})`.as("max_id") })
         .from(history)
