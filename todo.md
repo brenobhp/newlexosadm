@@ -1,5 +1,23 @@
 # Base Ativa 360 — TODO
 
+## Histórico de pacotes de pedidos por organização — 08/12/2026
+- [x] Criar tabela append-only `organization_order_package_history`, vinculada ao Organização ID lógico (não ao Código T ou PK do vínculo); último registro é pacote atual
+- [x] Preservar versões anteriores, quantidade antes/depois, usuário ID/nome/email em snapshot, origem manual/importação e data UTC em milissegundos; nenhuma rota de update/delete de versões
+- [x] Criar perfil `contract_admin` / Administrador de Contratos, selecionável por admin em Usuários; edição/importação somente admin/contract_admin, demais perfis leem
+- [x] Mostrar pacote atual na organização HUB expandida; clique abre histórico paginado e edição adiciona nova versão
+- [x] Criar aba Pacotes de pedidos na Importação, com prévia, identificação por Código T ou Organização ID, confirmação e resultado por linha
+- [x] Rejeitar vínculos ausentes/ambíguos, ambos identificadores conflitantes e pacotes diferentes para a mesma organização no lote; não escolher organização arbitrariamente
+- [x] Deduplicar Códigos T da mesma organização, ignorar valores iguais ao pacote atual; zero válido, vazio não é zero, somente inteiros não negativos
+- [x] Revalidar vínculos/revisões em transação com lock de organizações antes de inserir; preview desatualizado não sobrescreve versão recente
+- [x] Aplicar migração aditiva 0038 (tabela/índice novos + enum com valores antigos preservados); nenhum pacote real importado, nenhum usuário real promovido
+- [x] Restringir contract_admin somente à aba de pacotes na Importação, sem administração geral; guards backend antigos e viewer/Analytics/export preservados; integração API não recebe acesso aos pacotes
+- [x] Validar parser/vínculos/histórico/perfis/interface/integração e 7 testes SQL com driver simulado; TypeScript/build e diff aprovados
+- [x] Regressão final: 737/737 testes em 50 arquivos; `routers.test.ts` excluído porque contém mutações reais de teste (planos/agrupadores/exceções), evitando DML no banco
+- [x] Concluir 8 testes de interação dos componentes reais com mocks: edição/revisão, troca de perfil, paginação, prévia obsoleta e commit somente de linhas prontas
+- Sem vigência retroativa inferida. Alteração manual/importação acrescenta versão na data do registro; organização sem versões mostra Não cadastrado.
+- Consulta estrutural confirmou tabela/índice/enum e zero versões reais. Endpoint de pacote sem sessão retorna HTTP401. Extensão e arquivos de faturamento protegidos sem diff. Checkpoint de entrega preparado após validação final.
+- Sem mudança na extensão v5.9.14, fluxo de faturamento, regras financeiras, competências, job ativo ou 368 erros. Validação visual autenticada indisponível sem login pessoal; componentes renderizados/testados isoladamente com mocks. Publicação externa segue UI/configuração WebDev após checkpoint.
+
 ## Extensão TOTVS — incorporar pacote fornecido v5.9.14
 - [x] Incorporar exatamente os11 arquivos do ZIP enviado, incluindo README/ícones, sem reescrever lógica
 - [x] Publicar ZIP original no storage, sem reempacotar; chave `adm-lexos-extension-v5.9.14_c05c0ce3.zip`,61.367 bytes,SHA256 `3289ce10b28f76c057d382f63ccd84cccb66bf7de0b12110a61e52b40da4d237`

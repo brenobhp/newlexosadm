@@ -1,0 +1,275 @@
+import { normalizeClientCode } from "./clientCode";
+
+export const MAX_PACKAGE_ORDERS = 2_147_483_647;
+export const MAX_PACKAGE_IMPORT_ROWS = 500;
+export const MAX_PACKAGE_IMPORT_CHARS = 100_000;
+
+export function canManageOrderPackages(
+  role: string | undefined | null
+): boolean {
+  return role === "admin" || role === "contract_admin";
+}
+
+export class OrderPackageInputError extends Error {}
+
+export type OrderPackageRecord = {
+  id: number;
+  organizacaoId: string;
+  orders: number;
+  previousOrders: number | null;
+  actorUserId: number;
+  actorName: string;
+  actorEmail: string | null;
+  source: "manual" | "import";
+  createdAt: number;
+};
+
+export type OrderPackageImportRow = {
+  line: number;
+  codigoT: string | null;
+  organizacaoId: string | null;
+  orders: number | null;
+  error: string | null;
+};
+
+export type OrderPackagePreviewRow = Omit<OrderPackageImportRow, "error"> & {
+  organizationName: string | null;
+  previousOrders: number | null;
+  expectedRevisionId: number | null;
+  status: "ready" | "error" | "unchanged" | "duplicate";
+  message: string;
+};
+
+export type OrderPackagePreview = {
+  rows: OrderPackagePreviewRow[];
+  readyCount: number;
+  errorCount: number;
+  unchangedCount: number;
+  duplicateCount: number;
+};
+
+export type OrderPackageOrganizationLink = {
+  organizacaoId: string;
+  codigoT: string | null;
+  organizationName: string | null;
+};
+
+const key = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+const CODE_HEADERS = new Set([
+  "codigo",
+  "codigot",
+  "codigocliente",
+  "codigodocliente",
+  "codigodocadastrodocliente",
+]);
+const ORG_HEADERS = new Set([
+  "organizacaoid",
+  "idorganizacao",
+  "organizationid",
+]);
+const ORDER_HEADERS = new Set([
+  "pacote",
+  "pacotepedidos",
+  "pacotedepedidos",
+  "pedidos",
+  "pedidosinclusos",
+  "numerodepedidos",
+  "numeropedidos",
+  "quantidadepedidos",
+  "orders",
+]);
+
+/** Integers only; pt-BR thousands separators accepted, decimals never truncated. */
+export function parsePackageOrders(value: string): number | null {
+  const text = value.trim();
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(text)) return null;
+  const number = Number(text.replace(/\./g, ""));
+  return Number.isSafeInteger(number) &&
+    number >= 0 &&
+    number <= MAX_PACKAGE_ORDERS
+    ? number
+    : null;
+}
+
+/** Pasted TSV. Do not trim raw lines: leading/trailing empty columns matter. */
+export function parseOrderPackageImport(text: string): OrderPackageImportRow[] {
+  if (!text.trim())
+    throw new OrderPackageInputError("Cole ao menos uma linha de dados.");
+  if (text.length > MAX_PACKAGE_IMPORT_CHARS)
+    throw new OrderPackageInputError("A lista excede 100.000 caracteres.");
+  const lines = text
+    .replace(/^\uFEFF/, "")
+    .split(/\r\n|\n|\r/)
+    .map((raw, index) => ({ raw, line: index + 1 }))
+    .filter(({ raw }) => raw.trim());
+  const first = lines[0].raw.split("\t").map(cell => cell.trim());
+  const headerKeys = first.map(key);
+  const hasHeader = headerKeys.some(
+    cell =>
+      CODE_HEADERS.has(cell) || ORG_HEADERS.has(cell) || ORDER_HEADERS.has(cell)
+  );
+  let codeIndex = 0;
+  let orgIndex = 1;
+  let ordersIndex = 2;
+  let expectedColumns = 3;
+  if (hasHeader) {
+    const indices = (headers: Set<string>) =>
+      headerKeys.flatMap((cell, index) => (headers.has(cell) ? [index] : []));
+    const codes = indices(CODE_HEADERS),
+      orgs = indices(ORG_HEADERS),
+      orders = indices(ORDER_HEADERS);
+    if (
+      codes.length > 1 ||
+      orgs.length > 1 ||
+      orders.length !== 1 ||
+      (!codes.length && !orgs.length)
+    ) {
+      throw new OrderPackageInputError(
+        "Cabeçalho inválido. Informe Código do cliente ou Organização ID e Pacote de pedidos, sem colunas repetidas."
+      );
+    }
+    codeIndex = codes[0] ?? -1;
+    orgIndex = orgs[0] ?? -1;
+    ordersIndex = orders[0];
+    expectedColumns = first.length;
+    lines.shift();
+  }
+  if (!lines.length)
+    throw new OrderPackageInputError("O cabeçalho não contém linhas de dados.");
+  if (lines.length > MAX_PACKAGE_IMPORT_ROWS)
+    throw new OrderPackageInputError("Importe no máximo 500 linhas por vez.");
+  return lines.map(({ raw, line }) => {
+    const cells = raw.split("\t").map(cell => cell.trim());
+    const rawCode = codeIndex < 0 ? "" : (cells[codeIndex] ?? "");
+    const rawOrg = orgIndex < 0 ? "" : (cells[orgIndex] ?? "");
+    const codigoT = normalizeClientCode(rawCode) || null;
+    const organizacaoId = rawOrg || null;
+    const orders = parsePackageOrders(cells[ordersIndex] ?? "");
+    let error: string | null = null;
+    if (cells.length !== expectedColumns)
+      error = `Número de colunas inválido: esperado ${expectedColumns}, recebido ${cells.length}.`;
+    else if (rawCode && (!codigoT || codigoT.length > 50 || /\s/.test(codigoT)))
+      error = "Código do cliente inválido.";
+    else if (
+      rawOrg &&
+      (rawOrg.length > 36 || /\s/.test(rawOrg) || !normalizeClientCode(rawOrg))
+    )
+      error = "Organização ID inválida.";
+    else if (!codigoT && !organizacaoId)
+      error = "Informe Código do cliente ou Organização ID.";
+    else if (orders === null)
+      error =
+        "Pacote deve ser inteiro entre 0 e 2.147.483.647; vazio não equivale a zero.";
+    return { line, codigoT, organizacaoId, orders, error };
+  });
+}
+
+/** Resolve BOTH identifiers when provided, and NEVER pick one ambiguous organization. */
+export function buildOrderPackagePreview(
+  parsed: OrderPackageImportRow[],
+  links: OrderPackageOrganizationLink[],
+  current: Map<string, OrderPackageRecord>
+): OrderPackagePreview {
+  const rows: OrderPackagePreviewRow[] = parsed.map(row => {
+    const result: OrderPackagePreviewRow = {
+      ...row,
+      organizationName: null,
+      previousOrders: null,
+      expectedRevisionId: null,
+      status: "error",
+      message: row.error ?? "",
+    };
+    delete (result as Partial<OrderPackageImportRow>).error;
+    if (row.error) return result;
+    const byOrg = row.organizacaoId
+      ? links.filter(
+          link =>
+            link.organizacaoId.toLowerCase() ===
+            row.organizacaoId!.toLowerCase()
+        )
+      : [];
+    const byCode = row.codigoT
+      ? links.filter(link => normalizeClientCode(link.codigoT) === row.codigoT)
+      : [];
+    let candidates: OrderPackageOrganizationLink[];
+    if (row.organizacaoId) {
+      if (!byOrg.length)
+        return { ...result, message: "Organização não encontrada." };
+      candidates = row.codigoT
+        ? byOrg.filter(
+            link => normalizeClientCode(link.codigoT) === row.codigoT
+          )
+        : byOrg;
+      if (!candidates.length)
+        return {
+          ...result,
+          message:
+            "Código do cliente e Organização ID não correspondem ao mesmo vínculo.",
+        };
+    } else {
+      candidates = byCode;
+      if (!candidates.length)
+        return {
+          ...result,
+          message: "Código do cliente sem organização vinculada.",
+        };
+    }
+    const ids = [
+      ...new Set(candidates.map(link => link.organizacaoId.toLowerCase())),
+    ];
+    if (ids.length !== 1)
+      return {
+        ...result,
+        message:
+          "Código vinculado a múltiplas organizações. Informe também Organização ID para desambiguar.",
+      };
+    const org = candidates[0];
+    const latest = current.get(org.organizacaoId.toLowerCase());
+    const unchanged = latest?.orders === row.orders;
+    return {
+      ...result,
+      organizacaoId: org.organizacaoId,
+      organizationName: org.organizationName,
+      previousOrders: latest?.orders ?? null,
+      expectedRevisionId: latest?.id ?? null,
+      status: unchanged ? "unchanged" : "ready",
+      message: unchanged
+        ? "Valor já registrado; sem novo histórico."
+        : "Adicionar ao histórico.",
+    };
+  });
+  const groups = new Map<string, OrderPackagePreviewRow[]>();
+  rows
+    .filter(row => row.status !== "error" && row.organizacaoId)
+    .forEach(row => {
+      const id = row.organizacaoId!.toLowerCase();
+      groups.set(id, [...(groups.get(id) ?? []), row]);
+    });
+  for (const group of groups.values()) {
+    if (new Set(group.map(row => row.orders)).size > 1) {
+      group.forEach(row => {
+        row.status = "error";
+        row.message =
+          "Pacotes conflitantes para a mesma organização nesta lista; nenhuma dessas linhas será importada.";
+      });
+    } else {
+      group.slice(1).forEach(row => {
+        row.status = "duplicate";
+        row.message =
+          "Organização repetida com o mesmo pacote; linha ignorada.";
+      });
+    }
+  }
+  return {
+    rows,
+    readyCount: rows.filter(row => row.status === "ready").length,
+    errorCount: rows.filter(row => row.status === "error").length,
+    unchangedCount: rows.filter(row => row.status === "unchanged").length,
+    duplicateCount: rows.filter(row => row.status === "duplicate").length,
+  };
+}

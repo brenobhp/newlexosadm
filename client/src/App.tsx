@@ -22,6 +22,14 @@ import UnidadesTotvs from "./pages/UnidadesTotvs";
 import MrrPage from "./pages/Mrr";
 import Relatorios from "./pages/Relatorios";
 import { useAuth } from "./_core/hooks/useAuth";
+import { canManageOrderPackages } from "./lib/orderPackages";
+import type { ReactNode } from "react";
+
+function AdminGuard({ children, allowOrderPackages = false }: { children: ReactNode; allowOrderPackages?: boolean }) {
+  const { user } = useAuth();
+  const allowed = allowOrderPackages ? canManageOrderPackages(user?.role) : user?.role === "admin";
+  return allowed ? children : <NotFound />;
+}
 
 function AnalyticsGuard() {
   const { user } = useAuth();
@@ -35,13 +43,13 @@ function Router() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/analytics" component={AnalyticsGuard} />
-        <Route path="/admin/importacao" component={AdminImportacao} />
-        <Route path="/admin/usuarios" component={AdminUsuarios} />
-        <Route path="/admin/agrupadores" component={AdminAgrupadores} />
-        <Route path="/admin/organizacoes" component={AdminOrganizacoes} />
-        <Route path="/admin/planos" component={AdminPlanos} />
-        <Route path="/admin/configuracoes" component={AdminConfiguracoes} />
-        <Route path="/admin/status-atualizacao" component={StatusAtualizacao} />
+        <Route path="/admin/importacao"><AdminGuard allowOrderPackages><AdminImportacao /></AdminGuard></Route>
+        <Route path="/admin/usuarios"><AdminGuard><AdminUsuarios /></AdminGuard></Route>
+        <Route path="/admin/agrupadores"><AdminGuard><AdminAgrupadores /></AdminGuard></Route>
+        <Route path="/admin/organizacoes"><AdminGuard><AdminOrganizacoes /></AdminGuard></Route>
+        <Route path="/admin/planos"><AdminGuard><AdminPlanos /></AdminGuard></Route>
+        <Route path="/admin/configuracoes"><AdminGuard><AdminConfiguracoes /></AdminGuard></Route>
+        <Route path="/admin/status-atualizacao"><AdminGuard><StatusAtualizacao /></AdminGuard></Route>
         <Route path="/organizacoes-hub" component={OrganizacoesHub} />
         <Route path="/unidades-totvs" component={UnidadesTotvs} />
         <Route path="/totvs" component={TotvsPage} />

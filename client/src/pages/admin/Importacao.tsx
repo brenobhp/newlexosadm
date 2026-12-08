@@ -1,6 +1,10 @@
 import { useState, useMemo, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { canManageOrderPackages } from "@/lib/orderPackages";
+import OrderPackagesImportTab from "@/components/OrderPackagesImportTab";
+import NotFound from "@/pages/NotFound";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -892,6 +896,26 @@ function ImportTab({
 }
 
 export default function AdminImportacao() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> Carregando...</div>;
+  if (!canManageOrderPackages(user?.role)) return <NotFound />;
+
+  // Ramo separado: outros componentes e hooks de importação nunca são montados neste perfil.
+  if (user?.role === "contract_admin") {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Importação de Dados</h1>
+          <p className="text-sm text-muted-foreground mt-1">Seu perfil permite importar somente pacotes de pedidos.</p>
+        </div>
+        <Tabs defaultValue="orderPackages" className="space-y-4">
+          <TabsList><TabsTrigger value="orderPackages" className="text-xs">Pacotes de pedidos</TabsTrigger></TabsList>
+          <TabsContent value="orderPackages"><OrderPackagesImportTab /></TabsContent>
+        </Tabs>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -902,7 +926,7 @@ export default function AdminImportacao() {
       </div>
 
       <Tabs defaultValue="clientes" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-9">
+        <TabsList className="flex w-full flex-wrap h-auto justify-start gap-1">
           <TabsTrigger value="clientes" className="text-xs">Clientes</TabsTrigger>
           <TabsTrigger value="planos" className="text-xs">Tipo Contrato</TabsTrigger>
           <TabsTrigger value="contratos" className="text-xs">Contratos</TabsTrigger>
@@ -912,6 +936,7 @@ export default function AdminImportacao() {
           <TabsTrigger value="tenantUsage" className="text-xs">Prod/Anúncios</TabsTrigger>
           <TabsTrigger value="vendasDiarias" className="text-xs">Vendas Diárias</TabsTrigger>
           <TabsTrigger value="contatos" className="text-xs">Contatos</TabsTrigger>
+          <TabsTrigger value="orderPackages" className="text-xs">Pacotes de pedidos</TabsTrigger>
         </TabsList>
 
         <TabsContent value="clientes">
@@ -976,6 +1001,9 @@ export default function AdminImportacao() {
 
         <TabsContent value="contatos">
           <ContatosImportTab />
+        </TabsContent>
+        <TabsContent value="orderPackages">
+          <OrderPackagesImportTab />
         </TabsContent>
       </Tabs>
     </div>

@@ -137,6 +137,7 @@ import { startImportJob, abortImportJob, isJobActive, initJobChunks, addJobChunk
 import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
 import { integrationKeysRouter } from "./integrationKeysRouter";
+import { orderPackagesRouter } from "./orderPackagesRouter";
 
 // Admin-only procedure
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -156,6 +157,7 @@ const exportProcedure = protectedProcedure.use(({ ctx, next }) => {
 export const appRouter = router({
   system: systemRouter,
   integrationKeys: integrationKeysRouter,
+  orderPackages: orderPackagesRouter,
 
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
@@ -923,7 +925,7 @@ export const appRouter = router({
         .input(z.object({
           name: z.string().min(1),
           email: z.string().email(),
-          role: z.enum(["admin", "user", "viewer"]),
+          role: z.enum(["admin", "user", "viewer", "contract_admin"]),
         }))
         .mutation(async ({ input }) => {
           await createUser(input);
@@ -931,7 +933,7 @@ export const appRouter = router({
         }),
 
       updateRole: adminProcedure
-        .input(z.object({ userId: z.number(), role: z.enum(["admin", "user", "viewer"]) }))
+        .input(z.object({ userId: z.number(), role: z.enum(["admin", "user", "viewer", "contract_admin"]) }))
         .mutation(async ({ input }) => {
           await updateUserRole(input.userId, input.role);
           return { success: true };

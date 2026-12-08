@@ -23,7 +23,7 @@ export const users = mysqlTable("users", {
   name: text("name"),
   email: varchar("email", { length: 320 }),
   loginMethod: varchar("loginMethod", { length: 64 }),
-  role: mysqlEnum("role", ["user", "admin", "viewer"]).default("user").notNull(),
+  role: mysqlEnum("role", ["user", "admin", "viewer", "contract_admin"]).default("user").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
@@ -170,6 +170,23 @@ export const organizacoes = mysqlTable(
 
 export type Organizacao = typeof organizacoes.$inferSelect;
 export type InsertOrganizacao = typeof organizacoes.$inferInsert;
+
+/** Versões append-only por organização. Maior id é o pacote atual. */
+export const organizationOrderPackageHistory = mysqlTable(
+  "organization_order_package_history",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    organizacaoId: varchar("organizacao_id", { length: 36 }).notNull(),
+    orders: int("orders").notNull(),
+    previousOrders: int("previous_orders"),
+    actorUserId: int("actor_user_id").notNull(),
+    actorName: text("actor_name").notNull(),
+    actorEmail: varchar("actor_email", { length: 320 }),
+    source: mysqlEnum("source", ["manual", "import"]).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [index("idx_order_package_org_revision").on(table.organizacaoId, table.id)]
+);
 
 /**
  * Agrupadores - gerenciados pelo administrador. Pedido Coleta e Pedido Full são protegidos.

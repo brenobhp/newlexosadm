@@ -1,6 +1,7 @@
 import { trpc } from "@/lib/trpc";
 import { formatCurrency, MONTH_ORDER } from "@/lib/format";
 import { useCanExport } from "@/hooks/useCanExport";
+import OrganizationOrderPackages from "@/components/OrganizationOrderPackages";
 import { isOrganizacaoEmUsoHub } from "@shared/organizacoesHubUsage";
 import { formatOrganizationExternalContacts } from "@shared/organizationContactExport";
 import { Badge } from "@/components/ui/badge";
@@ -977,6 +978,7 @@ function OrgDetail({ organizacaoId, tipoFaturamento }: { organizacaoId: string; 
               <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Tenant ID</p>
               <p className="text-xs font-medium font-mono">{data.tenantId || '—'}</p>
             </div>
+            <OrganizationOrderPackages organizacaoId={organizacaoId} />
             <div>
               <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Categoria Principal</p>
               <p className="text-xs font-medium">{data.categoriaPrincipal || '—'}</p>

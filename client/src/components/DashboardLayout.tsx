@@ -148,6 +148,7 @@ function DashboardLayoutContent({
   const sidebarRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const isAdmin = user?.role === "admin";
+  const isContractAdmin = user?.role === "contract_admin";
   const isViewer = user?.role === "viewer";
   const isAdminSection = location.startsWith("/admin");
 
@@ -335,6 +336,19 @@ function DashboardLayoutContent({
                 </SidebarMenu>
               </div>
             )}
+            {isContractAdmin && (
+              <div className="px-3 py-2 mt-2">
+                {!isCollapsed && <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/50 px-2 mb-1">Pacotes de pedidos</p>}
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton isActive={location === "/admin/importacao"} onClick={() => setLocation("/admin/importacao")} tooltip="Importar pacotes" className="h-9 transition-all font-normal">
+                      <Upload className={`h-4 w-4 ${location === "/admin/importacao" ? "text-sidebar-primary" : ""}`} />
+                      <span>Importar pacotes</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </div>
+            )}
           </SidebarContent>
 
           <SidebarFooter className="p-3">
@@ -350,8 +364,8 @@ function DashboardLayoutContent({
                     <p className="text-sm font-medium truncate leading-none text-sidebar-foreground">
                       {user?.name || "Usuário"}
                     </p>
-                    <p className="text-[11px] text-sidebar-foreground/60 truncate mt-1">
-                      {user?.role === "admin" ? "Administrador" : user?.role === "viewer" ? "Visualizador" : "Usuário"}
+                    <p className="text-[11px] text-sidebar-foreground/60 truncate mt-1" title={isContractAdmin ? "Administrador de Contratos" : undefined}>
+                      {isAdmin ? "Administrador" : isContractAdmin ? "Administrador de Contratos" : isViewer ? "Visualizador" : "Usuário"}
                     </p>
                   </div>
                 </button>
@@ -392,7 +406,7 @@ function DashboardLayoutContent({
             <div className="flex items-center gap-2">
               <Shield className="h-3.5 w-3.5 text-amber-600" />
               <span className="text-xs font-medium text-amber-700">
-                Área Administrativa
+                {isContractAdmin ? "Pacotes de pedidos" : "Área Administrativa"}
               </span>
             </div>
           </div>

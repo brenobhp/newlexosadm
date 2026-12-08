@@ -274,7 +274,7 @@ export async function getAllUsers() {
   return db.select().from(users).orderBy(desc(users.createdAt));
 }
 
-export async function createUser(data: { name: string; email: string; role: "admin" | "user" | "viewer" }) {
+export async function createUser(data: { name: string; email: string; role: InsertUser["role"] }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   // Generate a placeholder openId based on email (will be replaced on first OAuth login)
@@ -297,7 +297,7 @@ export async function createUser(data: { name: string; email: string; role: "adm
   });
 }
 
-export async function mergePendingUserByEmail(email: string, realOpenId: string): Promise<"admin" | "user" | null> {
+export async function mergePendingUserByEmail(email: string, realOpenId: string): Promise<NonNullable<InsertUser["role"]> | null> {
   const db = await getDb();
   if (!db) return null;
   // Find any pre-registered user with this email and a pending_ openId
@@ -309,7 +309,7 @@ export async function mergePendingUserByEmail(email: string, realOpenId: string)
   // Delete the pending record (the real user will be created by upsertUser)
   await db.delete(users).where(eq(users.id, pendingUser.id));
   // Return the pre-assigned role so it can be applied to the real user
-  return pendingUser.role as "admin" | "user";
+  return pendingUser.role;
 }
 
 export async function deleteUser(userId: number) {
@@ -318,7 +318,7 @@ export async function deleteUser(userId: number) {
   await db.delete(users).where(eq(users.id, userId));
 }
 
-export async function updateUserRole(userId: number, role: "admin" | "user" | "viewer") {
+export async function updateUserRole(userId: number, role: NonNullable<InsertUser["role"]>) {
   const db = await getDb();
   if (!db) return;
   await db.update(users).set({ role }).where(eq(users.id, userId));

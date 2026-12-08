@@ -29,7 +29,7 @@ export function registerOAuthRoutes(app: Express) {
       }
 
       // Check if there's a pre-registered user with this email and merge role
-      let preAssignedRole: "admin" | "user" | null = null;
+      let preAssignedRole: Awaited<ReturnType<typeof db.mergePendingUserByEmail>> = null;
       if (userInfo.email) {
         preAssignedRole = await db.mergePendingUserByEmail(userInfo.email, userInfo.openId);
       }

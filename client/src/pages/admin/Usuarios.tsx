@@ -30,15 +30,19 @@ import { Users, Shield, User, Plus, Trash2, Link2, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
 
+type UserRole = "admin" | "contract_admin" | "user" | "viewer";
+
 export default function AdminUsuarios() {
+  const utils = trpc.useUtils();
   const { data: users, isLoading, refetch } = trpc.admin.users.list.useQuery();
   const [showCreate, setShowCreate] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", role: "user" as "admin" | "user" | "viewer" });
+  const [form, setForm] = useState({ name: "", email: "", role: "user" as UserRole });
 
   const updateRole = trpc.admin.users.updateRole.useMutation({
     onSuccess: () => {
       refetch();
+      void utils.auth.me.invalidate();
       toast.success("Perfil atualizado com sucesso");
     },
     onError: (err) => {
@@ -69,7 +73,7 @@ export default function AdminUsuarios() {
     },
   });
 
-  const handleRoleChange = (userId: number, role: "admin" | "user" | "viewer") => {
+  const handleRoleChange = (userId: number, role: UserRole) => {
     updateRole.mutate({ userId, role });
   };
 
@@ -146,6 +150,8 @@ export default function AdminUsuarios() {
                       <div className="flex items-center gap-2">
                         {user.role === "admin" ? (
                           <Shield className="h-4 w-4 text-amber-500" />
+                        ) : user.role === "contract_admin" ? (
+                          <Shield className="h-4 w-4 text-teal-500" />
                         ) : user.role === "viewer" ? (
                           <User className="h-4 w-4 text-blue-400" />
                         ) : (
@@ -163,12 +169,14 @@ export default function AdminUsuarios() {
                         className={`text-[10px] ${
                           user.role === "admin"
                             ? "bg-amber-100 text-amber-700 hover:bg-amber-100"
+                            : user.role === "contract_admin"
+                            ? "bg-teal-100 text-teal-700 hover:bg-teal-100"
                             : user.role === "viewer"
                             ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
                             : ""
                         }`}
                       >
-                        {user.role === "admin" ? "Administrador" : user.role === "viewer" ? "Visualizador" : "Usuário"}
+                        {user.role === "admin" ? "Administrador" : user.role === "contract_admin" ? "Administrador de Contratos" : user.role === "viewer" ? "Visualizador" : "Usuário"}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -198,14 +206,15 @@ export default function AdminUsuarios() {
                         <Select
                           value={user.role}
                           onValueChange={(value) =>
-                            handleRoleChange(user.id, value as "admin" | "user" | "viewer")
+                            handleRoleChange(user.id, value as UserRole)
                           }
                         >
-                          <SelectTrigger className="w-[140px] h-8 text-xs">
+                          <SelectTrigger className="w-[220px] h-8 text-xs">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="admin">Administrador</SelectItem>
+                            <SelectItem value="contract_admin">Administrador de Contratos</SelectItem>
                             <SelectItem value="user">Usuário</SelectItem>
                             <SelectItem value="viewer">Visualizador</SelectItem>
                           </SelectContent>
@@ -281,7 +290,7 @@ export default function AdminUsuarios() {
               <Label htmlFor="role">Perfil</Label>
               <Select
                 value={form.role}
-                onValueChange={(value) => setForm({ ...form, role: value as "admin" | "user" | "viewer" })}
+                onValueChange={(value) => setForm({ ...form, role: value as UserRole })}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -289,9 +298,11 @@ export default function AdminUsuarios() {
                 <SelectContent>
                   <SelectItem value="user">Usuário</SelectItem>
                   <SelectItem value="admin">Administrador</SelectItem>
+                  <SelectItem value="contract_admin">Administrador de Contratos</SelectItem>
                   <SelectItem value="viewer">Visualizador</SelectItem>
                 </SelectContent>
               </Select>
+              {form.role === "contract_admin" && <p className="text-xs text-muted-foreground">Acessos usuais de usuário, com edição e importação de pacotes de pedidos. Não permite administração geral nem outras importações.</p>}
             </div>
             <p className="text-xs text-muted-foreground">
               O usuário será pré-cadastrado. Após cadastrar, copie o link de convite (botão <Link2 className="inline h-3 w-3" />) e envie ao usuário.
