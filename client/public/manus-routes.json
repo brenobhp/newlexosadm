@@ -1,0 +1,22 @@
+{
+  "routes": [
+    { "path": "/", "title": "Clientes" },
+    { "path": "/analytics", "title": "Analytics" },
+    { "path": "/admin/importacao", "title": "Importação" },
+    { "path": "/admin/usuarios", "title": "Usuários" },
+    { "path": "/admin/agrupadores", "title": "Tipos de contrato" },
+    { "path": "/admin/organizacoes", "title": "Organizações" },
+    { "path": "/admin/planos", "title": "Planos" },
+    { "path": "/admin/configuracoes", "title": "Configurações" },
+    { "path": "/admin/status-atualizacao", "title": "Status atualização" },
+    { "path": "/organizacoes-hub", "title": "Organizações HUB" },
+    { "path": "/unidades-totvs", "title": "Unidades TOTVS" },
+    { "path": "/totvs", "title": "Faturamento" },
+    { "path": "/mrr", "title": "MRR" },
+    { "path": "/relatorios", "title": "Relatórios" },
+    { "path": "/relatorios/clientes-cancelados", "title": "Relatórios — Clientes cancelados" },
+    { "path": "/relatorios/pedidos-excedentes", "title": "Relatórios — Pedidos excedentes" },
+    { "path": "/contratos", "title": "Contratos" },
+    { "path": "/receita-contabil", "title": "Receita contábil" }
+  ]
+}

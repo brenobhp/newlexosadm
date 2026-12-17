@@ -171,6 +171,17 @@ export const organizacoes = mysqlTable(
 export type Organizacao = typeof organizacoes.$inferSelect;
 export type InsertOrganizacao = typeof organizacoes.$inferInsert;
 
+/** Overrides only: no row means the current canonical channel default. */
+export const organizationConsumptionSettings = mysqlTable("organization_consumption_settings", {
+  organizacaoId: varchar("organizacao_id", { length: 36 }).primaryKey(),
+  startDay: int("start_day").notNull(),
+  endDay: int("end_day").notNull(),
+  // Opaque revision avoids ABA conflicts after a reset deletes an override.
+  revision: varchar("revision", { length: 36 }).notNull(),
+  userId: int("user_id").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 /** Versões append-only por organização. Maior id é o pacote atual. */
 export const organizationOrderPackageHistory = mysqlTable(
   "organization_order_package_history",

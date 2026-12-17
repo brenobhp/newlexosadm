@@ -281,6 +281,13 @@
       "when": 1796742891561,
       "tag": "0039_sad_darkstar",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "5",
+      "when": 1797531034153,
+      "tag": "0040_organization_consumption_settings",
+      "breakpoints": true
     }
   ]
 }

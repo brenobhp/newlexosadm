@@ -1,5 +1,23 @@
 # Base Ativa 360 — TODO
 
+## Relatórios — submenus e apuração de pedidos excedentes — 17/12/2026
+- [x] Restabelecer preview após migração Webdev: `web` gerenciado via `pnpm dev`, porta 3000, HTTP200 local/público e manifesto JSON com 18 rotas; preservar repositório/stack/arquivos
+- [x] Criar submenus Clientes cancelados e Pedidos excedentes, com rotas próprias; `/relatorios` mantém relatório antigo, lógica/filtros/contatos/cópia e guard viewer preservados; navegação recolhida/mobile e por teclado
+- [x] Relatório por organização lógica, com nomes de clientes, todos Códigos T, plano HUB corrente, limites Coleta/Full, consumo diário no ciclo, excedentes por tipo, tarifas contratuais e valor apurado
+- [x] Regras expressamente aprovadas pelo usuário: competência pelo encerramento; Inbound padrão 21 anterior–20 atual e AR/TOTVS 1–último dia real; pacote compartilhado abate Coleta primeiro, saldo cobre Full
+- [x] Configuração persistente por organização em tabela própria, defaults em leitura sem backfill; editor no detalhe HUB admin/contract_admin, sessão obrigatória, revisão UUID/CAS e locks, reset do override restaura canal atual; integrações externas negadas
+- [x] Criar/testar migração 0040 em TiDB efêmero; aplicar ao banco real SOMENTE CREATE TABLE de `organization_consumption_settings` (zero registros reais). Não usar migrate geral: histórico real só registra migração inicial; anteriores já aplicadas manualmente. Nenhum INSERT/UPDATE/DELETE em dados reais
+- [x] Preservar null distinto de zero, pacotes separados/compartilhados/Full-only; Full sem tarifa usa Coleta mas coluna permanece vazia; Full conflitante não recebe fallback e tarifas distintas não são somadas/escolhidas
+- [x] Deduplicar tenant/organização/Código T antes do consumo; tenant com várias organizações, sem vínculo, sem fatos diários ou ciclo sem base/liberação completa fica pendente, sem consumo zero/cobrança inferidos. Excluir tenants teste
+- [x] Filtros combináveis busca/plano/pendências/excedentes, meses em abas horizontais e último disponível liberado por padrão; linhas laranja, cabeçalho/rodapé fixos e scroll bidirecional; totais somente filtrados e rótulos de parcial quando faltam valores
+- [x] Explicitar limitação da fonte: vendas diárias agregam COUNT(DISTINCT PedidoId) por categoria; soma pode repetir pedidos multicategoria, impossível deduplicar sem IDs ou fonte adicional. Relatório para conferência, sem gerar cobrança. Pacotes/tarifas/plano/ciclo atuais aplicados ao período, sem vigência histórica inferida
+- [x] Verificar SQL real e fluxo de configuração em isolamento com script versionado `scripts/verifyExcessOrdersIsolated.ts` (guard de ambiente efêmero + DB loopback), cobrindo pacote atual, tarifas, ciclos, liberação, dedup, ambiguidade, CAS/reset; concorrência de primeiros escritores validada em teste isolado adicional
+- [x] Revisão independente: corrigir ausência de fatos por tenant virando zero, precedência de override sobre canal divergente e Full-only sem necessidade de tarifa Coleta; regressões persistentes cobrindo cada caso
+- [x] Leitura real de novembro: 1.553 organizações únicas, 195 sem pendências e 80 com excedentes conhecidos; nenhum valor monetário inválido. Esses números reproduzem a fonte atual e não são autorização de faturamento
+- [x] Endpoints novos HTTP401 sem sessão; viewer somente leitura sem exportação; integração negada GET/POST; testes SSR/VM reais da tabela/navegação/editor sem login pessoal
+- [x] Validação final: 1.061/1.061 testes em 61 arquivos, TypeScript/build/diff OK. `server/routers.test.ts` legado expressamente excluído por conter DML real; não declarar suíte integral. Build apenas com aviso existente de chunk grande. Entrega pronta para checkpoint/espelho GitHub; publicação não acionada (`auto_publish:false`)
+- Sem alteração de fontes protegidas: extensão TOTVS 5.9.14, download, runner/parser/protocolo, financeiro/MRR/churn, liberação mensal, histórico/persistência de pacotes, job `job_1796238896529_m76323oe` ou falhas. Nenhuma importação real, mudança de perfil/vínculo, cancelamento/retomada ou credenciais pessoais. Verificação interativa autenticada continua dispensada pelo usuário; UI validada com componentes reais e mocks, não com login/bypass.
+
 ## Organizações HUB — limites Coleta / Full no Copiar tudo — 08/12/2026
 - [x] Incluir colunas Limite de pedidos Coleta e Limite de pedidos Full após Plano, usando pacotes atuais por Organização ID; sem copiar Coleta para Full ou somar franquias
 - [x] Copiar inteiros sem separador de milhar, preservar zero como 0 e ausência como célula vazia; manter todas as colunas antigas, contatos externos, categoria e receita opcional

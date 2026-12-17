@@ -138,6 +138,8 @@ import { totvsRouter } from "./totvs";
 import { contratosRouter } from "./contratos";
 import { integrationKeysRouter } from "./integrationKeysRouter";
 import { orderPackagesRouter } from "./orderPackagesRouter";
+import { excessOrdersRouter } from "./excessOrdersRouter";
+import { orderConsumptionSettingsRouter } from "./orderConsumptionSettings";
 
 // Admin-only procedure
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -158,6 +160,8 @@ export const appRouter = router({
   system: systemRouter,
   integrationKeys: integrationKeysRouter,
   orderPackages: orderPackagesRouter,
+  excessOrders: excessOrdersRouter,
+  orderConsumptionSettings: orderConsumptionSettingsRouter,
 
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),

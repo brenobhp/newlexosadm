@@ -55,6 +55,8 @@ function Router() {
         <Route path="/totvs" component={TotvsPage} />
         <Route path="/mrr" component={MrrPage} />
         <Route path="/relatorios" component={Relatorios} />
+        <Route path="/relatorios/clientes-cancelados" component={Relatorios} />
+        <Route path="/relatorios/pedidos-excedentes" component={Relatorios} />
         <Route path="/contratos" component={ContratosPage} />
         <Route path="/receita-contabil" component={ReceitaContabil} />
         <Route path="/404" component={NotFound} />

@@ -16,6 +16,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
@@ -41,7 +44,9 @@ import {
   CircleDollarSign,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import type { MouseEvent as ReactMouseEvent } from "react";
+import { Link, useLocation } from "wouter";
+import { reportNavigationItems } from "@/pages/Relatorios";
 import { DashboardLayoutSkeleton } from "./DashboardLayoutSkeleton";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
@@ -142,15 +147,24 @@ function DashboardLayoutContent({
 }: DashboardLayoutContentProps) {
   const { user, logout } = useAuth();
   const [location, setLocation] = useLocation();
-  const { state, toggleSidebar } = useSidebar();
-  const isCollapsed = state === "collapsed";
+  const { state, toggleSidebar, setOpenMobile } = useSidebar();
+  const isMobile = useIsMobile();
+  const isCollapsed = state === "collapsed" && !isMobile;
   const [isResizing, setIsResizing] = useState(false);
   const sidebarRef = useRef<HTMLDivElement>(null);
-  const isMobile = useIsMobile();
   const isAdmin = user?.role === "admin";
   const isContractAdmin = user?.role === "contract_admin";
   const isViewer = user?.role === "viewer";
   const isAdminSection = location.startsWith("/admin");
+  const reportPath = location.replace(/\/+$/, "");
+  const isReportsSection = reportPath === "/relatorios" || reportPath.startsWith("/relatorios/");
+  const activeReportPath = reportPath === "/relatorios" ? "/relatorios/clientes-cancelados" : reportPath;
+
+  const closeReportNavigation = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (isMobile && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      setOpenMobile(false);
+    }
+  };
 
   useEffect(() => {
     if (isCollapsed) {
@@ -192,7 +206,7 @@ function DashboardLayoutContent({
               <button
                 onClick={toggleSidebar}
                 className="h-8 w-8 flex items-center justify-center hover:bg-sidebar-accent rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
-                aria-label="Toggle navigation"
+                aria-label="Alternar navegação"
               >
                 <PanelLeft className="h-4 w-4 text-sidebar-foreground/70" />
               </button>
@@ -265,15 +279,54 @@ function DashboardLayoutContent({
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
-                  <SidebarMenuButton
-                    isActive={location === "/relatorios"}
-                    onClick={() => setLocation("/relatorios")}
-                    tooltip="Relatórios"
-                    className="h-9 transition-all font-normal"
-                  >
-                    <FileSpreadsheet className={`h-4 w-4 ${location === "/relatorios" ? "text-sidebar-primary" : ""}`} />
-                    <span>Relatórios</span>
-                  </SidebarMenuButton>
+                  {isCollapsed ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <SidebarMenuButton
+                          isActive={isReportsSection}
+                          tooltip="Relatórios"
+                          aria-label="Relatórios"
+                          className="h-9 transition-all font-normal"
+                        >
+                          <FileSpreadsheet aria-hidden="true" className={`h-4 w-4 ${isReportsSection ? "text-sidebar-primary" : ""}`} />
+                          <span>Relatórios</span>
+                        </SidebarMenuButton>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent side="right" align="start" aria-label="Relatórios">
+                        {reportNavigationItems.map((item) => (
+                          <DropdownMenuItem key={item.path} asChild>
+                            <Link href={item.path} aria-current={activeReportPath === item.path ? "page" : undefined}>
+                              {item.label}
+                            </Link>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : (
+                    <>
+                      <SidebarMenuButton asChild isActive={isReportsSection} className="h-9 transition-all font-normal">
+                        <Link href="/relatorios" onClick={closeReportNavigation}>
+                          <FileSpreadsheet aria-hidden="true" className={`h-4 w-4 ${isReportsSection ? "text-sidebar-primary" : ""}`} />
+                          <span>Relatórios</span>
+                        </Link>
+                      </SidebarMenuButton>
+                      <SidebarMenuSub aria-label="Relatórios">
+                        {reportNavigationItems.map((item) => (
+                          <SidebarMenuSubItem key={item.path}>
+                            <SidebarMenuSubButton asChild isActive={activeReportPath === item.path} className="h-9">
+                              <Link
+                                href={item.path}
+                                aria-current={activeReportPath === item.path ? "page" : undefined}
+                                onClick={closeReportNavigation}
+                              >
+                                <span>{item.label}</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    </>
+                  )}
                 </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton
@@ -414,7 +467,7 @@ function DashboardLayoutContent({
         {isMobile && (
           <div className="flex border-b h-14 items-center justify-between bg-background/95 px-2 backdrop-blur supports-[backdrop-filter]:backdrop-blur sticky top-0 z-40">
             <div className="flex items-center gap-2">
-              <SidebarTrigger className="h-9 w-9 rounded-lg bg-background" />
+              <SidebarTrigger aria-label="Alternar navegação" className="h-9 w-9 rounded-lg bg-background" />
             </div>
           </div>
         )}

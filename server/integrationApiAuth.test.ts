@@ -71,6 +71,17 @@ async function run(options: RequestOptions = {}, overrides: Parameters<typeof de
 }
 
 describe("integration route policy", () => {
+  it.each(["excessOrders.months", "excessOrders.report", "orderConsumptionSettings.current", "orderConsumptionSettings.save"])("nega integrações no endpoint de apuração %s", async (operation) => {
+    for (const method of ["GET", "POST"]) {
+      const path = `/api/trpc/${operation}`;
+      expect(getIntegrationRoutePolicy(method, path)).toBeUndefined();
+      const { res, next, deps } = await run({ method, path });
+      expect(res.statusCode).toBe(403);
+      expect(next).not.toHaveBeenCalled();
+      expect(deps.touchIntegrationKey).not.toHaveBeenCalled();
+    }
+  });
+
   it.each(["current", "currentForExport", "history", "append", "previewImport", "commitImport"])("nega credenciais de integração no novo endpoint de pacotes %s", async (operation) => {
     const path = `/api/trpc/orderPackages.${operation}`;
     expect(getIntegrationRoutePolicy("POST", path)).toBeUndefined();
