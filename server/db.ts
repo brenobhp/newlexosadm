@@ -268,6 +268,38 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
+/**
+ * Localiza o usuário para o login com Google, pelo e-mail verificado.
+ * Se houver mais de um registro com o mesmo e-mail, prefere o que já fez login
+ * (openId real) ao pré-cadastro (pending_) e, entre iguais, o mais recente.
+ */
+export async function getUserByEmailForLogin(email: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return undefined;
+  const rows = await db
+    .select()
+    .from(users)
+    .where(sql`LOWER(${users.email}) = ${normalized}`)
+    .orderBy(desc(users.lastSignedIn));
+  if (rows.length === 0) return undefined;
+  return rows.find(u => !u.openId.startsWith("pending_")) ?? rows[0];
+}
+
+/**
+ * Converte um pré-cadastro (openId pending_...) em usuário ativo no primeiro
+ * login, preservando o id, o perfil e os demais dados do registro.
+ */
+export async function activatePendingUser(userId: number, newOpenId: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(users)
+    .set({ openId: newOpenId })
+    .where(and(eq(users.id, userId), like(users.openId, "pending_%")));
+}
+
 export async function getAllUsers() {
   const db = await getDb();
   if (!db) return [];

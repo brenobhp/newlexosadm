@@ -9,7 +9,7 @@ import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
-import { storageGetSignedUrl } from "../storage";
+import { storageRead } from "../storage";
 import { bindRequestIntegrationJob, createIntegrationAuthMiddleware, type IntegrationAuthenticatedRequest } from "../integrationApiAuth";
 import { sanitizeBillingFinishOptions, sanitizeBillingHeartbeatOptions, sanitizeBillingId, sanitizeBillingResultMetadata } from "../billingTelemetry";
 
@@ -48,13 +48,7 @@ async function startServer() {
   // TOTVS Extension - download the extension zip
   app.get("/api/totvs-extension/download", async (_req, res) => {
     try {
-      const signedUrl = await storageGetSignedUrl(EXTENSION_STORAGE_KEY);
-      const upstream = await fetch(signedUrl);
-      if (!upstream.ok) {
-        throw new Error(`Storage returned HTTP ${upstream.status}`);
-      }
-
-      const file = Buffer.from(await upstream.arrayBuffer());
+      const file = await storageRead(EXTENSION_STORAGE_KEY);
       res.status(200);
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="${EXTENSION_DOWNLOAD_NAME}"`);

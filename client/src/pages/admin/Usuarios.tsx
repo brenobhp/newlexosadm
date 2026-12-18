@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Shield, User, Plus, Trash2, Link2, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
+import { getLoginUrl } from "@/const";
 
 type UserRole = "admin" | "contract_admin" | "user" | "viewer";
 
@@ -226,15 +227,7 @@ export default function AdminUsuarios() {
                             className="h-8 w-8 text-blue-600 hover:text-blue-700"
                             title="Copiar link de convite"
                             onClick={() => {
-                              const oauthPortalUrl = import.meta.env.VITE_OAUTH_PORTAL_URL;
-                              const appId = import.meta.env.VITE_APP_ID;
-                              const redirectUri = `${window.location.origin}/api/oauth/callback`;
-                              const state = btoa(redirectUri);
-                              const url = new URL(`${oauthPortalUrl}/app-auth`);
-                              url.searchParams.set("appId", appId);
-                              url.searchParams.set("redirectUri", redirectUri);
-                              url.searchParams.set("state", state);
-                              url.searchParams.set("type", "signIn");
+                              const url = new URL(getLoginUrl(), window.location.origin);
                               navigator.clipboard.writeText(url.toString());
                               toast.success("Link de convite copiado! Envie ao usuário para que ele faça login.");
                             }}

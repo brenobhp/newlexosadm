@@ -30,7 +30,6 @@ vi.mock("./_core/sdk", () => ({
   },
 }));
 import { appRouter } from "./routers";
-import { registerOAuthRoutes } from "./_core/oauth";
 
 function context(role: NonNullable<TrpcContext["user"]>["role"]): TrpcContext {
   return {
@@ -124,46 +123,4 @@ describe("Administrador de Contratos é perfil específico, não admin geral", (
   });
 });
 
-describe("perfil pré-cadastrado no primeiro OAuth", () => {
-  it.each(["contract_admin", "viewer", "user", "admin"] as const)(
-    "mantém %s sem fallback ou promoção",
-    async role => {
-      let callback: any;
-      registerOAuthRoutes({
-        get: (_path: string, fn: any) => {
-          callback = fn;
-        },
-      } as any);
-      mocks.exchangeCodeForToken.mockResolvedValue({
-        accessToken: "[REMOVIDO:CREDENCIAL]",
-      });
-      mocks.getUserInfo.mockResolvedValue({
-        openId: "synthetic-new-open-id",
-        email: "contract@example.test",
-        name: "Contrato",
-      });
-      mocks.mergePendingUserByEmail.mockResolvedValue(role);
-      mocks.upsertUser.mockResolvedValue(undefined);
-      mocks.createSessionToken.mockResolvedValue("synthetic-session");
-      const res: any = {
-        cookie: vi.fn(),
-        redirect: vi.fn(),
-        status: vi.fn(() => res),
-        json: vi.fn(),
-      };
-      await callback(
-        {
-          query: { code: "synthetic-code", state: "synthetic-state" },
-          protocol: "https",
-          headers: {},
-        },
-        res
-      );
-      expect(mocks.upsertUser).toHaveBeenCalledWith(
-        expect.objectContaining({ role, openId: "synthetic-new-open-id" })
-      );
-      expect(res.redirect).toHaveBeenCalledWith(302, "/");
-      expect(mocks.getDb).not.toHaveBeenCalled();
-    }
-  );
-});
+// O primeiro login de usuários pré-cadastrados é coberto em googleLogin.test.ts.
