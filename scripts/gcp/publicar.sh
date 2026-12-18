@@ -24,8 +24,16 @@ passo() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 
 [ -f Dockerfile ] || { echo "Execute a partir da raiz do repositório (onde está o Dockerfile)."; exit 1; }
 
+gcloud config set project "$PROJECT" >/dev/null 2>&1 || true
+
+# Todas as senhas são pedidas no início, para o restante rodar sem interrupção.
 read -r -s -p "Senha do usuário do TiDB: " TIDB_PASSWORD; echo
 [ -n "$TIDB_PASSWORD" ] || { echo "Senha vazia."; exit 1; }
+GOOGLE_CLIENT_SECRET=""
+if ! gcloud secrets describe adm-lexos-google-secret >/dev/null 2>&1 || [ "${TROCAR_GOOGLE_SECRET:-0}" = "1" ]; then
+  read -r -s -p "Chave secreta do cliente OAuth do Google: " GOOGLE_CLIENT_SECRET; echo
+  [ -n "$GOOGLE_CLIENT_SECRET" ] || { echo "Chave vazia."; exit 1; }
+fi
 
 # Credenciais do cliente mysql em arquivo temporário, apagado ao sair.
 CNF="$(mktemp)"; chmod 600 "$CNF"
@@ -97,13 +105,11 @@ if segredo_existe adm-lexos-jwt-secret; then echo "  adm-lexos-jwt-secret: já e
 if segredo_existe adm-lexos-sync-key; then echo "  adm-lexos-sync-key: já existe"; else
   openssl rand -hex 32 | tr -d '\n' | gravar_segredo adm-lexos-sync-key; fi
 
-if segredo_existe adm-lexos-google-secret && [ "${TROCAR_GOOGLE_SECRET:-0}" != "1" ]; then
-  echo "  adm-lexos-google-secret: já existe (use TROCAR_GOOGLE_SECRET=1 para substituir)"
-else
-  read -r -s -p "Chave secreta do cliente OAuth do Google: " GOOGLE_CLIENT_SECRET; echo
-  [ -n "$GOOGLE_CLIENT_SECRET" ] || { echo "Chave vazia."; exit 1; }
+if [ -n "$GOOGLE_CLIENT_SECRET" ]; then
   printf '%s' "$GOOGLE_CLIENT_SECRET" | gravar_segredo adm-lexos-google-secret
   unset GOOGLE_CLIENT_SECRET
+else
+  echo "  adm-lexos-google-secret: já existe (use TROCAR_GOOGLE_SECRET=1 para substituir)"
 fi
 
 passo "5/5 Publicação no Cloud Run"
