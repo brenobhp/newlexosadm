@@ -10,6 +10,10 @@
 # Pode ser executado de novo: etapas já concluídas são puladas.
 set -euo pipefail
 
+# Sem isto o gcloud pode ficar esperando uma confirmação (s/N) que não aparece
+# na tela quando a saída do comando está redirecionada.
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+
 PROJECT="${PROJECT:-adm-lexos}"
 REGION="${REGION:-southamerica-east1}"
 SERVICE="${SERVICE:-adm-lexos}"
