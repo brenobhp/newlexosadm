@@ -1309,47 +1309,61 @@ function TenantUsageTab() {
 
 // ========== Vendas Diárias Import ==========
 
+// Cada pedido é contado uma única vez, na categoria do seu item de maior valor
+// (Ordem = 1). Assim SUM(pedidos) entre categorias dá o número de pedidos únicos.
+// A versão anterior usava COUNT(DISTINCT PedidoId) por categoria e repetia os
+// pedidos com itens em mais de uma categoria. Itens, Unidades e GMV não mudaram.
 const SQL_HELPER_VENDAS = `DECLARE @Inicio DATETIME2(7) = '20260301';
 DECLARE @Fim    DATETIME2(7) = '20260401';
 
-SELECT
-    p.TenantId,
-    CAST(p.DataAprovacao AS DATE)                                   AS Dia,
-    CASE
-        WHEN pr.CategoriaMercadoLivre IS NULL THEN 'Sem categoria'
-        WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
-            THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
-        ELSE pr.CategoriaMercadoLivre
-    END                                                             AS CategoriaRaiz,
-    pl.Nome                                                         AS Plataforma,
-    i.IsFulfillment,
-    pl.Nome + CASE WHEN i.IsFulfillment = 1 THEN ' Full' ELSE '' END AS PlataformaLabel,
-    COUNT(*)                                       AS Itens,
-    COUNT(DISTINCT p.PedidoId)                     AS Pedidos,
-    SUM(pi.Qtde)                                   AS Unidades,
-    SUM(
+WITH linhas AS (
+    SELECT
+        p.TenantId,
+        CAST(p.DataAprovacao AS DATE) AS Dia,
+        CASE
+            WHEN pr.CategoriaMercadoLivre IS NULL THEN 'Sem categoria'
+            WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
+                THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
+            ELSE pr.CategoriaMercadoLivre
+        END AS CategoriaRaiz,
+        pl.Nome AS Plataforma,
+        i.IsFulfillment,
+        pi.Qtde,
         (pi.Qtde * pi.Valor - pi.Desconto)
-        + (ISNULL(p.Frete,0) + ISNULL(p.Acrescimo,0) - ISNULL(p.Desconto,0))
-          * (pi.Qtde * pi.Valor) / NULLIF(p.SubTotal, 0)
-    )                                              AS GMVTotalRateado
-FROM Pedido p WITH (NOLOCK)
-INNER JOIN PedidoItem pi WITH (NOLOCK) ON pi.PedidoId     = p.PedidoId
-LEFT  JOIN Produto    pr WITH (NOLOCK) ON pr.ProdutoId    = pi.ProdutoId
-INNER JOIN Integracao i  WITH (NOLOCK) ON i.IntegracaoId  = p.IntegracaoId
-INNER JOIN Plataforma pl WITH (NOLOCK) ON pl.PlataformaId = i.PlataformaId
-WHERE p.DataAprovacao >= @Inicio
-  AND p.DataAprovacao <  @Fim
-  AND EXISTS (SELECT 1 FROM Entrega e WITH (NOLOCK) WHERE e.PedidoId = p.PedidoId)
+          + (ISNULL(p.Frete,0) + ISNULL(p.Acrescimo,0) - ISNULL(p.Desconto,0))
+            * (pi.Qtde * pi.Valor) / NULLIF(p.SubTotal, 0) AS GmvRateado,
+        -- 1 = item de maior valor do pedido (define a categoria em que o pedido é contado)
+        ROW_NUMBER() OVER (
+            PARTITION BY p.PedidoId
+            ORDER BY pi.Qtde * pi.Valor DESC, pi.ProdutoId
+        ) AS Ordem
+    FROM Pedido p WITH (NOLOCK)
+    INNER JOIN PedidoItem pi WITH (NOLOCK) ON pi.PedidoId     = p.PedidoId
+    LEFT  JOIN Produto    pr WITH (NOLOCK) ON pr.ProdutoId    = pi.ProdutoId
+    INNER JOIN Integracao i  WITH (NOLOCK) ON i.IntegracaoId  = p.IntegracaoId
+    INNER JOIN Plataforma pl WITH (NOLOCK) ON pl.PlataformaId = i.PlataformaId
+    WHERE p.DataAprovacao >= @Inicio
+      AND p.DataAprovacao <  @Fim
+      AND EXISTS (SELECT 1 FROM Entrega e WITH (NOLOCK) WHERE e.PedidoId = p.PedidoId)
+)
+SELECT
+    TenantId,
+    Dia,
+    CategoriaRaiz,
+    Plataforma,
+    IsFulfillment,
+    Plataforma + CASE WHEN IsFulfillment = 1 THEN ' Full' ELSE '' END AS PlataformaLabel,
+    COUNT(*)                                     AS Itens,
+    SUM(CASE WHEN Ordem = 1 THEN 1 ELSE 0 END)   AS Pedidos,
+    SUM(Qtde)                                    AS Unidades,
+    SUM(GmvRateado)                              AS GMVTotalRateado
+FROM linhas
 GROUP BY
-    p.TenantId,
-    CAST(p.DataAprovacao AS DATE),
-    CASE
-        WHEN pr.CategoriaMercadoLivre IS NULL THEN 'Sem categoria'
-        WHEN CHARINDEX(' > ', pr.CategoriaMercadoLivre) > 0
-            THEN LEFT(pr.CategoriaMercadoLivre, CHARINDEX(' > ', pr.CategoriaMercadoLivre) - 1)
-        ELSE pr.CategoriaMercadoLivre END,
-    pl.Nome,
-    i.IsFulfillment;`;
+    TenantId,
+    Dia,
+    CategoriaRaiz,
+    Plataforma,
+    IsFulfillment;`;
 
 function formatDuration(ms: number): string {
   if (ms <= 0) return "";
