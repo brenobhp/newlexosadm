@@ -87,10 +87,13 @@ Antes de concluir qualquer mudança: `pnpm check`, `pnpm build` e os testes acim
 
 ## Publicação
 
-O serviço é publicado pelo Cloud Build a partir do `Dockerfile` da raiz. Publicação manual, a partir de uma cópia do repositório no Cloud Shell:
+Todo push na branch `main` publica sozinho: um gatilho do Cloud Build, criado pelo Cloud Run, constrói a imagem pelo `Dockerfile` da raiz e implanta uma nova revisão do serviço. Leva cerca de 5 minutos. Portanto, `main` é produção: só envie para ela o que passou em `pnpm check`, `pnpm build` e nos testes. Para trabalho em andamento, use outra branch.
+
+- Acompanhar: console do Google Cloud > Cloud Build > Histórico, projeto `adm-lexos`. O GitHub também mostra o resultado em cada commit.
+- As configurações do serviço (variáveis, segredos, memória, limite de instâncias) são mantidas entre revisões.
+- Voltar atrás: no console do Cloud Run, em Histórico de revisões, direcione o tráfego para a revisão anterior. Depois reverta o commit na `main`, senão o próximo push publica o problema de novo.
+- Publicação manual, se o gatilho falhar, a partir de uma cópia do repositório no Cloud Shell:
 
 ```bash
 gcloud run deploy adm-lexos --source . --region southamerica-east1 --project adm-lexos
 ```
-
-As configurações do serviço (variáveis, segredos, memória, limite de instâncias) são mantidas entre revisões. Para voltar atrás, direcione o tráfego para a revisão anterior no console do Cloud Run.

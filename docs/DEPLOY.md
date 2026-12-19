@@ -1,6 +1,6 @@
 # ADM Lexos fora do Manus
 
-Este branch (`infra-propria`) roda sem nenhum serviço do Manus. O que mudou em relação ao código exportado:
+Este repositório roda sem nenhum serviço do Manus. O que mudou em relação ao código exportado:
 
 | Antes (Manus) | Agora |
 |---|---|
@@ -49,7 +49,7 @@ Pré-requisitos no projeto do Google Cloud: faturamento ativo, APIs Cloud Run, C
 ```bash
 gcloud run deploy adm-lexos \
   --source . \
-  --region us-east1 \
+  --region southamerica-east1 \
   --allow-unauthenticated \
   --memory 1Gi \
   --max-instances 1 \
