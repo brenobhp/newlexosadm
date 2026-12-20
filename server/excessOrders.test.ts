@@ -45,11 +45,27 @@ describe("apuração isolada de excedentes", () => {
       issues: [],
     });
   });
-  it("não compensa pacote separado ocioso com excedente de outro tipo", () => {
+  it("com pacotes separados, sobra de Coleta abate excedente Full", () => {
     expect(calc({ collectionOrders: 0, fullOrders: 150 })).toMatchObject({
       collectionExcess: 0,
-      fullExcess: 50,
-      totalAmountCents: 1000,
+      fullExcess: 0,
+      fullCoveredByCollection: 50,
+      totalAmountCents: 0,
+      hasExcess: false,
+    });
+    expect(calc({ collectionOrders: 970, fullOrders: 150 })).toMatchObject({
+      collectionExcess: 0,
+      fullExcess: 20,
+      fullCoveredByCollection: 30,
+      totalAmountCents: 400,
+    });
+  });
+  it("sobra de Full nunca abate excedente Coleta", () => {
+    expect(calc({ collectionOrders: 1200, fullOrders: 0 })).toMatchObject({
+      collectionExcess: 200,
+      fullExcess: 0,
+      fullCoveredByCollection: 0,
+      totalAmountCents: 6000,
     });
   });
   it("pool conjunto usa Coleta primeiro, saldo para Full e não duplica franquia", () => {
