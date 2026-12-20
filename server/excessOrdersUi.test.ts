@@ -6,6 +6,7 @@ import ts from "typescript";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as excessHelpers from "../shared/excessOrders";
 import type { ExcessOrdersRow } from "../shared/excessOrders";
+import type { ExcessBilling } from "../shared/excessBilling";
 
 const mocks = vi.hoisted(() => ({
   months: {
@@ -26,6 +27,14 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     refetch: vi.fn(),
   },
+  billing: {
+    data: undefined as ExcessBilling | undefined,
+    isFetching: false,
+    isError: false,
+    refetch: vi.fn(),
+  },
+  billingQuery: vi.fn(),
+  canExport: true,
   monthsQuery: vi.fn(),
   reportQuery: vi.fn(),
 }));
@@ -47,10 +56,20 @@ vi.mock("@/lib/trpc", () => ({
           return mocks.report;
         },
       },
+      billing: {
+        useQuery: (...args: unknown[]) => {
+          mocks.billingQuery(...args);
+          return mocks.billing;
+        },
+      },
     },
   },
 }));
+vi.mock("@/hooks/useCanExport", () => ({
+  useCanExport: () => mocks.canExport,
+}));
 
+import { ExcessBillingSummary } from "../client/src/pages/reports/ExcessBillingDialog";
 import ExcessOrdersReport from "../client/src/pages/reports/ExcessOrdersReport";
 
 function row(
@@ -84,6 +103,7 @@ function row(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.canExport = true;
   Object.assign(mocks.months, {
     data: { months: ["2026-11", "2026-10"], latestMonth: "2026-11" },
     isLoading: false,
@@ -124,10 +144,10 @@ describe("pedidos excedentes: SSR real, somente leitura", () => {
     expect(html).toContain("Apuração para conferência");
     expect(html).not.toContain("aguardam aprovação");
     expect(html).toContain(
-      "Ciclo identificado pelo mês de encerramento. Franquia compartilhada prioriza Coleta, saldo cobre Full."
+      "Ciclo identificado pelo mês de encerramento. Franquia compartilhada prioriza Coleta, saldo cobre Full. Com pacotes separados, a sobra de Coleta abate o excedente de Full."
     );
     expect(html).toContain(
-      "Parâmetros atuais aplicados ao período selecionado. Esta tela não gera cobrança."
+      "Parâmetros atuais aplicados ao período selecionado. Os arquivos de cobrança são apenas baixados, nada é lançado automaticamente."
     );
     expect(html).toContain(
       "Pedidos reproduzem a base diária importada. Pedidos presentes em várias categorias podem estar repetidos; conferir antes de faturar."
@@ -140,6 +160,95 @@ describe("pedidos excedentes: SSR real, somente leitura", () => {
     expect(html).toContain('aria-label="Mês de encerramento do ciclo"');
     expect(html).toContain("1 de 1 organizações");
     expect(html).not.toMatch(/Copiar|Exportar|type="number"|contenteditable/);
+  });
+
+  it("botão de cobrança só consulta ao abrir e não aparece para viewer", () => {
+    expect(render()).toContain("Gerar arquivos de cobrança");
+    expect(mocks.billingQuery).toHaveBeenCalledWith(
+      { month: "2026-11" },
+      expect.objectContaining({ enabled: false })
+    );
+    mocks.canExport = false;
+    expect(render()).not.toContain("Gerar arquivos de cobrança");
+    mocks.canExport = true;
+    mocks.report.isPending = true;
+    expect(render()).not.toContain("Gerar arquivos de cobrança");
+    mocks.report.isPending = false;
+  });
+
+  it("resumo mostra totais, arquivos não gerados, pendências e bloqueio", () => {
+    const line = {
+      organizationId: "o",
+      organizationName: "Org",
+      code: "TAAAAA",
+      clientName: "Cliente SA",
+      periodStart: "2026-10-21",
+      periodEnd: "2026-11-20",
+      quantity: 1500,
+      fullIncluded: 300,
+      missingContractItem: true,
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(ExcessBillingSummary, {
+        data: {
+          month: "2026-11",
+          files: [
+            {
+              plan: "Business",
+              type: "FULL",
+              fileName: "Business - FULL - EXCEDENTE.xlsx",
+              total: 1500,
+              lines: [line],
+            },
+            {
+              plan: "Business",
+              type: "COLETA",
+              fileName: "Business - COLETA - EXCEDENTE.xlsx",
+              total: 0,
+              lines: [],
+            },
+          ],
+          pending: [
+            {
+              organizationName: "Org P",
+              codes: [],
+              type: "COLETA",
+              quantity: 7,
+              reason: "Sem TotvsCode cadastrado",
+            },
+          ],
+          conflicts: [
+            {
+              organizationName: "Org C",
+              codes: ["TBBBBB"],
+              reason: "Dois planos",
+            },
+          ],
+          notCalculated: [
+            {
+              organizationName: "Org N",
+              codes: ["TCCCCC"],
+              collectionOrders: 9,
+              fullOrders: 0,
+              reason: "Pacote de pedidos não cadastrado",
+            },
+          ],
+        },
+      })
+    );
+    for (const text of [
+      "1.500",
+      "Sem excedente, arquivo não gerado",
+      "Org P (sem código T): 7 de COLETA. Sem TotvsCode cadastrado",
+      "Geração bloqueada",
+      "Org C (TBBBBB): Dois planos",
+      "Org N (TCCCCC): consumo Coleta 9, Full 0",
+      "Cliente SA (TAAAAA): 1.500 em Business - FULL - EXCEDENTE.xlsx",
+      "Full somado na Coleta",
+      "Cliente SA (TAAAAA): 300 de Full em 1.500 no total",
+      "Reimporte os meses",
+    ])
+      expect(html).toContain(text);
   });
 
   it("preserva limites e tarifas zero sem transformar ausências em zero", () => {

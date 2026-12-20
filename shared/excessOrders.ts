@@ -18,6 +18,8 @@ export type ExcessOrdersCalculation = {
   collectionExcess: number | null;
   fullExcess: number | null;
   totalExcess: number | null;
+  /** Full orders absorbed by the unused Coleta package (separate packages only). */
+  fullCoveredByCollection: number;
   collectionAmountCents: number | null;
   fullAmountCents: number | null;
   totalAmountCents: number | null;
@@ -88,6 +90,7 @@ export function calculateOrderExcess(
 
   let collectionExcess: number | null = null;
   let fullExcess: number | null = null;
+  let fullCoveredByCollection = 0;
   // A blocked tenant/period must not produce a plausible but incomplete charge.
   if (
     !input.blockingIssues?.length &&
@@ -110,6 +113,15 @@ export function calculateOrderExcess(
         input.fullPackage === null
           ? null
           : Math.max(0, input.fullOrders - input.fullPackage);
+      // User-approved overflow, one way only: spare Coleta absorbs Full excess,
+      // spare Full never absorbs Coleta excess.
+      if (fullExcess !== null && input.collectionPackage !== null) {
+        fullCoveredByCollection = Math.min(
+          fullExcess,
+          Math.max(0, input.collectionPackage - input.collectionOrders)
+        );
+        fullExcess -= fullCoveredByCollection;
+      }
       if (
         input.collectionPackage === null &&
         input.fullPackage !== null &&
@@ -144,6 +156,7 @@ export function calculateOrderExcess(
     collectionExcess,
     fullExcess,
     totalExcess,
+    fullCoveredByCollection,
     collectionAmountCents,
     fullAmountCents,
     totalAmountCents,

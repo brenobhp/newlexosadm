@@ -18,6 +18,8 @@ export type ReportLink = {
   organizationName: string | null;
   code: string | null;
   clientName: string | null;
+  /** Razão social, used in billing files. */
+  legalName?: string | null;
   tenantId: number | null;
   channel: string | null;
 };
@@ -27,6 +29,7 @@ export type ReportContract = {
   group: string | null;
   plan: string | null;
   product: string | null;
+  description?: string | null;
   unitPrice: string | null;
   signedAt: string | null;
 };
@@ -288,13 +291,12 @@ export async function loadExcessReportMonths() {
   };
 }
 
-export async function loadExcessOrdersReport(
+export async function loadExcessReportSnapshot(
   month: string,
-  allocation: ExcessAllocation,
   calendar = undefined as
     | Awaited<ReturnType<typeof loadExcessReportMonths>>
     | undefined
-) {
+): Promise<ReportSnapshot> {
   calendar ??= await loadExcessReportMonths();
   if (!calendar.availableMonths.includes(month))
     throw new Error("Mês indisponível ou não liberado para apuração.");
@@ -306,10 +308,10 @@ export async function loadExcessOrdersReport(
   const [linkResult, contractResult, settingResult, testResult, usageResult] =
     (await Promise.all([
       db.execute(
-        sql`SELECT o.organizacao_id AS organizationId, o.organizacao AS organizationName, o.codigo_t AS code, COALESCE(NULLIF(c.nome_fantasia, ''), c.nome) AS clientName, o.tenant_id AS tenantId, o.canal AS channel FROM organizacoes o LEFT JOIN clientes c ON c.codigo_t=o.codigo_t ORDER BY o.id`
+        sql`SELECT o.organizacao_id AS organizationId, o.organizacao AS organizationName, o.codigo_t AS code, COALESCE(NULLIF(c.nome_fantasia, ''), c.nome) AS clientName, NULLIF(TRIM(c.nome), '') AS legalName, o.tenant_id AS tenantId, o.canal AS channel FROM organizacoes o LEFT JOIN clientes c ON c.codigo_t=o.codigo_t ORDER BY o.id`
       ),
       db.execute(
-        sql`SELECT ct.id, ct.codigo_t AS code, p.agrupador AS \`group\`, p.plano AS plan, p.produto AS product, ct.valor_unitario AS unitPrice, DATE_FORMAT(ct.data_assinatura_item, '%Y-%m-%d') AS signedAt FROM contratos ct JOIN planos p ON p.codigo_produto=ct.codigo_produto WHERE UPPER(TRIM(ct.status_contrato))='ATIVO' AND (p.agrupador IN ('Pedido Coleta','Pedido Full') OR (p.produto='HUB' AND p.plano IS NOT NULL AND p.plano<>''))`
+        sql`SELECT ct.id, ct.codigo_t AS code, p.agrupador AS \`group\`, p.plano AS plan, p.produto AS product, COALESCE(NULLIF(p.descricao_produto, ''), ct.descricao_produto) AS description, ct.valor_unitario AS unitPrice, DATE_FORMAT(ct.data_assinatura_item, '%Y-%m-%d') AS signedAt FROM contratos ct JOIN planos p ON p.codigo_produto=ct.codigo_produto WHERE UPPER(TRIM(ct.status_contrato))='ATIVO' AND (p.agrupador IN ('Pedido Coleta','Pedido Full') OR (p.produto='HUB' AND p.plano IS NOT NULL AND p.plano<>''))`
       ),
       db.execute(
         sql`SELECT organizacao_id AS organizationId, start_day AS startDay, end_day AS endDay FROM organization_consumption_settings`
@@ -335,7 +337,7 @@ export async function loadExcessOrdersReport(
     ))
       packages.set(id, { orders: item.orders, fullOrders: item.fullOrders });
   }
-  const snapshot: ReportSnapshot = {
+  return {
     links,
     contracts: contractResult[0] || [],
     packages,
@@ -354,5 +356,13 @@ export async function loadExcessOrdersReport(
     firstDataDay: calendar.firstDataDay,
     lastDataDay: calendar.lastDataDay,
   };
+}
+
+export async function loadExcessOrdersReport(
+  month: string,
+  allocation: ExcessAllocation,
+  calendar?: Awaited<ReturnType<typeof loadExcessReportMonths>>
+) {
+  const snapshot = await loadExcessReportSnapshot(month, calendar);
   return { month, rows: buildExcessOrdersReport(snapshot, month, allocation) };
 }

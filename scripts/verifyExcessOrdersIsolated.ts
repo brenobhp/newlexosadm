@@ -29,8 +29,8 @@ async function main() {
     const statements = [
       "CREATE TABLE organizacoes(id BIGINT AUTO_INCREMENT PRIMARY KEY,organizacao_id VARCHAR(36) NOT NULL,organizacao TEXT,tenant_id INT,codigo_t VARCHAR(50),canal VARCHAR(20) NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
       "CREATE TABLE clientes(codigo_t VARCHAR(50) PRIMARY KEY,nome TEXT,nome_fantasia TEXT)",
-      "CREATE TABLE planos(codigo_produto VARCHAR(100) PRIMARY KEY,agrupador TEXT,plano TEXT,produto TEXT)",
-      "CREATE TABLE contratos(id BIGINT PRIMARY KEY,codigo_t VARCHAR(50),codigo_produto VARCHAR(100),valor_unitario DECIMAL(14,2),data_assinatura_item DATE,status_contrato VARCHAR(50))",
+      "CREATE TABLE planos(codigo_produto VARCHAR(100) PRIMARY KEY,agrupador TEXT,plano TEXT,produto TEXT,descricao_produto TEXT)",
+      "CREATE TABLE contratos(id BIGINT PRIMARY KEY,codigo_t VARCHAR(50),codigo_produto VARCHAR(100),valor_unitario DECIMAL(14,2),data_assinatura_item DATE,status_contrato VARCHAR(50),descricao_produto TEXT)",
       "CREATE TABLE vendas_diarias(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id INT,dia DATE,categoria_raiz VARCHAR(255),is_fulfillment TINYINT,pedidos INT)",
       "CREATE TABLE competencias_publicacao(id BIGINT AUTO_INCREMENT PRIMARY KEY,ano INT,mes INT,liberado BOOLEAN,UNIQUE KEY(ano,mes))",
       "CREATE TABLE test_tenants(tenant_id VARCHAR(50) PRIMARY KEY)",
@@ -53,10 +53,10 @@ async function main() {
       "INSERT INTO clientes(codigo_t,nome) VALUES ('T1','Cliente Um'),('T2','Cliente Dois')"
     );
     await connection.query(
-      "INSERT INTO planos VALUES ('P1','Pedido Coleta',NULL,'HUB'),('P2','Pedido Full',NULL,'HUB'),('P3','Plano','Plus','HUB')"
+      "INSERT INTO planos(codigo_produto,agrupador,plano,produto) VALUES ('P1','Pedido Coleta',NULL,'HUB'),('P2','Pedido Full',NULL,'HUB'),('P3','Plano','Plus','HUB')"
     );
     await connection.query(
-      "INSERT INTO contratos VALUES (1,'T1','P1',0.30,'2026-01-01','ATIVO'),(2,'T2','P1',0.30,'2026-01-01','ATIVO'),(3,'T1','P2',0.20,'2026-01-01','ATIVO'),(4,'T1','P3',500.00,'2026-01-01','ATIVO')"
+      "INSERT INTO contratos(id,codigo_t,codigo_produto,valor_unitario,data_assinatura_item,status_contrato) VALUES (1,'T1','P1',0.30,'2026-01-01','ATIVO'),(2,'T2','P1',0.30,'2026-01-01','ATIVO'),(3,'T1','P2',0.20,'2026-01-01','ATIVO'),(4,'T1','P3',500.00,'2026-01-01','ATIVO')"
     );
     await connection.query(
       "INSERT INTO organization_order_package_history(organizacao_id,orders,full_orders,actor_user_id,actor_name,source,created_at) VALUES ('ORG1',900,100,1,'Teste','manual',1),('ORG1',1000,100,1,'Teste','manual',2)"
@@ -138,7 +138,7 @@ async function main() {
       )
     );
     await connection.query(
-      "INSERT INTO contratos VALUES (5,'T2','P1',0.40,'2026-01-01','ATIVO')"
+      "INSERT INTO contratos(id,codigo_t,codigo_produto,valor_unitario,data_assinatura_item,status_contrato) VALUES (5,'T2','P1',0.40,'2026-01-01','ATIVO')"
     );
     first = (await loadExcessOrdersReport("2026-11", "coleta-first")).rows.find(
       row => row.organizationId === "org1"

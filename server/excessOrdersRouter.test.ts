@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrpcContext } from "./_core/context";
-const calls = vi.hoisted(() => ({ months: vi.fn(), report: vi.fn() }));
+const calls = vi.hoisted(() => ({
+  months: vi.fn(),
+  report: vi.fn(),
+  snapshot: vi.fn(),
+  billing: vi.fn(),
+}));
 vi.mock("./excessOrdersReport", () => ({
   loadExcessReportMonths: calls.months,
   loadExcessOrdersReport: calls.report,
+  loadExcessReportSnapshot: calls.snapshot,
 }));
+vi.mock("./excessOrdersBilling", () => ({ buildExcessBilling: calls.billing }));
 import { excessOrdersRouter } from "./excessOrdersRouter";
 function context(
   role: "admin" | "contract_admin" | "user" | "viewer" | null
@@ -104,8 +111,42 @@ describe("relatório de excedentes: acesso somente leitura", () => {
       await excessOrdersRouter.createCaller(context("user")).months()
     ).toEqual({ months: [], latestMonth: null });
   });
-  it("router não oferece mutação ou exportação", () => {
+  it.each(["admin", "contract_admin", "user"] as const)(
+    "%s monta os arquivos de cobrança do mês",
+    async role => {
+      calls.snapshot.mockResolvedValue("snapshot");
+      calls.billing.mockReturnValue({ month: "2026-11" });
+      const caller = excessOrdersRouter.createCaller(context(role));
+      expect(await caller.billing({ month: "2026-11" })).toEqual({
+        month: "2026-11",
+      });
+      expect(calls.billing).toHaveBeenCalledWith("snapshot", "2026-11");
+    }
+  );
+  it("viewer, sem sessão ou mês indisponível não geram cobrança", async () => {
+    await expect(
+      excessOrdersRouter
+        .createCaller(context("viewer"))
+        .billing({ month: "2026-11" })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      excessOrdersRouter
+        .createCaller(context(null))
+        .billing({ month: "2026-11" })
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(calls.months).not.toHaveBeenCalled();
+    await expect(
+      excessOrdersRouter
+        .createCaller(context("admin"))
+        .billing({ month: "2026-12" })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(calls.snapshot).not.toHaveBeenCalled();
+  });
+  it("router só oferece consultas, sem mutação", () => {
+    for (const procedure of Object.values(excessOrdersRouter._def.procedures))
+      expect((procedure as any)._def.type).toBe("query");
     expect(Object.keys(excessOrdersRouter._def.procedures).sort()).toEqual([
+      "billing",
       "months",
       "report",
     ]);

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
+import { ExcessBillingDialog } from "./ExcessBillingDialog";
 import {
   matchesExcessOrdersFilters,
   sumExcessOrders,
@@ -145,32 +146,39 @@ export default function ExcessOrdersReport() {
             </div>
           </div>
           {reportReady && (
-            <div
-              className="flex flex-wrap gap-2 text-xs"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              <Badge variant="secondary">
-                {totals.organizations} de {rows.length} organizações
-              </Badge>
-              <Badge variant="outline">{totals.pending} com pendências</Badge>
-              <Badge variant="outline">{excessCount} com excedentes</Badge>
-              {partial && (
-                <Badge className="bg-orange-100 text-orange-900 hover:bg-orange-100">
-                  Totais parciais
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="flex flex-wrap gap-2 text-xs"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <Badge variant="secondary">
+                  {totals.organizations} de {rows.length} organizações
                 </Badge>
-              )}
+                <Badge variant="outline">{totals.pending} com pendências</Badge>
+                <Badge variant="outline">{excessCount} com excedentes</Badge>
+                {partial && (
+                  <Badge className="bg-orange-100 text-orange-900 hover:bg-orange-100">
+                    Totais parciais
+                  </Badge>
+                )}
+              </div>
+              <ExcessBillingDialog
+                month={month!}
+                monthLabel={monthLabel(month!)}
+              />
             </div>
           )}
         </div>
         <div className="space-y-2 text-xs text-muted-foreground">
           <p>
             Ciclo identificado pelo mês de encerramento. Franquia compartilhada
-            prioriza Coleta, saldo cobre Full.
+            prioriza Coleta, saldo cobre Full. Com pacotes separados, a sobra de
+            Coleta abate o excedente de Full.
           </p>
           <p>
-            Parâmetros atuais aplicados ao período selecionado. Esta tela não
-            gera cobrança.
+            Parâmetros atuais aplicados ao período selecionado. Os arquivos de
+            cobrança são apenas baixados, nada é lançado automaticamente.
           </p>
           <p className="rounded-md border border-orange-200 bg-orange-50 p-3 text-orange-950 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-100">
             Pedidos reproduzem a base diária importada. Pedidos presentes em
@@ -473,6 +481,12 @@ export default function ExcessOrdersReport() {
                         {row.fullExcess === null
                           ? "Pendente"
                           : quantity(row.fullExcess)}
+                        {row.fullCoveredByCollection > 0 && (
+                          <span className="block text-xs text-muted-foreground">
+                            {quantity(row.fullCoveredByCollection)} abatidos
+                            pela sobra de Coleta
+                          </span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap text-right">
                         {row.collectionPriceCents === null
