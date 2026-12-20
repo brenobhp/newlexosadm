@@ -3,7 +3,7 @@ import express from "express";
 import { normalizeClientCode, sanitizeClientCodes } from "../../shared/clientCode";
 import { createServer } from "http";
 import net from "net";
-import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { createTrpcHttpMiddleware } from "./trpcHttp";
 import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
@@ -734,7 +734,7 @@ async function startServer() {
   // tRPC API
   app.use(
     "/api/trpc",
-    createExpressMiddleware({
+    createTrpcHttpMiddleware({
       router: appRouter,
       createContext,
     })
