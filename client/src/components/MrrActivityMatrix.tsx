@@ -6,9 +6,12 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, Ban, CircleOff, Clock3, FileWarning, Gift, Loader2, PlayCircle, RotateCcw, Search, TrendingUp, X } from "lucide-react";
+import { AlertTriangle, Ban, CircleOff, Clock3, Copy, FileWarning, Gift, Loader2, PlayCircle, RotateCcw, Search, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { matchesMrrMatrixFilters, type MrrMatrixChannel } from "@shared/mrrMatrixFilters";
+import { buildMrrMatrixClipboardText } from "@shared/mrrMatrixClipboard";
+import { useCanExport } from "@/hooks/useCanExport";
+import { toast } from "sonner";
 
 type Segment = "HUB" | "ERP";
 
@@ -107,6 +110,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
   const [mrrWithoutBillingMonth, setMrrWithoutBillingMonth] = useState("all");
   const [noticeStartMonth, setNoticeStartMonth] = useState("all");
   const matrix = trpc.totvs.monthlyMrrMatrix.useQuery({ segment }, { staleTime: 5 * 60 * 1000 });
+  const canExport = useCanExport();
 
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("pt-BR");
@@ -130,6 +134,17 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
     setChannel("ALL");
     setActiveMonth("all"); setNmrrMonth("all"); setChurnMonth("all"); setMrrWithoutBillingMonth("all");
     setNoticeStartMonth("all");
+  };
+
+  const copyToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(buildMrrMatrixClipboardText(segment, matrix.data?.months || [], rows));
+      const noun = rows.length === 1 ? (isHub ? "organização copiada" : "cliente copiado") : (isHub ? "organizações copiadas" : "clientes copiados");
+      toast.success(`${rows.length.toLocaleString("pt-BR")} ${noun}. Cole no Google Sheets com Ctrl+V.`);
+    } catch (err) {
+      toast.error("Não foi possível copiar os dados", { duration: 10000 });
+      console.error(err);
+    }
   };
 
   const monthSelect = (value: string, setValue: (value: string) => void, label: string, prefix: string) => (
@@ -168,7 +183,10 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
         {monthSelect(churnMonth, setChurnMonth, "Churn em", "churn")}
         {monthSelect(noticeStartMonth, setNoticeStartMonth, "Aviso prévio em", "notice-start")}
         {monthSelect(mrrWithoutBillingMonth, setMrrWithoutBillingMonth, "MRR sem faturamento em", "no-billing")}
-        <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasFilters} className="gap-2 justify-self-start"><X className="h-4 w-4" />Limpar</Button>
+        <div className="flex gap-2 justify-self-start">
+          <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasFilters} className="gap-2"><X className="h-4 w-4" />Limpar</Button>
+          {canExport && <Button type="button" variant="outline" onClick={copyToClipboard} disabled={matrix.isLoading || matrix.isError || rows.length === 0} className="gap-2" title="Copia as linhas exibidas, com busca e filtros, para colar no Google Sheets"><Copy className="h-4 w-4" />Copiar</Button>}
+        </div>
       </div>
 
       <Card className="overflow-hidden border shadow-sm">
@@ -204,7 +222,7 @@ export function MrrActivityMatrix({ segment }: { segment: Segment }) {
         <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900"><RotateCcw className="mr-1 h-3 w-3" />Reativado</Badge>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">MRR prioriza faturamento do mês. Isenção intermediária preserva último faturamento anterior; sem histórico, usa valor contratual. Residual pós-churn nunca compõe MRR. Contorno amarelo identifica MRR sem faturamento na competência.</p>
-      <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Canal</strong> combina com busca e filtros mensais; totais consideram somente linhas exibidas. {isHub ? "Usa canal cadastrado na organização, com a mesma classificação do Analytics HUB." : "ERP permanece classificado como Inbound, conforme critério do Analytics ERP; selecionar AR não retorna clientes."}</p>
+      <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Canal</strong> combina com busca e filtros mensais; totais e <strong>Copiar</strong> consideram somente linhas exibidas. {isHub ? "Usa canal cadastrado na organização, com a mesma classificação do Analytics HUB." : "ERP permanece classificado como Inbound, conforme critério do Analytics ERP; selecionar AR não retorna clientes."}</p>
       <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Ativo em</strong> usa exatamente população do gráfico Analytics sem GMV. Sem selecionar mês, contador mostra universo completo da matriz, incluindo organizações com MRR contratual antes da primeira cobrança.</p>
       <p className="text-[11px] leading-relaxed text-muted-foreground"><strong>Aviso prévio em</strong> filtra quem entrou em aviso prévio no mês selecionado, conforme início do aviso nos contratos-pai. Não inclui quem apenas permaneceu em aviso nesse mês. Bonificação não exclui o aviso; troca contínua de plano não conta como cancelamento.</p>
     </div>
