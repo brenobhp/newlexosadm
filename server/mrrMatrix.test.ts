@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMrrMatrixFromBilling } from "./mrrMatrix";
+import { buildMrrMatrixFromBilling, keepMrrRowsActiveInPeriod } from "./mrrMatrix";
 import { countMatrixActiveByMonth } from "./analyticsActivity";
 import { matchesMrrMatrixFilters } from "../shared/mrrMatrixFilters";
 
@@ -89,5 +89,33 @@ describe("MRR activity matrix", () => {
     })).length;
     expect(analyticsCount).toBe(1);
     expect(filteredCount).toBe(analyticsCount);
+  });
+});
+
+describe("MRR matrix keeps only rows with activity in the loaded period", () => {
+  const months = ["01/2026", "02/2026", "03/2026"].map((key) => ({ key, label: key }));
+  const empty = (kind = "churn") => ({ kind, label: kind, reason: "", faturamento: 0, receita: 0 });
+  const base = (overrides: Record<string, unknown>) => ({
+    id: "x", name: "X", tenantId: "1", codes: ["T1"], clientNames: ["X"],
+    contractedMonths: [], cancelledMonths: [], cancellationRequestMonths: [], noticeStartedMonths: [],
+    billingStartedMonth: null, analyticsActiveMonths: [], analyticsActiveMonthsWithoutGmv: [], gmvActiveMonths: [],
+    contractValues: [0, 0, 0], cells: [empty(), empty(), empty()],
+    ...overrides,
+  }) as any;
+
+  it("removes old churn without activity and keeps each kind of activity in the period", () => {
+    const rows = [
+      base({ id: "old-churn", cancelledMonths: ["05/2024"], noticeStartedMonths: ["03/2024"], cancellationRequestMonths: ["03/2024"] }),
+      base({ id: "never-contracted", cells: [empty("before"), empty("before"), empty("before")] }),
+      base({ id: "gmv", gmvActiveMonths: ["02/2026"] }),
+      base({ id: "receita", cells: [empty(), { ...empty("residual"), receita: 50 }, empty()] }),
+      base({ id: "contract", cells: [empty("before"), empty("contracted_no_billing"), empty("contracted_no_billing")] }),
+      base({ id: "bonus", cells: [empty("bonus"), empty("bonus"), empty("bonus")] }),
+      base({ id: "churn-2026", cancelledMonths: ["01/2026"] }),
+      base({ id: "notice-start", noticeStartedMonths: ["03/2026"] }),
+      base({ id: "mrr", cells: [{ ...empty("active"), faturamento: 100 }, empty("observation"), empty("observation")] }),
+    ];
+    const result = keepMrrRowsActiveInPeriod(buildMrrMatrixFromBilling({ segment: "HUB" as const, months, rows }));
+    expect(result.rows.map((item) => item.id)).toEqual(["gmv", "receita", "contract", "bonus", "churn-2026", "notice-start", "mrr"]);
   });
 });

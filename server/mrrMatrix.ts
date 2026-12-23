@@ -77,10 +77,37 @@ export function annotateMrrMatrixChannels<T extends { segment: BillingSegment; r
   };
 }
 
+// Situações que indicam contrato vigente no mês, mesmo sem faturamento.
+const CONTRACT_ACTIVE_KINDS = new Set(["contracted_no_billing", "notice", "bonus", "bonus_notice", "exemption"]);
+
+/**
+ * A tela de MRR mostra só quem teve alguma atividade dentro dos meses carregados:
+ * MRR, faturamento, receita contábil, GMV, contrato vigente, ou início de aviso
+ * prévio, pedido de cancelamento ou churn no período. Contratos encerrados e GMV
+ * de anos anteriores, sozinhos, não colocam a linha na matriz.
+ */
+export function hasMrrActivityInPeriod(row: MrrMatrixRow, monthKeys: string[]) {
+  const period = new Set(monthKeys);
+  const inPeriod = (values: string[] | undefined) => (values || []).some((value) => period.has(value));
+  return row.cells.some((cell) => cell.mrr > 0
+      || Number(cell.faturamento || 0) > 0
+      || Number(cell.receita || 0) > 0
+      || CONTRACT_ACTIVE_KINDS.has(cell.kind))
+    || inPeriod(row.gmvActiveMonths)
+    || inPeriod(row.churnMonths)
+    || inPeriod(row.noticeStartedMonths)
+    || inPeriod(row.cancellationRequestMonths);
+}
+
+export function keepMrrRowsActiveInPeriod<T extends { months: Array<{ key: string }>; rows: MrrMatrixRow[] }>(matrix: T) {
+  const monthKeys = matrix.months.map((month) => month.key);
+  return { ...matrix, rows: matrix.rows.filter((row) => hasMrrActivityInPeriod(row, monthKeys)) };
+}
+
 export async function getMrrActivityMatrix(segment: BillingSegment) {
   const [matrix, isArRow] = await Promise.all([
     getFaturamentoActivityMatrix(segment),
     segment === "HUB" ? getHubChannelRowFilter("AR") : Promise.resolve(() => false),
   ]);
-  return annotateMrrMatrixChannels(buildMrrMatrixFromBilling(matrix), isArRow);
+  return annotateMrrMatrixChannels(keepMrrRowsActiveInPeriod(buildMrrMatrixFromBilling(matrix)), isArRow);
 }

@@ -74,7 +74,7 @@ Antes de concluir qualquer mudança: `pnpm check`, `pnpm build` e os testes acim
 
 ## Testes
 
-- Resultado esperado hoje: 1105 passam, 8 falham, 1 ignorado. As 8 falhas são conhecidas: 4 em `syncApi.test.ts` (exigem servidor rodando e `SYNC_API_KEY`), 3 em `empoderaExtensionAuth.test.ts` e 1 em `orderConsumptionSettings.test.ts` (valores de credencial removidos na exportação do Manus). Qualquer outra falha é regressão.
+- Resultado esperado hoje: 1106 passam, 8 falham, 1 ignorado. As 8 falhas são conhecidas: 4 em `syncApi.test.ts` (exigem servidor rodando e `SYNC_API_KEY`), 3 em `empoderaExtensionAuth.test.ts` e 1 em `orderConsumptionSettings.test.ts` (valores de credencial removidos na exportação do Manus). Qualquer outra falha é regressão.
 - Vários testes leem o código-fonte como texto (por exemplo, telas `.tsx` e os SQL Helpers). Mudar um texto ou uma consulta pode exigir atualizar o teste correspondente.
 
 ## Cuidados com os dados de pedidos
@@ -85,6 +85,7 @@ Antes de concluir qualquer mudança: `pnpm check`, `pnpm build` e os testes acim
 - Categoria principal e distribuição por categoria usam GMV, não pedidos.
 - O relatório de Pedidos excedentes (`server/excessOrdersReport.ts`, `shared/excessOrders.ts`) segue regras aprovadas pelo usuário: ciclo identificado pelo mês de encerramento (Inbound de 21 a 20, TOTVS de 1 ao último dia), franquia compartilhada consumida primeiro por Coleta e depois por Full, em pacotes separados a sobra de Coleta abate o excedente de Full (nunca o contrário), e nenhuma cobrança presumida quando falta pacote ou tarifa.
 - Arquivos de cobrança de excedentes (`server/excessOrdersBilling.ts`, `shared/excessBilling*.ts`): código T e plano vêm do item de excedente ativo no contrato, pela descrição do produto, porque a tabela `planos` junta Business e Business Plus. Sem item de excedente Full no contrato, o excedente de Full é somado no arquivo de COLETA. Cliente em dois planos bloqueia a geração; o que não puder ser resolvido vira pendência no resumo.
+- Tela de MRR (`server/mrrMatrix.ts`, `keepMrrRowsActiveInPeriod`): só entra quem teve atividade nos meses carregados (MRR, faturamento, receita contábil, GMV, contrato vigente, aviso prévio, pedido de cancelamento ou churn). Contrato encerrado ou GMV de anos anteriores, sozinho, não coloca a linha. O filtro vale só para a tela de MRR; `getFaturamentoActivityMatrix` continua com todas as linhas, porque o Analytics e a matriz de Faturamento usam essa função.
 
 ## Publicação
 
