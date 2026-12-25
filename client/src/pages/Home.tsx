@@ -49,6 +49,7 @@ import {
 import { toast } from "sonner";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { MultiSelect } from "@/components/MultiSelect";
+import { formatClientEmails } from "@shared/clientEmailExport";
 
 export default function Home() {
   const canExport = useCanExport();
@@ -180,6 +181,7 @@ export default function Home() {
       }
 
       const { rows, agrupadores, faturamentoCompet } = exportData;
+      const emailsByCode = await exportUtils.contatos_crud.emailsByCodigoTMap.fetch(undefined, { staleTime: 0 });
 
       // Build headers
       const headers = [
@@ -191,7 +193,7 @@ export default function Home() {
       for (const agr of agrupadores) {
         headers.push(`Receita ${agr}`);
       }
-      headers.push('Pedido Full', 'Pedido Coleta', 'Últ. Sync Faturamento', 'Últ. Sync Contratos');
+      headers.push('Pedido Full', 'Pedido Coleta', 'Últ. Sync Faturamento', 'Últ. Sync Contratos', 'E-mails');
 
       // Build rows
       const lines = [headers.join('\t')];
@@ -220,6 +222,7 @@ export default function Home() {
           Number(row.pedido_coleta || 0) ? Number(row.pedido_coleta).toFixed(2).replace('.', ',') : '',
           row.ultima_sync_faturamento ? new Date(row.ultima_sync_faturamento).toLocaleString('pt-BR') : '',
           row.ultima_sync_contratos ? new Date(row.ultima_sync_contratos).toLocaleString('pt-BR') : '',
+          formatClientEmails(emailsByCode[String(row.codigo_t ?? '').trim()]),
         );
         lines.push(cells.join('\t'));
       }

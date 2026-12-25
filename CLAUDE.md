@@ -74,7 +74,7 @@ Antes de concluir qualquer mudança: `pnpm check`, `pnpm build` e os testes acim
 
 ## Testes
 
-- Resultado esperado hoje: 1105 passam, 8 falham, 1 ignorado. As 8 falhas são conhecidas: 4 em `syncApi.test.ts` (exigem servidor rodando e `SYNC_API_KEY`), 3 em `empoderaExtensionAuth.test.ts` e 1 em `orderConsumptionSettings.test.ts` (valores de credencial removidos na exportação do Manus). Qualquer outra falha é regressão.
+- Resultado esperado hoje: 1107 passam, 8 falham, 1 ignorado. As 8 falhas são conhecidas: 4 em `syncApi.test.ts` (exigem servidor rodando e `SYNC_API_KEY`), 3 em `empoderaExtensionAuth.test.ts` e 1 em `orderConsumptionSettings.test.ts` (valores de credencial removidos na exportação do Manus). Qualquer outra falha é regressão.
 - Vários testes leem o código-fonte como texto (por exemplo, telas `.tsx` e os SQL Helpers). Mudar um texto ou uma consulta pode exigir atualizar o teste correspondente.
 
 ## Cuidados com os dados de pedidos

@@ -8005,6 +8005,7 @@ export async function getGmvByMarketplace(mes: string): Promise<{
 
 // ========== CONTATOS ==========
 import { contatos } from "../drizzle/schema";
+import { buildEmailsByClientCode } from "../shared/clientEmailExport";
 
 export async function getContatosByCodigoT(codigoT: string) {
   const db = await getDb();
@@ -8117,6 +8118,21 @@ export async function getEmailsByOrganizacao(organizacaoId: string): Promise<str
   `);
   const emails = ((rows as any)[0] || []).map((r: any) => r.email).filter(Boolean);
   return emails.join(";");
+}
+
+/**
+ * E-mails dos contatos agrupados por Código T, para o copiar da tela Clientes.
+ * Retorna { [codigo_t]: ["email1", "email2"] }.
+ */
+export async function getAllEmailsByCodigoTMap(): Promise<Record<string, string[]>> {
+  const db = await getDb();
+  if (!db) return {};
+  const rows = await db.execute(sql`
+    SELECT c.codigo_t, c.email
+    FROM contatos c
+    WHERE c.email IS NOT NULL AND TRIM(c.email) != ''
+  `);
+  return buildEmailsByClientCode((rows as any)[0] || []);
 }
 
 /**
