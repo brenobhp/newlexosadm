@@ -114,6 +114,7 @@ import {
   upsertContatosBatch,
   getEmailsByOrganizacao,
   getAllEmailsByOrganizacaoMap,
+  getAllEmailsByCodigoTMap,
   getAllExternalContactsByOrganizacaoMap,
   getUnidadesVenda,
   getContatosInternosByCodigoT,
@@ -1147,6 +1148,10 @@ export const appRouter = router({
     emailsMap: exportProcedure
       .query(async () => {
         return getAllEmailsByOrganizacaoMap();
+      }),
+    emailsByCodigoTMap: exportProcedure
+      .query(async () => {
+        return getAllEmailsByCodigoTMap();
       }),
     externalContactsMap: exportProcedure
       .query(async () => {
