@@ -20,6 +20,7 @@ import { normalizeClientCode } from "../shared/clientCode";
 import { annotateContractContinuity } from "../shared/contractContinuity";
 import { classifyOrganizationChannel, normalizeOrganizationChannel, type OrganizationChannel } from "../shared/organizationChannel";
 import { buildOrganizationExternalContactsMap } from "../shared/organizationContactExport";
+import { buildErpsByTenantMap } from "../shared/hubErpExport";
 import {
   COMPETENCIA_START_KEY,
   MESES_ABREV,
@@ -4709,6 +4710,16 @@ export async function upsertErpIntegracoes(data: { tenantId: number; nome: strin
   }
 
   return { inserted, updated, skipped };
+}
+
+// ERPs por Tenant ID para o Copiar tudo de Organizações Hub.
+export async function getErpsByTenantMap(): Promise<Record<string, string[]>> {
+  const db = await getDb();
+  if (!db) return {};
+  const result = await db.execute(sql`
+    SELECT tenant_id, nome FROM erp_integracoes
+  `);
+  return buildErpsByTenantMap((result as any)[0] || []);
 }
 
 export async function getDistinctErps(): Promise<string[]> {

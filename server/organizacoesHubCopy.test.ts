@@ -7,6 +7,7 @@ import {
   type OrganizationExternalContact,
 } from "../shared/organizationContactExport";
 import { MAX_PACKAGE_EXPORT_BATCH_ROWS } from "../shared/orderPackages";
+import { formatTenantErps } from "../shared/hubErpExport";
 
 const sourcePath = new URL("../client/src/pages/OrganizacoesHub.tsx", import.meta.url);
 const sourceFile = ts.createSourceFile(
@@ -91,6 +92,10 @@ const contactsMap: Record<string, OrganizationExternalContact[]> = {
   "org-excluida": [{ nome: "Não exportar", telefone: "", email: "fora@example.com" }],
 };
 const expectedContacts = "1) Ana Sá | Tel: (11) 99999-0000 | E-mail: ana@example.com • 2) João Lima | E-mail: joao@example.com";
+const erpsByTenant: Record<string, string[]> = {
+  "tenant-42": ["Bling", "Tiny"],
+  "tenant-fora": ["Não exportar"],
+};
 type ExportPackage = { orders?: number | null; fullOrders?: number | null };
 const packagesMap: Record<string, ExportPackage> = {
   "org-z": { orders: 1500, fullOrders: 6000 },
@@ -101,11 +106,12 @@ type CopyOptions = {
   packagesMap?: Record<string, ExportPackage>;
   packageErrorOnCall?: number;
   contactsError?: Error;
+  erpsByTenant?: Record<string, string[]>;
 };
 
 function expectedHeaders(showReceitaCol: boolean) {
   return [
-    "Organização ID", "Tenant ID", "Organização", "Categoria principal", "Plano",
+    "Organização ID", "Tenant ID", "Organização", "Categoria principal", "Plano", "ERP",
     "Limite de pedidos Coleta", "Limite de pedidos Full",
     "Contrato Lexos", `GMV (${latestGmvLabel})`, `Faturamento (${latestFatLabel})`,
     ...(showReceitaCol ? [`Receita Contábil (${latestFatLabel})`] : []),
@@ -115,7 +121,7 @@ function expectedHeaders(showReceitaCol: boolean) {
 
 function expectedRichRow(showReceitaCol: boolean, category: string) {
   return [
-    "org-z", "tenant-42", "Loja São João, Matriz", category, "Plano Avançado",
+    "org-z", "tenant-42", "Loja São João, Matriz", category, "Plano Avançado", "Bling; Tiny",
     "1500", "6000",
     "1234,56", "98765,43", "2100,90", ...(showReceitaCol ? ["2200,10"] : []),
     "2", "T-02, T-19", expectedContacts, "17/11/2026",
@@ -136,6 +142,7 @@ function createCopyHarness(filtered: OrganizationFixture[], showReceitaCol: bool
       .filter(id => Object.hasOwn(currentPackages, id))
       .map(id => [id, currentPackages[id]]));
   });
+  const erpFetch = vi.fn().mockResolvedValue(options.erpsByTenant ?? erpsByTenant);
   const writeText = vi.fn().mockResolvedValue(undefined);
   const setIsCopying = vi.fn();
   const toast = { success: vi.fn(), error: vi.fn() };
@@ -145,6 +152,7 @@ function createCopyHarness(filtered: OrganizationFixture[], showReceitaCol: bool
     trpcUtils: {
       contatos_crud: { externalContactsMap: { fetch } },
       orderPackages: { currentForExport: { fetch: packageFetch } },
+      organizacoesHub: { erpsByTenantMap: { fetch: erpFetch } },
     },
     MAX_PACKAGE_EXPORT_BATCH_ROWS,
     filtered,
@@ -159,19 +167,21 @@ function createCopyHarness(filtered: OrganizationFixture[], showReceitaCol: bool
     isSemFatUltimoMes: () => false,
     isContratoNovo: () => false,
     formatOrganizationExternalContacts,
+    formatTenantErps,
     navigator: { clipboard: { writeText } },
     toast,
     console: consoleMock,
   }, { timeout: 1000 }) as () => Promise<void>;
 
-  return { copy, fetch, packageFetch, packageError, writeText, setIsCopying, toast, consoleMock };
+  return { copy, fetch, erpFetch, packageFetch, packageError, writeText, setIsCopying, toast, consoleMock };
 }
 
 async function executeCopy(filtered: OrganizationFixture[], showReceitaCol: boolean, options: CopyOptions = {}) {
-  const { copy, fetch, packageFetch, writeText, setIsCopying, toast, consoleMock } = createCopyHarness(filtered, showReceitaCol, options);
+  const { copy, fetch, erpFetch, packageFetch, writeText, setIsCopying, toast, consoleMock } = createCopyHarness(filtered, showReceitaCol, options);
   await copy();
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith();
+  expect(erpFetch.mock.calls).toEqual([[undefined, { staleTime: 0 }]]);
   const ids = [...new Set(filtered.map(org => org.organizacao_id.trim().toLowerCase()).filter(Boolean))];
   const expectedCalls = [];
   for (let start = 0; start < ids.length; start += MAX_PACKAGE_EXPORT_BATCH_ROWS) {
@@ -205,6 +215,7 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
     expect(rows[1]).toEqual(expectedRichRow(showReceitaCol, ""));
     expect(rows[1][3]).toBe("");
     expect(rows[1][4]).toBe("Plano Avançado");
+    expect(rows[1][5]).toBe("Bling; Tiny");
   });
 
   it("higieniza tabs, CR e LF da categoria e remove espaços nas extremidades", async () => {
@@ -238,7 +249,7 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
     expect(rows.slice(1).map(row => row[0])).toEqual(["org-z", "org-a"]);
     expect(rows[1]).toEqual(expectedRichRow(showReceitaCol, "Vestuário, Calçados e Acessórios"));
     expect(rows[2]).toEqual([
-      "org-a", "tenant-7", "Outra Organização", "", "", "", "", "0", "0", "0",
+      "org-a", "tenant-7", "Outra Organização", "", "", "", "", "", "0", "0", "0",
       ...(showReceitaCol ? ["0"] : []), "0", "", "", "", "",
     ]);
   });
@@ -255,14 +266,14 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
   ])("exporta $label em dígitos simples e preserva demais campos", async ({ limits, expected }) => {
     const rows = await executeCopy([organization()], showReceitaCol, { packagesMap: { "org-z": limits } });
     const expectedRow = expectedRichRow(showReceitaCol, "Vestuário, Calçados e Acessórios");
-    expectedRow.splice(5, 2, ...expected);
+    expectedRow.splice(6, 2, ...expected);
     expect(rows[1]).toEqual(expectedRow);
   });
 
   it("exporta organização sem versão com ambos os limites vazios", async () => {
     const rows = await executeCopy([organization()], showReceitaCol, { packagesMap: {} });
     const expectedRow = expectedRichRow(showReceitaCol, "Vestuário, Calçados e Acessórios");
-    expectedRow.splice(5, 2, "", "");
+    expectedRow.splice(6, 2, "", "");
     expect(rows[1]).toEqual(expectedRow);
   });
 
@@ -278,7 +289,7 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
       expectedRow[0] = id;
       expectedRow[contactsIndex] = id === "org-z" ? expectedContacts : "";
       const limits = id.trim().toLowerCase() === "org-z" ? ["4500", "7000"] : id === "org-a" ? ["", "8000"] : ["", ""];
-      expectedRow.splice(5, 2, ...limits);
+      expectedRow.splice(6, 2, ...limits);
       expect(rows[index + 1]).toEqual(expectedRow);
     }
   });
@@ -293,7 +304,7 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
       const expectedRow = expectedRichRow(showReceitaCol, "Vestuário, Calçados e Acessórios");
       expectedRow[0] = org.organizacao_id;
       expectedRow[contactsIndex] = "";
-      expectedRow.splice(5, 2, String(index), String(index + 10000));
+      expectedRow.splice(6, 2, String(index), String(index + 10000));
       expect(rows[index + 1]).toEqual(expectedRow);
     }
   });
@@ -312,7 +323,7 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
     expect(harness.writeText).toHaveBeenCalledTimes(2);
     const expectedRow = expectedRichRow(showReceitaCol, "Vestuário, Calçados e Acessórios");
     expect((harness.writeText.mock.calls[0][0] as string).split("\n")[1].split("\t")).toEqual(expectedRow);
-    expectedRow.splice(5, 2, "2000", "8000");
+    expectedRow.splice(6, 2, "2000", "8000");
     expect((harness.writeText.mock.calls[1][0] as string).split("\n")[1].split("\t")).toEqual(expectedRow);
     expect(harness.toast.error).not.toHaveBeenCalled();
     expect(harness.toast.success).toHaveBeenCalledTimes(2);
@@ -337,11 +348,26 @@ describe.each([false, true])("Organizações Hub: Copiar tudo, showReceitaCol=%s
     expect(harness.setIsCopying.mock.calls).toEqual([[true], [false]]);
   });
 
+  it.each([
+    { label: "um ERP", map: { "tenant-42": ["Bling"] }, expected: "Bling" },
+    { label: "vários ERPs na ordem do mapa", map: { "tenant-42": ["Bling", "Omie", "Tiny"] }, expected: "Bling; Omie; Tiny" },
+    { label: "tenant sem ERP importado", map: { "tenant-7": ["Bling"] }, expected: "" },
+    { label: "mapa vazio", map: {}, expected: "" },
+  ])("coluna ERP: $label", async ({ map, expected }) => {
+    const rows = await executeCopy([organization()], showReceitaCol, { erpsByTenant: map });
+    const erpIndex = expectedHeaders(showReceitaCol).indexOf("ERP");
+    expect(erpIndex).toBe(5);
+    const expectedRow = expectedRichRow(showReceitaCol, "Vestuário, Calçados e Acessórios");
+    expectedRow[erpIndex] = expected;
+    expect(rows[1]).toEqual(expectedRow);
+  });
+
   it("preserva erro de contatos externos sem escrever clipboard parcial", async () => {
     const contactsError = new Error("Falha sintética nos contatos externos");
     const harness = createCopyHarness([organization()], showReceitaCol, { contactsError });
     await harness.copy();
     expect(harness.fetch).toHaveBeenCalledTimes(1);
+    expect(harness.erpFetch).not.toHaveBeenCalled();
     expect(harness.packageFetch).not.toHaveBeenCalled();
     expect(harness.writeText).not.toHaveBeenCalled();
     expect(harness.toast.success).not.toHaveBeenCalled();
