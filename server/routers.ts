@@ -53,6 +53,7 @@ import {
   getGmvDistribution,
   upsertErpIntegracoes,
   getDistinctErps,
+  getErpsByTenantMap,
   getDistinctFatMonths,
   getFaturamentoPorProdutoMensal,
   getReceitaContabilList,
@@ -1056,6 +1057,11 @@ export const appRouter = router({
     inconsistencias: protectedProcedure
       .query(async () => {
         return getOrganizacoesHubInconsistencies();
+      }),
+
+    erpsByTenantMap: exportProcedure
+      .query(async () => {
+        return getErpsByTenantMap();
       }),
 
     detail: protectedProcedure
